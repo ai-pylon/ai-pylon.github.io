@@ -758,12 +758,20 @@ window.AppUIReady.then(() => {
             ? '<div style="display:flex;flex-direction:column;gap:6px">' +
                 '<button type="button" class="cv-btn primary" id="mc-play-here">▶ Play in Sidebar Player</button>' +
                 '<button type="button" class="cv-btn" id="mc-open-folder">📁 Open Drive Folder Here</button>' +
-                '<a class="cv-btn" style="text-align:center;text-decoration:none" href="/apps/personal/music_player/?folder=' + encodeURIComponent(vfsUrl) + '">Open Full Music Player ↗</a>' +
+                '<div style="display:flex;gap:6px">' +
+                  '<button type="button" class="cv-btn sm" id="mc-extract-tracks" style="flex:1" title="Scan Drive disc/track files & CUE and save tracklist to Notes">📝 Drive 트랙 추출</button>' +
+                  '<button type="button" class="cv-btn sm" id="mc-enrich-web" style="flex:1" title="Search Apple Music & MusicBrainz for cover/tracklist">🌐 메타 보강</button>' +
+                '</div>' +
+                '<div id="mc-enrich-out" style="display:none;flex-direction:column;gap:6px"></div>' +
               '</div>'
             : '<div class="cv-box" id="mc-drive-box" style="display:flex;flex-direction:column;gap:8px">' +
                 '<div id="mc-drive-status" style="font-size:12px;color:var(--text-muted)">🔍 Google Drive에서 폴더 자동 검색 중…</div>' +
                 '<div id="mc-drive-hits" style="display:flex;flex-direction:column;gap:6px"></div>' +
-                '<button type="button" class="cv-btn sm" id="mc-find-drive" style="align-self:flex-start">↻ 다시 검색</button>' +
+                '<div style="display:flex;gap:6px">' +
+                  '<button type="button" class="cv-btn sm" id="mc-find-drive">↻ 다시 검색</button>' +
+                  '<button type="button" class="cv-btn sm" id="mc-enrich-web">🌐 메타 보강</button>' +
+                '</div>' +
+                '<div id="mc-enrich-out" style="display:none;flex-direction:column;gap:6px"></div>' +
               '</div>') +
           '<div>' +
             '<div class="cv-sec-lbl">🏷 Tags</div>' +
@@ -864,6 +872,80 @@ window.AppUIReady.then(() => {
       if (ph) ph.onclick = () => playInSidebar(vfsUrl);
       const of = detailEl.querySelector("#mc-open-folder");
       if (of) of.onclick = () => openDriveFolder(vfsUrl);
+
+      const enrichOut = detailEl.querySelector("#mc-enrich-out");
+      const extBtn = detailEl.querySelector("#mc-extract-tracks");
+      if (extBtn && enrichOut) {
+        extBtn.onclick = async () => {
+          extBtn.disabled = true;
+          enrichOut.style.display = "flex";
+          enrichOut.innerHTML = '<div class="cv-box" style="font-size:11.5px;color:var(--text-muted)">🔍 Drive 폴더에서 디스크/트랙 목록 추출 중…</div>';
+          try {
+            const r = await postJson(CATALOG_API + "extract_tracks_from_drive", {
+              source_id: item.source_id,
+              vfs_folder: vfsUrl,
+              save: true,
+              confirm: true,
+            });
+            enrichOut.innerHTML = '<div class="cv-box" style="font-size:11.5px;color:var(--accent)">✓ ' + r.disc_count + '개 디스크 / ' + r.track_count + '개 트랙 저장 완료!</div>';
+            setTimeout(() => selectAlbum(item, { push: false }), 500);
+          } catch (err) {
+            enrichOut.innerHTML = '<div class="cv-box" style="font-size:11.5px;color:var(--error,#f48771)">추출 실패: ' + esc(err.message) + '</div>';
+          } finally {
+            extBtn.disabled = false;
+          }
+        };
+      }
+
+      const webBtn = detailEl.querySelector("#mc-enrich-web");
+      if (webBtn && enrichOut) {
+        webBtn.onclick = async () => {
+          webBtn.disabled = true;
+          enrichOut.style.display = "flex";
+          enrichOut.innerHTML = '<div class="cv-box" style="font-size:11.5px;color:var(--text-muted)">🌐 Apple Music / MusicBrainz 검색 중…</div>';
+          try {
+            const r = await postJson(CATALOG_API + "enrich_album", { source_id: item.source_id, provider: "auto" });
+            const cands = r.candidates || [];
+            if (!cands.length) {
+              enrichOut.innerHTML = '<div class="cv-box" style="font-size:11.5px;color:var(--text-muted)">일치하는 외부 앨범 후보를 찾지 못했습니다.</div>';
+            } else {
+              enrichOut.innerHTML = cands.slice(0, 6).map((c) =>
+                '<div style="display:flex;align-items:center;gap:6px;padding:6px 8px;border:1px solid var(--border);border-radius:7px;background:var(--bg-elevated)">' +
+                  (c.cover ? '<img src="' + esc(c.cover) + '" style="width:34px;height:34px;border-radius:4px;object-fit:cover;flex:0 0 auto">' : '') +
+                  '<div style="flex:1;min-width:0">' +
+                    '<div class="cv-mono" style="font-size:11.5px;font-weight:600" title="' + esc(c.title) + '">' + esc(c.title) + '</div>' +
+                    '<div style="font-size:10.5px;color:var(--text-muted)">' + esc(c.provider) + (c.year ? ' · ' + c.year : '') + (c.trackCount ? ' · ' + c.trackCount + ' tracks' : '') + '</div>' +
+                  '</div>' +
+                  '<button type="button" class="cv-btn sm primary" data-apply-prov="' + esc(c.provider) + '" data-apply-id="' + esc(c.id) + '">📌 적용</button>' +
+                '</div>'
+              ).join("");
+              enrichOut.querySelectorAll("[data-apply-id]").forEach((b) => {
+                b.onclick = async () => {
+                  b.disabled = true;
+                  b.textContent = "저장중…";
+                  try {
+                    await postJson(CATALOG_API + "enrich_album", {
+                      source_id: item.source_id,
+                      provider: b.getAttribute("data-apply-prov"),
+                      candidate_id: b.getAttribute("data-apply-id"),
+                      save: true,
+                      confirm: true,
+                    });
+                    selectAlbum(item, { push: false });
+                  } catch (err) {
+                    b.textContent = "실패";
+                    b.disabled = false;
+                  }
+                };
+              });
+            }
+          } catch (err) {
+            enrichOut.innerHTML = '<div class="cv-box" style="font-size:11.5px;color:var(--error,#f48771)">검색 오류: ' + esc(err.message) + '</div>';
+          } finally {
+            webBtn.disabled = false;
+          }
+        };
+      }
 
       const findBtn = detailEl.querySelector("#mc-find-drive");
       if (findBtn) {
@@ -1024,6 +1106,169 @@ window.AppUIReady.then(() => {
     document.head.append(tmp);
   }
 
+  let _lastDupReport = null;
+
+  function fmtBytes(b) {
+    const n = Number(b || 0);
+    if (n >= 1073741824) return (n / 1073741824).toFixed(2) + " GB";
+    if (n >= 1048576) return (n / 1048576).toFixed(1) + " MB";
+    if (n >= 1024) return (n / 1024).toFixed(0) + " KB";
+    return n + " B";
+  }
+
+  function renderDuplicatesMain(rep, tab = "format") {
+    if (!mainEl || !rep) return;
+    _lastDupReport = rep;
+    state.mode = "duplicates";
+    const s = rep.summary || {};
+    const fmtGroups = rep.same_album_diff_format || [];
+    const fldGroups = rep.exact_folders || [];
+    const fileGroups = rep.exact_files || [];
+
+    let body = "";
+    if (tab === "format") {
+      if (!fmtGroups.length) body = '<div class="cv-empty">같은 앨범의 다른 포맷(FLAC vs MP3 등) 중복이 없습니다.</div>';
+      else {
+        body = '<div class="mc-detail-list">' + fmtGroups.map((g) =>
+          '<div class="cv-box" style="display:flex;flex-direction:column;gap:8px">' +
+            '<div style="display:flex;align-items:center;justify-content:space-between;gap:8px">' +
+              '<strong>💿 ' + esc(g.normalized_title) + '</strong>' +
+              '<span class="cv-badge' + (g.has_lossless_and_lossy ? ' accent' : '') + '">' + (g.has_lossless_and_lossy ? 'FLAC vs MP3' : g.count + ' folders') + '</span>' +
+            '</div>' +
+            g.folders.map((f) =>
+              '<div style="display:flex;align-items:center;justify-content:space-between;gap:8px;padding:6px 8px;border:1px solid var(--border);border-radius:7px;background:var(--bg-elevated)">' +
+                '<div style="min-width:0;flex:1">' +
+                  '<div class="cv-mono" style="font-size:12px" title="' + esc(f.url) + '">' + esc(f.name) + '</div>' +
+                  '<div style="font-size:11px;color:var(--text-muted)">' + esc((f.formats || []).join(", ")) + ' · ' + f.file_count + ' files · ' + fmtBytes(f.total_bytes) + '</div>' +
+                '</div>' +
+                (f.keep_recommended ? '<span class="cv-badge accent">✓ Keep (Lossless)</span>' : (f.removable_candidate ? '<span class="cv-badge">⚠ Lossy</span>' : '')) +
+                '<button type="button" class="cv-btn sm primary" data-dup-play="' + esc(f.url) + '">▶</button>' +
+                '<button type="button" class="cv-btn sm" data-dup-open="' + esc(f.url) + '">📁</button>' +
+              '</div>'
+            ).join("") +
+          '</div>'
+        ).join("") + '</div>';
+      }
+    } else if (tab === "folders") {
+      if (!fldGroups.length) body = '<div class="cv-empty">완전 동일 폴더 중복이 없습니다.</div>';
+      else {
+        body = '<div class="mc-detail-list">' + fldGroups.map((g) =>
+          '<div class="cv-box" style="display:flex;flex-direction:column;gap:6px">' +
+            '<div style="display:flex;justify-content:space-between"><strong>📁 Identical Folder (' + g.count + ' copies · ' + g.file_count + ' files)</strong><span class="cv-badge accent">절약 가능: ' + fmtBytes(g.wasted_bytes) + '</span></div>' +
+            g.folders.map((f) =>
+              '<div style="display:flex;align-items:center;gap:8px;padding:5px 8px;border:1px solid var(--border);border-radius:7px;background:var(--bg-elevated)">' +
+                '<span class="cv-mono" style="flex:1;font-size:11.5px" title="' + esc(f.url) + '">' + esc(f.url) + '</span>' +
+                '<button type="button" class="cv-btn sm" data-dup-open="' + esc(f.url) + '">📁</button>' +
+              '</div>'
+            ).join("") +
+          '</div>'
+        ).join("") + '</div>';
+      }
+    } else {
+      if (!fileGroups.length) body = '<div class="cv-empty">완전 동일 파일(MD5) 중복이 없습니다.</div>';
+      else {
+        body = '<div class="mc-detail-list">' + fileGroups.map((g) =>
+          '<div class="cv-box" style="display:flex;flex-direction:column;gap:5px">' +
+            '<div style="display:flex;justify-content:space-between"><strong>📄 ' + esc(g.files[0]?.name || g.md5) + ' (' + g.count + ' copies)</strong><span class="cv-badge accent">절약 가능: ' + fmtBytes(g.wasted_bytes) + '</span></div>' +
+            g.files.map((f) =>
+              '<div style="display:flex;align-items:center;gap:8px;font-size:11.5px;padding:4px 8px;border:1px solid var(--border);border-radius:6px;background:var(--bg-elevated)">' +
+                '<span class="cv-mono" style="flex:1" title="' + esc(f.url) + '">' + esc(f.url) + '</span>' +
+                '<button type="button" class="cv-btn sm" data-dup-open="' + esc(f.folder_url) + '">📁</button>' +
+              '</div>'
+            ).join("") +
+          '</div>'
+        ).join("") + '</div>';
+      }
+    }
+
+    mainEl.innerHTML =
+      '<div class="cv-main">' +
+        '<div class="cv-topbar">' +
+          '<div style="min-width:0">' +
+            '<h1>🧹 Google Drive Duplicate Report</h1>' +
+            '<div class="cv-sub cv-mono">' + esc(rep.root_url || "") + ' · ' + (s.folders_scanned || 0) + ' folders / ' + (s.files_scanned || 0) + ' files' + (rep.truncated ? ' (capped)' : '') + '</div>' +
+          '</div>' +
+          '<div class="cv-pager">' +
+            '<div class="mc-view-seg">' +
+              '<button type="button" class="cv-btn sm' + (tab === "format" ? " primary" : "") + '" data-dtab="format">💿 FLAC/MP3 (' + (s.same_album_format_groups || 0) + ')</button>' +
+              '<button type="button" class="cv-btn sm' + (tab === "folders" ? " primary" : "") + '" data-dtab="folders">📁 동일 폴더 (' + (s.exact_folder_groups || 0) + ')</button>' +
+              '<button type="button" class="cv-btn sm' + (tab === "files" ? " primary" : "") + '" data-dtab="files">📄 동일 파일 (' + (s.exact_file_groups || 0) + ')</button>' +
+            '</div>' +
+            '<button type="button" class="cv-btn sm" id="mc-dup-back">🎼 Catalog</button>' +
+          '</div>' +
+        '</div>' +
+        body +
+      '</div>';
+
+    mainEl.querySelector("#mc-dup-back").onclick = () => { state.mode = "catalog"; loadCatalog(); };
+    mainEl.querySelectorAll("[data-dtab]").forEach((b) => { b.onclick = () => renderDuplicatesMain(rep, b.getAttribute("data-dtab")); });
+    mainEl.querySelectorAll("[data-dup-play]").forEach((b) => { b.onclick = () => playInSidebar(b.getAttribute("data-dup-play")); });
+    mainEl.querySelectorAll("[data-dup-open]").forEach((b) => { b.onclick = () => openDriveFolder(b.getAttribute("data-dup-open")); });
+  }
+
+  function renderDuplicatesSidebar(host) {
+    const col = document.createElement("div");
+    col.style.cssText = "flex:1;min-height:0;height:100%;padding:10px;display:flex;flex-direction:column;gap:8px;box-sizing:border-box;overflow-y:auto";
+    col.innerHTML =
+      '<div class="cv-sec-lbl">Drive Duplicate Scanner (JSON)</div>' +
+      '<input class="cv-input" id="mc-dup-url" type="text" value="vfs://gdrive://Music/Classical" placeholder="vfs://gdrive://Music/...">' +
+      '<div style="display:flex;gap:6px;align-items:center">' +
+        '<select class="cv-input" id="mc-dup-max" style="flex:1;padding:6px 8px">' +
+          '<option value="200">Up to 200 folders</option>' +
+          '<option value="500">Up to 500 folders</option>' +
+          '<option value="1500">Up to 1,500 folders</option>' +
+        '</select>' +
+        '<button type="button" class="cv-btn primary sm" id="mc-dup-scan">🔍 스캔</button>' +
+      '</div>' +
+      '<div id="mc-dup-summary" class="cv-box" style="font-size:11.5px;color:var(--text-muted)">저장된 스캔 결과를 불러오는 중…</div>' +
+      '<button type="button" class="cv-btn" id="mc-dup-open-rep" style="display:none">📋 리포트 보기</button>';
+    host.replaceChildren(col);
+
+    const sumEl = col.querySelector("#mc-dup-summary");
+    const openBtn = col.querySelector("#mc-dup-open-rep");
+    const scanBtn = col.querySelector("#mc-dup-scan");
+
+    const showSummary = (rep) => {
+      if (!rep || !rep.summary) {
+        sumEl.textContent = "아직 스캔 기록이 없습니다. 위에서 폴더를 선택하고 🔍 스캔을 눌러주세요.";
+        openBtn.style.display = "none";
+        return;
+      }
+      _lastDupReport = rep;
+      const s = rep.summary;
+      sumEl.innerHTML =
+        '<div><strong>' + esc(rep.root_url || "") + '</strong></div>' +
+        '<div>스캔: ' + (s.folders_scanned || 0) + ' 폴더 / ' + (s.files_scanned || 0) + ' 파일</div>' +
+        '<div>💿 FLAC/MP3 중복: <strong>' + (s.same_album_format_groups || 0) + '</strong> 그룹</div>' +
+        '<div>📁 동일 폴더: <strong>' + (s.exact_folder_groups || 0) + '</strong> (' + fmtBytes(s.exact_folder_wasted_bytes) + ')</div>' +
+        '<div>📄 동일 파일: <strong>' + (s.exact_file_groups || 0) + '</strong> (' + fmtBytes(s.exact_file_wasted_bytes) + ')</div>';
+      openBtn.style.display = "block";
+    };
+
+    openBtn.onclick = () => { if (_lastDupReport) renderDuplicatesMain(_lastDupReport, "format"); };
+    scanBtn.onclick = async () => {
+      scanBtn.disabled = true;
+      scanBtn.textContent = "스캔중…";
+      sumEl.textContent = "Google Drive 폴더 스캔 중 (JSON 인벤토리 생성)…";
+      try {
+        const rep = await postJson(CATALOG_API + "drive_duplicates_scan", {
+          url: col.querySelector("#mc-dup-url").value.trim(),
+          max_folders: Number(col.querySelector("#mc-dup-max").value || 200),
+          fresh: false,
+        });
+        showSummary(rep);
+        renderDuplicatesMain(rep, "format");
+      } catch (err) {
+        sumEl.textContent = "스캔 오류: " + (err.message || String(err));
+      } finally {
+        scanBtn.disabled = false;
+        scanBtn.textContent = "🔍 스캔";
+      }
+    };
+
+    postJson(CATALOG_API + "drive_duplicates_report", {}).then(showSummary).catch(() => {});
+  }
+
   app = AppUI.createApp({
     id: "personal-music-player",
     title: "Music Player",
@@ -1033,6 +1278,7 @@ window.AppUIReady.then(() => {
         { id: "catalog", label: "🎼 Catalog", active: true, render: renderCatalogSidebar },
         { id: "tags", label: "🏷 Tags", render: renderTagsTab },
         { id: "drive-tree", label: "📁 Drive", render: renderDriveTree },
+        { id: "dupes", label: "🧹 Dupes", render: renderDuplicatesSidebar },
       ],
     },
     rightSidebar: {
