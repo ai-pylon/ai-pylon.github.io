@@ -1,6 +1,6 @@
 // Music & Classical Catalog — Left Drive File Tree + Center Catalog/Folder Browser + Right Music Player Sidebar
 window.AppUIReady.then(() => {
-  const CATALOG_API = "/v1/apps/personal/music_catalog/";
+  const CATALOG_API = "/v1/apps/personal/music_player/";
   const PLAYER_API = "/v1/apps/personal/music_player/";
   const KB_API = "/v1/apps/knowledge/kb_core/";
   const GDRIVE_API = "/v1/apps/file/gdrive/";
@@ -60,10 +60,12 @@ window.AppUIReady.then(() => {
 
   function readRoute() {
     const p = new URLSearchParams(window.location.search);
-    const drive = (p.get("drive") || "").trim();
+    let drive = (p.get("drive") || "").trim();
     const secRaw = (p.get("section") || "").trim();
     const section = secRaw === "Music" ? "Music" : "Classical";
-    const folder = (p.get("folder") || "").trim().replace(/^\/+|\/+$/g, "");
+    let folder = (p.get("folder") || "").trim();
+    if (!drive && folder.startsWith("vfs://")) { drive = folder; folder = ""; }
+    folder = folder.replace(/^\/+|\/+$/g, "");
     const tag = (p.get("tag") || "").trim();
     const query = (p.get("q") || "").trim();
     const vRaw = (p.get("view") || "").trim();
@@ -1023,8 +1025,8 @@ window.AppUIReady.then(() => {
   }
 
   app = AppUI.createApp({
-    id: "personal-music-catalog",
-    title: "Music & Classical Catalog",
+    id: "personal-music-player",
+    title: "Music Player",
     leftSidebar: {
       width: 290,
       tabs: [
