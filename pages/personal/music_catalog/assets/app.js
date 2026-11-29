@@ -47,7 +47,66 @@ window.AppUIReady.then(() => {
     folderEntries: [],
   };
 
-  let app, mainEl, detailEl, catSbEl;
+  let app, mainEl, detailEl, catSbEl, _suppressRoute = false;
+
+  function readRoute() {
+    const p = new URLSearchParams(window.location.search);
+    const drive = (p.get("drive") || "").trim();
+    const secRaw = (p.get("section") || "").trim();
+    const section = secRaw === "Music" ? "Music" : "Classical";
+    const folder = (p.get("folder") || "").trim().replace(/^\/+|\/+$/g, "");
+    const query = (p.get("q") || "").trim();
+    const page = Math.max(1, parseInt(p.get("page") || "1", 10) || 1);
+    const item = (p.get("item") || "").trim();
+    return { drive, section, folder, query, page, item };
+  }
+
+  function syncUrl(push = true) {
+    if (_suppressRoute) return;
+    const p = new URLSearchParams();
+    if (state.mode === "folder" && state.folderUrl) {
+      p.set("drive", state.folderUrl);
+    } else {
+      if (state.section && state.section !== "Classical") p.set("section", state.section);
+      if (state.folder) p.set("folder", state.folder);
+      if (state.query) p.set("q", state.query);
+      if (state.page > 1) p.set("page", String(state.page));
+      if (state.selected && state.selected.source_id) p.set("item", state.selected.source_id);
+    }
+    const qs = p.toString();
+    const next = window.location.pathname + (qs ? "?" + qs : "");
+    const cur = window.location.pathname + window.location.search;
+    if (next === cur) return;
+    try {
+      if (push) window.history.pushState(null, "", next);
+      else window.history.replaceState(null, "", next);
+    } catch (_) {}
+  }
+
+  function applyRoute(route) {
+    _suppressRoute = true;
+    try {
+      state.section = route.section;
+      state.folder = route.folder;
+      state.query = route.query;
+      state.page = route.page;
+      const inp = catSbEl && catSbEl.querySelector("#mc-search");
+      if (inp) inp.value = state.query;
+      if (route.drive) {
+        if (app?.sidebars?.activate) app.sidebars.activate("left", "drive-tree");
+        void openDriveFolder(route.drive, { push: false });
+      } else {
+        state.mode = "catalog";
+        if (!route.item) state.selected = null;
+        void loadCatalog({ push: false });
+        if (route.item) {
+          void selectAlbum({ section: route.section, source_id: route.item, title: route.item }, { push: false });
+        }
+      }
+    } finally {
+      _suppressRoute = false;
+    }
+  }
 
   function ensureRightOpen(tabId) {
     try {
@@ -173,9 +232,10 @@ window.AppUIReady.then(() => {
       });
   }
 
-  async function openDriveFolder(vfsUrl) {
+  async function openDriveFolder(vfsUrl, opts = {}) {
     state.mode = "folder";
     state.folderUrl = vfsUrl;
+    if (opts.push !== false) syncUrl(true);
     renderMain("Loading Drive folder…");
     try {
       const r = await postJson(PLAYER_API + "browse", { url: vfsUrl, fresh: true });
@@ -319,8 +379,9 @@ window.AppUIReady.then(() => {
     });
   }
 
-  async function selectAlbum(item) {
+  async function selectAlbum(item, opts = {}) {
     state.selected = item;
+    if (opts.push !== false) syncUrl(true);
     if (state.mode === "catalog") renderMain();
     ensureRightOpen("details");
     if (!detailEl) return;
@@ -361,7 +422,8 @@ window.AppUIReady.then(() => {
     }
   }
 
-  async function loadCatalog() {
+  async function loadCatalog(opts = {}) {
+    if (opts.push !== false) syncUrl(true);
     renderMain("Loading " + (state.folder || state.section) + "…");
     try {
       const res = await postJson(CATALOG_API + "list", {
@@ -406,9 +468,10 @@ window.AppUIReady.then(() => {
         { id: "details", label: "📋 Details", render: (h) => { detailEl = h; h.innerHTML = '<div class="cv-detail"><div class="cv-empty">Select a catalog album to view metadata and play.</div></div>'; } },
       ],
     },
-    content: { render: (h) => { mainEl = h; loadCatalog(); } },
+    content: { render: (h) => { mainEl = h; applyRoute(readRoute()); } },
     statusbar: {},
   });
 
+  window.addEventListener("popstate", () => applyRoute(readRoute()));
   ensureRightOpen();
 });
