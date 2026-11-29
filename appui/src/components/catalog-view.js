@@ -257,6 +257,7 @@
             extras.push([k, Array.isArray(d[k]) ? d[k].join(", ") : String(d[k])]);
           }
         }
+        const extraHtml = typeof opts.extraActions === "function" ? String(opts.extraActions(item, d) || "") : "";
         detailEl.innerHTML =
           '<div class="cv-detail">' +
             '<h2>' + esc(d.title || item.title || item.source_id) + '</h2>' +
@@ -265,6 +266,7 @@
               extras.map(([k, v]) => '<span class="cv-badge">' + esc(k + ": " + v) + '</span>').join("") +
               tags.map((t) => '<span class="cv-badge">#' + esc(t) + '</span>').join("") +
             '</div>' +
+            (extraHtml ? '<div style="display:flex;flex-direction:column;gap:6px">' + extraHtml + '</div>' : '') +
             (d.folder ? '<div><div class="cv-sec-lbl">Folder</div><div class="cv-box cv-mono" style="font-size:11px">' + esc(d.folder) + '</div></div>' : '') +
             (body ? '<div><div class="cv-sec-lbl">Content &amp; Notes</div><div class="cv-box">' + esc(body) + '</div></div>' : '') +
             '<div><div class="cv-sec-lbl">Source ID</div><div class="cv-mono" style="font-size:11px;color:var(--text-muted)">' + esc(item.source_id) + '</div></div>' +
