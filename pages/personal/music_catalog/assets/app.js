@@ -42,6 +42,7 @@ window.AppUIReady.then(() => {
     mode: "catalog", // "catalog" | "folder"
     section: "Classical",
     folder: "",
+    tag: "",
     query: "",
     view: savedView, // "grid" | "list" | "detail"
     page: 1,
@@ -49,12 +50,13 @@ window.AppUIReady.then(() => {
     items: [],
     total: 0,
     counts: { Classical: "…", Music: "…" },
+    allTags: [],
     selected: null,
     folderUrl: "",
     folderEntries: [],
   };
 
-  let app, mainEl, detailEl, catSbEl, _suppressRoute = false;
+  let app, mainEl, detailEl, catSbEl, tagBarEl, _suppressRoute = false;
 
   function readRoute() {
     const p = new URLSearchParams(window.location.search);
@@ -62,12 +64,13 @@ window.AppUIReady.then(() => {
     const secRaw = (p.get("section") || "").trim();
     const section = secRaw === "Music" ? "Music" : "Classical";
     const folder = (p.get("folder") || "").trim().replace(/^\/+|\/+$/g, "");
+    const tag = (p.get("tag") || "").trim();
     const query = (p.get("q") || "").trim();
     const vRaw = (p.get("view") || "").trim();
     const view = (vRaw === "list" || vRaw === "detail" || vRaw === "grid") ? vRaw : state.view;
     const page = Math.max(1, parseInt(p.get("page") || "1", 10) || 1);
     const item = (p.get("item") || "").trim();
-    return { drive, section, folder, query, view, page, item };
+    return { drive, section, folder, tag, query, view, page, item };
   }
 
   function syncUrl(push = true) {
@@ -78,6 +81,7 @@ window.AppUIReady.then(() => {
     } else {
       if (state.section && state.section !== "Classical") p.set("section", state.section);
       if (state.folder) p.set("folder", state.folder);
+      if (state.tag) p.set("tag", state.tag);
       if (state.query) p.set("q", state.query);
       if (state.view && state.view !== "grid") p.set("view", state.view);
       if (state.page > 1) p.set("page", String(state.page));
@@ -98,11 +102,13 @@ window.AppUIReady.then(() => {
     try {
       state.section = route.section;
       state.folder = route.folder;
+      state.tag = route.tag || "";
       state.query = route.query;
       state.view = route.view || state.view;
       state.page = route.page;
       const inp = catSbEl && catSbEl.querySelector("#mc-search");
       if (inp) inp.value = state.query;
+      renderTagBar();
       if (route.drive) {
         if (app?.sidebars?.activate) app.sidebars.activate("left", "drive-tree");
         void openDriveFolder(route.drive, { push: false });
@@ -117,6 +123,35 @@ window.AppUIReady.then(() => {
     } finally {
       _suppressRoute = false;
     }
+  }
+
+  function filterByTag(tagName) {
+    const t = String(tagName || "").trim();
+    state.mode = "catalog";
+    state.tag = state.tag === t ? "" : t;
+    state.folder = "";
+    state.page = 1;
+    renderTagBar();
+    loadCatalog();
+  }
+
+  function renderTagBar() {
+    if (!tagBarEl) return;
+    if (!state.allTags.length && !state.tag) {
+      tagBarEl.style.display = "none";
+      tagBarEl.innerHTML = "";
+      return;
+    }
+    tagBarEl.style.display = "flex";
+    tagBarEl.innerHTML =
+      '<span style="font-size:10.5px;color:var(--text-muted);font-weight:600;margin-right:2px">🏷</span>' +
+      state.allTags.slice(0, 20).map((t) => {
+        const on = state.tag.toLowerCase() === t.name.toLowerCase() ? " accent" : "";
+        return '<button type="button" class="cv-badge mc-artist-btn' + on + '" data-sb-tag="' + esc(t.name) + '">#' + esc(t.name) + ' (' + t.count + ')</button>';
+      }).join("");
+    tagBarEl.querySelectorAll("[data-sb-tag]").forEach((b) => {
+      b.onclick = () => filterByTag(b.getAttribute("data-sb-tag"));
+    });
   }
 
   function filterByArtist(artistName) {
@@ -246,7 +281,9 @@ window.AppUIReady.then(() => {
     const treeWrap = document.createElement("div");
     treeWrap.style.cssText = "flex:1;min-height:0;overflow-y:auto;overflow-x:hidden";
     treeWrap.innerHTML = '<div class="cv-empty" style="padding:18px 8px">Loading catalog tree…</div>';
-    col.replaceChildren(searchRow, treeWrap);
+    tagBarEl = document.createElement("div");
+    tagBarEl.style.cssText = "display:none;flex:0 0 auto;flex-wrap:wrap;gap:4px;align-items:center;max-height:76px;overflow-y:auto;padding-bottom:4px;border-bottom:1px solid var(--border)";
+    col.replaceChildren(searchRow, tagBarEl, treeWrap);
     host.replaceChildren(col);
 
     const inp = searchRow.querySelector("#mc-search");
@@ -257,6 +294,7 @@ window.AppUIReady.then(() => {
     postJson(CATALOG_API + "tree", {})
       .then((res) => {
         if (res.counts) state.counts = res.counts;
+        if (Array.isArray(res.tags)) { state.allTags = res.tags; renderTagBar(); }
         treeWrap.innerHTML = "";
         const tree = AppUITree.create({
           container: treeWrap,
@@ -421,6 +459,7 @@ window.AppUIReady.then(() => {
                 '<span class="cv-badge accent">' + esc(item.section || state.section) + '</span>' +
                 (item.year ? '<span class="cv-badge">' + esc(item.year) + '</span>' : '') +
                 artists.slice(0, 4).map((a) => '<button type="button" class="cv-badge mc-artist-btn" data-artist="' + esc(a) + '">👤 ' + esc(a) + '</button>').join("") +
+                (item.tags || []).map((t) => '<button type="button" class="cv-badge mc-artist-btn" data-tag="' + esc(t) + '">#' + esc(t) + '</button>').join("") +
               '</div>' +
               (item.summary ? '<div class="mc-summary">' + esc(item.summary) + '</div>' : '') +
               '<div class="cv-mono" style="font-size:11px;color:var(--text-muted)">' + esc(item.folder || item.source_id) + '</div>' +
@@ -444,6 +483,7 @@ window.AppUIReady.then(() => {
               '<span class="cv-badge accent">' + esc(item.section || state.section) + '</span>' +
               (item.year ? '<span class="cv-badge">' + esc(item.year) + '</span>' : '') +
               (artist0 ? '<button type="button" class="cv-badge mc-artist-btn" data-artist="' + esc(artist0) + '">👤 ' + esc(artist0) + '</button>' : '') +
+              (item.tags || []).slice(0, 3).map((t) => '<button type="button" class="cv-badge mc-artist-btn" data-tag="' + esc(t) + '">#' + esc(t) + '</button>').join("") +
             '</div>' +
             '<div class="cv-card-meta">' +
               '<span class="cv-mono">' + esc(item.folder ? item.folder.split("/").slice(-2).join(" / ") : item.source_id) + '</span>' +
@@ -459,7 +499,8 @@ window.AppUIReady.then(() => {
           '<div style="min-width:0">' +
             '<h1>' + label + ' <span style="font-weight:400;color:var(--text-muted);font-size:14px">(' + state.total + ')</span></h1>' +
             '<div class="cv-sub">' +
-              (state.query ? 'Filter: <strong>' + esc(state.query) + '</strong> · <button type="button" class="cv-btn sm" id="mc-clear-q">✕ Clear</button>' : 'Click an album to inspect &amp; play in the right sidebar, or browse Google Drive on the left.') +
+              (state.tag ? 'Tag: <strong>#' + esc(state.tag) + '</strong> <button type="button" class="cv-btn sm" id="mc-clear-tag">✕</button> ' : '') +
+              (state.query ? 'Filter: <strong>' + esc(state.query) + '</strong> · <button type="button" class="cv-btn sm" id="mc-clear-q">✕ Clear</button>' : (!state.tag ? 'Click an album to inspect &amp; play in the right sidebar, or browse Google Drive on the left.' : '')) +
             '</div>' +
           '</div>' +
           '<div class="cv-pager">' +
@@ -477,6 +518,8 @@ window.AppUIReady.then(() => {
         bodyHtml +
       '</div>';
 
+    const clrTag = mainEl.querySelector("#mc-clear-tag");
+    if (clrTag) clrTag.onclick = () => { state.tag = ""; state.page = 1; renderTagBar(); loadCatalog(); };
     const clrQ = mainEl.querySelector("#mc-clear-q");
     if (clrQ) clrQ.onclick = () => {
       state.query = "";
@@ -494,6 +537,9 @@ window.AppUIReady.then(() => {
     mainEl.querySelector("#mc-next").onclick = () => { if (state.page < totalPages) { state.page++; loadCatalog(); } };
     mainEl.querySelectorAll("[data-artist]").forEach((b) => {
       b.onclick = (e) => { e.stopPropagation(); filterByArtist(b.getAttribute("data-artist")); };
+    });
+    mainEl.querySelectorAll("[data-tag]").forEach((b) => {
+      b.onclick = (e) => { e.stopPropagation(); filterByTag(b.getAttribute("data-tag")); };
     });
     mainEl.querySelectorAll("[data-play]").forEach((b) => {
       b.onclick = (e) => { e.stopPropagation(); playInSidebar(b.getAttribute("data-play")); };
@@ -516,6 +562,10 @@ window.AppUIReady.then(() => {
     try {
       const res = await postJson(KB_API + "item_get", { section: item.section || state.section, source_id: item.source_id });
       const d = res.data || {};
+      const ann = res.annotations || {};
+      let curTags = Array.isArray(ann.tags) ? [...ann.tags] : [];
+      let curNote = String(ann.note || "");
+      let curRev = Number.isInteger(ann.revision) ? ann.revision : 0;
       const vfsUrl = toDriveVfsUrl(d);
       const artists = Array.isArray(d.artist) ? d.artist : (d.artist ? [d.artist] : []);
       const body = String(d.bodyMarkdown || d.body || d.summary || "").trim();
@@ -544,6 +594,22 @@ window.AppUIReady.then(() => {
                 '<div id="mc-drive-hits" style="display:flex;flex-direction:column;gap:6px"></div>' +
                 '<button type="button" class="cv-btn sm" id="mc-find-drive" style="align-self:flex-start">↻ 다시 검색</button>' +
               '</div>') +
+          '<div>' +
+            '<div class="cv-sec-lbl">🏷 Tags</div>' +
+            '<div id="mc-tags-list" class="cv-chips" style="margin-bottom:6px"></div>' +
+            '<div style="display:flex;gap:6px">' +
+              '<input class="cv-input" id="mc-tag-inp" type="text" placeholder="Add tag (e.g. favorite, chopin)…" style="flex:1;min-width:0;padding:6px 8px">' +
+              '<button type="button" class="cv-btn sm primary" id="mc-tag-add">+ Add</button>' +
+            '</div>' +
+          '</div>' +
+          '<div>' +
+            '<div class="cv-sec-lbl">📝 Personal Note</div>' +
+            '<textarea class="cv-input" id="mc-note-inp" rows="2" placeholder="Write a personal note…" style="resize:vertical">' + esc(curNote) + '</textarea>' +
+            '<div style="display:flex;align-items:center;justify-content:space-between;margin-top:5px">' +
+              '<span id="mc-ann-msg" style="font-size:11px;color:var(--text-muted)"></span>' +
+              '<button type="button" class="cv-btn sm" id="mc-note-save">Save Note</button>' +
+            '</div>' +
+          '</div>' +
           ((d.folder || (d.metadata && d.metadata.driveFolderName))
             ? '<div><div class="cv-sec-lbl">Drive Folder</div><div class="cv-box cv-mono" style="font-size:11px">' + esc(d.folder || (d.metadata && d.metadata.driveFolderName) || vfsUrl) + '</div></div>'
             : '') +
@@ -553,6 +619,76 @@ window.AppUIReady.then(() => {
       detailEl.querySelectorAll("[data-artist]").forEach((b) => {
         b.onclick = () => filterByArtist(b.getAttribute("data-artist"));
       });
+
+      const tagsListEl = detailEl.querySelector("#mc-tags-list");
+      const tagInp = detailEl.querySelector("#mc-tag-inp");
+      const tagAddBtn = detailEl.querySelector("#mc-tag-add");
+      const noteInp = detailEl.querySelector("#mc-note-inp");
+      const noteSaveBtn = detailEl.querySelector("#mc-note-save");
+      const annMsg = detailEl.querySelector("#mc-ann-msg");
+
+      const persistAnnotations = async (nextTags, nextNote) => {
+        if (annMsg) annMsg.textContent = "Saving…";
+        try {
+          const r = await postJson(KB_API + "annotate", {
+            source_id: item.source_id,
+            tags: nextTags,
+            note: nextNote,
+            expected_revision: curRev,
+            confirm: true,
+          });
+          curTags = Array.isArray(r.annotations?.tags) ? r.annotations.tags : nextTags;
+          curNote = String(r.annotations?.note ?? nextNote);
+          if (Number.isInteger(r.annotations?.revision)) curRev = r.annotations.revision;
+          item.tags = [...curTags];
+          const inList = state.items.find((x) => x.source_id === item.source_id);
+          if (inList) inList.tags = [...curTags];
+          renderDetailTags();
+          if (annMsg) annMsg.textContent = "Saved ✓";
+          void postJson(CATALOG_API + "tree", { fresh: true }).then((tr) => {
+            if (Array.isArray(tr.tags)) { state.allTags = tr.tags; renderTagBar(); }
+          }).catch(() => {});
+          if (state.mode === "catalog") renderMain();
+        } catch (err) {
+          if (annMsg) annMsg.textContent = "Error: " + (err.message || String(err));
+        }
+      };
+
+      const renderDetailTags = () => {
+        if (!tagsListEl) return;
+        if (!curTags.length) {
+          tagsListEl.innerHTML = '<span style="font-size:11.5px;color:var(--text-muted)">No tags yet</span>';
+          return;
+        }
+        tagsListEl.innerHTML = curTags.map((t) =>
+          '<span class="cv-badge accent" style="gap:4px">' +
+            '<button type="button" style="border:0;background:none;color:inherit;cursor:pointer;padding:0;font:inherit" data-det-tag="' + esc(t) + '">#' + esc(t) + '</button>' +
+            '<button type="button" style="border:0;background:none;color:inherit;cursor:pointer;padding:0 2px;font-size:12px;opacity:.75" data-del-tag="' + esc(t) + '" title="Remove tag">×</button>' +
+          '</span>'
+        ).join("");
+        tagsListEl.querySelectorAll("[data-det-tag]").forEach((b) => {
+          b.onclick = () => filterByTag(b.getAttribute("data-det-tag"));
+        });
+        tagsListEl.querySelectorAll("[data-del-tag]").forEach((b) => {
+          b.onclick = () => {
+            const rem = b.getAttribute("data-del-tag");
+            void persistAnnotations(curTags.filter((x) => x !== rem), curNote);
+          };
+        });
+      };
+      renderDetailTags();
+
+      const addTag = () => {
+        const raw = (tagInp?.value || "").trim().replace(/^#+/, "");
+        if (!raw) return;
+        const parts = raw.split(",").map((s) => s.trim().replace(/^#+/, "")).filter(Boolean);
+        const merged = Array.from(new Set([...curTags, ...parts]));
+        tagInp.value = "";
+        void persistAnnotations(merged, curNote);
+      };
+      if (tagAddBtn) tagAddBtn.onclick = addTag;
+      if (tagInp) tagInp.onkeydown = (e) => { if (e.key === "Enter") { e.preventDefault(); addTag(); } };
+      if (noteSaveBtn) noteSaveBtn.onclick = () => void persistAnnotations(curTags, noteInp?.value || "");
       const ph = detailEl.querySelector("#mc-play-here");
       if (ph) ph.onclick = () => playInSidebar(vfsUrl);
       const of = detailEl.querySelector("#mc-open-folder");
@@ -694,13 +830,15 @@ window.AppUIReady.then(() => {
       const res = await postJson(CATALOG_API + "list", {
         section: state.section,
         folder: state.folder || undefined,
+        tag: state.tag || undefined,
         query: state.query || undefined,
         page: state.page,
         page_size: state.pageSize,
       });
       state.items = res.items || [];
       state.total = Number(res.total || 0);
-      if (!state.query && !state.folder) state.counts[state.section] = state.total;
+      if (Array.isArray(res.tags)) { state.allTags = res.tags; renderTagBar(); }
+      if (!state.query && !state.folder && !state.tag) state.counts[state.section] = state.total;
       renderMain();
     } catch (e) {
       renderMain("Error: " + e.message);
