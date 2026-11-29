@@ -564,6 +564,35 @@
     wrap.append(hdr, remoteBar, nowTitle, nowSub, resumeBtn, audio, remoteSeekWrap, ctrl, plRow, qHdr, list);
     host.append(wrap);
 
+    // Drag-and-drop onto Music Player sidebar to play any dragged Drive/Catalog folder
+    wrap.addEventListener("dragover", (e) => {
+      e.preventDefault();
+      if (e.dataTransfer) e.dataTransfer.dropEffect = "copy";
+      wrap.style.outline = "2px dashed var(--accent)";
+      wrap.style.outlineOffset = "-4px";
+    });
+    wrap.addEventListener("dragleave", () => {
+      wrap.style.outline = "";
+    });
+    wrap.addEventListener("drop", (e) => {
+      e.preventDefault();
+      wrap.style.outline = "";
+      if (!e.dataTransfer) return;
+      let targetUrl = "";
+      try {
+        const raw = e.dataTransfer.getData("application/x-pylon-music");
+        if (raw) {
+          const parsed = JSON.parse(raw);
+          if (parsed && typeof parsed.url === "string") targetUrl = parsed.url;
+        }
+      } catch (_) {}
+      if (!targetUrl) {
+        const txt = (e.dataTransfer.getData("text/plain") || "").trim();
+        if (txt.startsWith("vfs://gdrive://") || txt.startsWith("vfs://alias://")) targetUrl = txt;
+      }
+      if (targetUrl) void controller.playFolder(targetUrl);
+    });
+
     const onBeforeUnload = () => {
       if (isMiniHost) {
         savePosition(!audio.paused);

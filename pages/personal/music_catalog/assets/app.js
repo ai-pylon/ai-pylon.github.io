@@ -280,6 +280,24 @@ window.AppUIReady.then(() => {
       storageKey: "music-catalog:drive-tree",
       urlParam: "drive",
       autoSelectRoute: false,
+      draggable: true,
+      onDragStart: (n, e) => {
+        if (!e?.dataTransfer || !n?.path) return;
+        e.dataTransfer.setData("application/x-pylon-music", JSON.stringify({ kind: "drive", url: n.path, name: n.name }));
+        e.dataTransfer.setData("text/plain", n.path);
+      },
+      contextMenu: (n) => {
+        if (!n?.path) return [];
+        return [
+          { label: "▶ Play in Sidebar Player", action: () => playInSidebar(n.path) },
+          { label: "📁 Open Folder Here", action: () => openDriveFolder(n.path) },
+          { separator: true },
+          { label: "↗ Open in New Tab", action: () => window.open(window.location.pathname + "?drive=" + encodeURIComponent(n.path), "_blank", "noopener") },
+          { label: "🎵 Open in Full Music Player", action: () => window.open("/apps/personal/music_player/?folder=" + encodeURIComponent(n.path), "_blank", "noopener") },
+          { separator: true },
+          { label: "📋 Copy VFS Path", action: () => { try { navigator.clipboard.writeText(n.path); } catch (_) {} } },
+        ];
+      },
       onExpand: async (n, done) => {
         try {
           const r = await postJson(PLAYER_API + "browse", { url: n.path, fresh: true });
@@ -341,6 +359,14 @@ window.AppUIReady.then(() => {
         if (res.counts) state.counts = res.counts;
         if (Array.isArray(res.tags)) { state.allTags = res.tags; renderTagBar(); }
         treeWrap.innerHTML = "";
+        const catPathToDrive = (p) => {
+          if (!p || p.includes("(Uncategorized)") || p.includes("(Other)")) return "";
+          if (p === "Classical") return "vfs://gdrive://Music/Classical";
+          if (p.startsWith("Classical/")) return "vfs://gdrive://Music/Classical/" + p.slice("Classical/".length);
+          if (p === "Music") return "vfs://gdrive://Music";
+          if (p.startsWith("Music/")) return "vfs://gdrive://Music/" + p.slice("Music/".length);
+          return "";
+        };
         const tree = AppUITree.create({
           container: treeWrap,
           searchable: true,
@@ -348,6 +374,49 @@ window.AppUIReady.then(() => {
           storageKey: "music-catalog:catalog-tree",
           urlParam: "folder",
           autoSelectRoute: false,
+          draggable: true,
+          onDragStart: (n, e) => {
+            if (!e?.dataTransfer || !n?.path) return;
+            const vfsUrl = catPathToDrive(n.path);
+            e.dataTransfer.setData("application/x-pylon-music", JSON.stringify({ kind: "catalog", path: n.path, url: vfsUrl, name: n.name }));
+            e.dataTransfer.setData("text/plain", vfsUrl || n.path);
+          },
+          contextMenu: (n) => {
+            if (!n?.path) return [];
+            const vfsUrl = catPathToDrive(n.path);
+            const items = [
+              {
+                label: "🎼 Show Albums Here",
+                action: () => {
+                  state.mode = "catalog";
+                  state.section = n.data?.section || "Classical";
+                  state.folder = n.data?.folder || "";
+                  state.page = 1;
+                  loadCatalog();
+                },
+              },
+            ];
+            if (vfsUrl) {
+              items.push(
+                { label: "▶ Play Folder in Sidebar", action: () => playInSidebar(vfsUrl) },
+                { label: "📁 Open Matching Drive Folder", action: () => openDriveFolder(vfsUrl) }
+              );
+            }
+            items.push(
+              { separator: true },
+              {
+                label: "↗ Open in New Tab",
+                action: () => {
+                  const p = new URLSearchParams();
+                  if (n.data?.section && n.data.section !== "Classical") p.set("section", n.data.section);
+                  if (n.data?.folder) p.set("folder", n.data.folder);
+                  window.open(window.location.pathname + (p.toString() ? "?" + p.toString() : ""), "_blank", "noopener");
+                },
+              },
+              { label: "📋 Copy Path", action: () => { try { navigator.clipboard.writeText(vfsUrl || n.path); } catch (_) {} } }
+            );
+            return items;
+          },
           onSelect: (n) => {
             if (!n || !n.data) return;
             state.mode = "catalog";
