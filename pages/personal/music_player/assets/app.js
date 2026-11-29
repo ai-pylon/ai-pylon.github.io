@@ -53,6 +53,8 @@ window.AppUIReady.then(() => {
     allTags: [],
     selected: null,
     folderUrl: "",
+    folderDisplayPath: "",
+    folderDisplayName: "",
     folderEntries: [],
   };
 
@@ -438,11 +440,19 @@ window.AppUIReady.then(() => {
   async function openDriveFolder(vfsUrl, opts = {}) {
     state.mode = "folder";
     state.folderUrl = vfsUrl;
+    state.folderDisplayPath = vfsUrl;
+    state.folderDisplayName = "";
     if (opts.push !== false) syncUrl(true);
     renderMain("Loading Drive folder…");
     try {
       const r = await postJson(PLAYER_API + "browse", { url: vfsUrl, fresh: true });
       state.folderEntries = r.entries || [];
+      state.folderDisplayPath = r.display_path || vfsUrl;
+      state.folderDisplayName = r.display_name || "";
+      if (r.display_path && r.display_path !== vfsUrl) {
+        state.folderUrl = r.display_path;
+        syncUrl(false);
+      }
       renderFolderView();
     } catch (e) {
       renderDriveError(vfsUrl, e.message || String(e));
@@ -480,14 +490,15 @@ window.AppUIReady.then(() => {
     const dirs = state.folderEntries.filter((e) => e.kind === "dir");
     const tracks = state.folderEntries.filter((e) => e.kind === "track");
     const files = state.folderEntries.filter((e) => e.kind === "file");
-    const folderName = state.folderUrl.split("/").filter(Boolean).at(-1) || state.folderUrl;
+    const shownPath = state.folderDisplayPath || state.folderUrl;
+    const folderName = state.folderDisplayName || shownPath.split("/").filter(Boolean).at(-1) || shownPath;
 
     mainEl.innerHTML =
       '<div class="cv-main">' +
         '<div class="cv-topbar">' +
           '<div style="min-width:0">' +
             '<h1>📁 ' + esc(folderName) + '</h1>' +
-            '<div class="cv-sub cv-mono">' + esc(state.folderUrl) + '</div>' +
+            '<div class="cv-sub cv-mono" title="' + esc(shownPath) + '">' + esc(shownPath) + '</div>' +
           '</div>' +
           '<div class="cv-pager">' +
             (tracks.length ? '<button type="button" class="cv-btn primary" id="mc-play-all">▶ Play All (' + tracks.length + ')</button>' : '') +
