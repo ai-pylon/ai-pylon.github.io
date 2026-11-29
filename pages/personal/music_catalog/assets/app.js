@@ -432,7 +432,11 @@ window.AppUIReady.then(() => {
         return (
           '<div class="mc-list-row' + active + '" data-idx="' + idx + '">' +
             '<span class="cv-badge accent">' + esc(item.section || state.section) + '</span>' +
-            '<span class="mc-list-title" title="' + esc(item.title) + '">' + esc(item.title) + '</span>' +
+            '<span class="mc-list-title" title="' + esc(item.title) + '">' + esc(item.title) +
+              ((item.tags && item.tags.length)
+                ? ' ' + item.tags.slice(0, 3).map((t) => '<button type="button" class="cv-badge accent mc-artist-btn" style="margin-left:4px" data-tag="' + esc(t) + '">#' + esc(t) + '</button>').join("")
+                : '') +
+            '</span>' +
             (artist0 ? '<button type="button" class="cv-badge mc-artist-btn" data-artist="' + esc(artist0) + '" title="Filter by artist">👤 ' + esc(artist0) + '</button>' : '<span></span>') +
             '<span class="mc-list-yr">' + esc(item.year || (item.updated_at || "").slice(0, 4)) + '</span>' +
             (vfs ? '<button type="button" class="cv-btn sm primary" data-play="' + esc(vfs) + '" title="Play in sidebar">▶</button>' : '<span class="mc-unlinked" title="No Drive folder linked">—</span>') +
@@ -459,7 +463,13 @@ window.AppUIReady.then(() => {
                 '<span class="cv-badge accent">' + esc(item.section || state.section) + '</span>' +
                 (item.year ? '<span class="cv-badge">' + esc(item.year) + '</span>' : '') +
                 artists.slice(0, 4).map((a) => '<button type="button" class="cv-badge mc-artist-btn" data-artist="' + esc(a) + '">👤 ' + esc(a) + '</button>').join("") +
-                (item.tags || []).map((t) => '<button type="button" class="cv-badge mc-artist-btn" data-tag="' + esc(t) + '">#' + esc(t) + '</button>').join("") +
+              '</div>' +
+              '<div class="cv-chips" style="align-items:center">' +
+                '<span style="font-size:11px;color:var(--text-muted)">🏷</span>' +
+                ((item.tags && item.tags.length)
+                  ? item.tags.map((t) => '<button type="button" class="cv-badge accent mc-artist-btn" data-tag="' + esc(t) + '">#' + esc(t) + '</button>').join("")
+                  : '<span style="font-size:11px;color:var(--text-muted)">No tags</span>') +
+                '<button type="button" class="cv-btn sm" data-quick-tag="' + idx + '" style="padding:1px 6px;font-size:10.5px">+ Tag</button>' +
               '</div>' +
               (item.summary ? '<div class="mc-summary">' + esc(item.summary) + '</div>' : '') +
               '<div class="cv-mono" style="font-size:11px;color:var(--text-muted)">' + esc(item.folder || item.source_id) + '</div>' +
@@ -540,6 +550,51 @@ window.AppUIReady.then(() => {
     });
     mainEl.querySelectorAll("[data-tag]").forEach((b) => {
       b.onclick = (e) => { e.stopPropagation(); filterByTag(b.getAttribute("data-tag")); };
+    });
+    mainEl.querySelectorAll("[data-quick-tag]").forEach((b) => {
+      b.onclick = (e) => {
+        e.stopPropagation();
+        const item = state.items[Number(b.getAttribute("data-quick-tag"))];
+        if (!item) return;
+        const inp = document.createElement("input");
+        inp.type = "text";
+        inp.className = "cv-input";
+        inp.placeholder = "tag1, tag2 (Enter)";
+        inp.style.cssText = "width:150px;padding:2px 6px;font-size:11px";
+        b.replaceWith(inp);
+        inp.focus();
+        inp.onclick = (ev) => ev.stopPropagation();
+        const finish = async (save) => {
+          const raw = save ? inp.value.trim() : "";
+          if (!raw) { renderMain(); return; }
+          const added = raw.split(",").map((s) => s.trim().replace(/^#+/, "")).filter(Boolean);
+          if (!added.length) { renderMain(); return; }
+          inp.disabled = true;
+          try {
+            const cur = await postJson(KB_API + "item_get", { section: item.section || state.section, source_id: item.source_id });
+            const ann = cur.annotations || {};
+            const merged = Array.from(new Set([...(ann.tags || []), ...added]));
+            await postJson(KB_API + "annotate", {
+              source_id: item.source_id,
+              tags: merged,
+              note: ann.note || "",
+              expected_revision: Number.isInteger(ann.revision) ? ann.revision : 0,
+              confirm: true,
+            });
+            item.tags = merged;
+            void postJson(CATALOG_API + "tree", { fresh: true }).then((tr) => {
+              if (Array.isArray(tr.tags)) { state.allTags = tr.tags; renderTagBar(); }
+            }).catch(() => {});
+          } catch (_) {}
+          renderMain();
+        };
+        inp.onkeydown = (ev) => {
+          ev.stopPropagation();
+          if (ev.key === "Enter") { ev.preventDefault(); void finish(true); }
+          else if (ev.key === "Escape") { ev.preventDefault(); void finish(false); }
+        };
+        inp.onblur = () => void finish(true);
+      };
     });
     mainEl.querySelectorAll("[data-play]").forEach((b) => {
       b.onclick = (e) => { e.stopPropagation(); playInSidebar(b.getAttribute("data-play")); };
