@@ -5,8 +5,9 @@ window.AppUIReady.then(() => {
   const KB_API = "/v1/apps/knowledge/kb_core/";
 
   const DRIVE_ROOTS = [
-    { name: "Classical (Drive)", path: "vfs://gdrive://root/Music/Classical", icon: "🎻", hasChildren: true, data: { folder: true } },
-    { name: "Music (Drive)", path: "vfs://gdrive://root/Music", icon: "🎵", hasChildren: true, data: { folder: true } },
+    { name: "personal-kb_classical", path: "vfs://gdrive://Music/personal-kb_classical", icon: "🎻", hasChildren: true, data: { folder: true } },
+    { name: "Classical", path: "vfs://gdrive://Music/Classical", icon: "🎼", hasChildren: true, data: { folder: true } },
+    { name: "Music", path: "vfs://gdrive://Music", icon: "🎵", hasChildren: true, data: { folder: true } },
   ];
 
   const esc = (s) =>
@@ -27,9 +28,9 @@ window.AppUIReady.then(() => {
     if (typeof direct === "string" && direct.startsWith("vfs://")) return direct;
     const folder = String((d && d.folder) || "").replace(/\\/g, "/").replace(/^\/+/, "");
     if (!folder) return "";
-    if (/^music\/classical\//i.test(folder)) return "vfs://gdrive://root/Music/Classical/" + folder.slice("music/classical/".length);
-    if (/^music\//i.test(folder)) return "vfs://gdrive://root/Music/" + folder.slice("music/".length);
-    return "vfs://gdrive://root/Music/Classical/" + folder;
+    if (/^music\/classical\//i.test(folder)) return "vfs://gdrive://Music/personal-kb_classical/" + folder.slice("music/classical/".length);
+    if (/^music\//i.test(folder)) return "vfs://gdrive://Music/" + folder.slice("music/".length);
+    return "vfs://gdrive://Music/personal-kb_classical/" + folder;
   }
 
   const state = {
@@ -142,8 +143,34 @@ window.AppUIReady.then(() => {
       state.folderEntries = r.entries || [];
       renderFolderView();
     } catch (e) {
-      renderMain("Drive folder error: " + e.message);
+      renderDriveError(vfsUrl, e.message || String(e));
     }
+  }
+
+  function renderDriveError(vfsUrl, msg) {
+    if (!mainEl) return;
+    const isAuth = /auth|expired|revoked|invalid_grant|token/i.test(msg);
+    mainEl.innerHTML =
+      '<div class="cv-main">' +
+        '<div class="cv-topbar">' +
+          '<div style="min-width:0">' +
+            '<h1>⚠️ Drive Folder Unavailable</h1>' +
+            '<div class="cv-sub cv-mono">' + esc(vfsUrl) + '</div>' +
+          '</div>' +
+          '<div class="cv-pager">' +
+            '<button type="button" class="cv-btn" id="mc-err-retry">↻ Retry</button>' +
+            '<button type="button" class="cv-btn" id="mc-err-cat">🎼 Catalog</button>' +
+          '</div>' +
+        '</div>' +
+        '<div class="cv-empty" style="display:flex;flex-direction:column;align-items:center;gap:12px">' +
+          '<div>' + esc(msg) + '</div>' +
+          (isAuth
+            ? '<a class="cv-btn primary" href="/apps/file/gdrive/" target="_blank" rel="noopener" style="text-decoration:none">🔑 Google Drive 다시 로그인 (/apps/file/gdrive/)</a>'
+            : '') +
+        '</div>' +
+      '</div>';
+    mainEl.querySelector("#mc-err-retry").onclick = () => openDriveFolder(vfsUrl);
+    mainEl.querySelector("#mc-err-cat").onclick = () => { state.mode = "catalog"; loadCatalog(); };
   }
 
   function renderFolderView() {
