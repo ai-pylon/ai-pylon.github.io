@@ -398,7 +398,13 @@ class LocalServer:
 
     def _spawn(self):
         argv = [sys.executable, '-m', 'uvicorn', 'main:app', '--host', self.host, '--port', str(self.port)]
-        extra = {'preexec_fn': _die_with_parent} if sys.platform.startswith('linux') else {}
+        if sys.platform.startswith('linux'):
+            extra = {'preexec_fn': _die_with_parent}
+        elif os.name == 'nt':
+            extra = {'creationflags': getattr(subprocess, 'CREATE_NO_WINDOW', 0x08000000)}
+        else:
+            extra = {}
+        self._spawn_ts = time.monotonic()
         self.proc = subprocess.Popen(argv, cwd=str(REPO), env=self._env(), stdin=subprocess.DEVNULL, **extra)
         if self._job:
             try:
@@ -435,7 +441,8 @@ class LocalServer:
         backoff = 1
         while not self._stop.wait(2):
             if self.proc.poll() is None:
-                backoff = 1
+                if time.monotonic() - getattr(self, '_spawn_ts', 0.0) >= 15.0:
+                    backoff = 1
                 continue
             self.log('[serve] pylon-server exited (code %s); restarting in %ds' % (self.proc.returncode, backoff))
             if self._stop.wait(backoff):
