@@ -1256,28 +1256,57 @@ window.AppUIReady.then(() => {
       openBtn.style.display = "block";
     };
 
+    let pollTimer = null;
+    const stopPoll = () => { if (pollTimer) { clearInterval(pollTimer); pollTimer = null; } };
+    const pollStatus = () => {
+      stopPoll();
+      pollTimer = setInterval(async () => {
+        try {
+          const rep = await postJson(CATALOG_API + "drive_duplicates_report", {});
+          const p = rep.progress || {};
+          if (p.running) {
+            sumEl.textContent = "스캔 중… " + (p.folders_done || 0) + " / " + (p.max_folders || "?") + " 폴더 · " + (p.files_done || 0) + " 파일";
+            scanBtn.disabled = true;
+            scanBtn.textContent = "스캔중…";
+          } else {
+            stopPoll();
+            scanBtn.disabled = false;
+            scanBtn.textContent = "🔍 스캔";
+            if (p.error) {
+              sumEl.textContent = "스캔 오류: " + p.error;
+            } else {
+              showSummary(rep);
+              if (rep.summary) renderDuplicatesMain(rep, "format");
+            }
+          }
+        } catch (_) {}
+      }, 1500);
+    };
+
     openBtn.onclick = () => { if (_lastDupReport) renderDuplicatesMain(_lastDupReport, "format"); };
     scanBtn.onclick = async () => {
       scanBtn.disabled = true;
       scanBtn.textContent = "스캔중…";
-      sumEl.textContent = "Google Drive 폴더 스캔 중 (JSON 인벤토리 생성)…";
+      sumEl.textContent = "백그라운드 스캔 시작 중…";
       try {
-        const rep = await postJson(CATALOG_API + "drive_duplicates_scan", {
+        await postJson(CATALOG_API + "drive_duplicates_scan", {
           url: col.querySelector("#mc-dup-url").value.trim(),
           max_folders: Number(col.querySelector("#mc-dup-max").value || 200),
           fresh: false,
+          background: true,
         });
-        showSummary(rep);
-        renderDuplicatesMain(rep, "format");
+        pollStatus();
       } catch (err) {
         sumEl.textContent = "스캔 오류: " + (err.message || String(err));
-      } finally {
         scanBtn.disabled = false;
         scanBtn.textContent = "🔍 스캔";
       }
     };
 
-    postJson(CATALOG_API + "drive_duplicates_report", {}).then(showSummary).catch(() => {});
+    postJson(CATALOG_API + "drive_duplicates_report", {}).then((rep) => {
+      showSummary(rep);
+      if (rep.progress && rep.progress.running) pollStatus();
+    }).catch(() => {});
   }
 
   app = AppUI.createApp({
