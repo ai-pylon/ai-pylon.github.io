@@ -5,9 +5,8 @@ window.AppUIReady.then(() => {
   const KB_API = "/v1/apps/knowledge/kb_core/";
 
   const DRIVE_ROOTS = [
-    { name: "personal-kb_classical", path: "vfs://gdrive://Music/personal-kb_classical", icon: "🎻", hasChildren: true, data: { folder: true } },
-    { name: "Classical", path: "vfs://gdrive://Music/Classical", icon: "🎼", hasChildren: true, data: { folder: true } },
-    { name: "Music", path: "vfs://gdrive://Music", icon: "🎵", hasChildren: true, data: { folder: true } },
+    { name: "Classical (Drive)", path: "vfs://gdrive://Music/Classical", icon: "🎻", hasChildren: true, data: { folder: true } },
+    { name: "Music (Drive)", path: "vfs://gdrive://Music", icon: "🎵", hasChildren: true, data: { folder: true } },
   ];
 
   const esc = (s) =>
@@ -28,9 +27,9 @@ window.AppUIReady.then(() => {
     if (typeof direct === "string" && direct.startsWith("vfs://")) return direct;
     const folder = String((d && d.folder) || "").replace(/\\/g, "/").replace(/^\/+/, "");
     if (!folder) return "";
-    if (/^music\/classical\//i.test(folder)) return "vfs://gdrive://Music/personal-kb_classical/" + folder.slice("music/classical/".length);
+    if (/^music\/classical\//i.test(folder)) return "vfs://gdrive://Music/Classical/" + folder.slice("music/classical/".length);
     if (/^music\//i.test(folder)) return "vfs://gdrive://Music/" + folder.slice("music/".length);
-    return "vfs://gdrive://Music/personal-kb_classical/" + folder;
+    return "vfs://gdrive://Music/Classical/" + folder;
   }
 
   const state = {
