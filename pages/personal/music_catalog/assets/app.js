@@ -35,6 +35,7 @@ window.AppUIReady.then(() => {
   const state = {
     mode: "catalog", // "catalog" | "folder"
     section: "Classical",
+    folder: "",
     query: "",
     page: 1,
     pageSize: 48,
@@ -109,33 +110,68 @@ window.AppUIReady.then(() => {
     tree.setRoots(DRIVE_ROOTS);
   }
 
+  function mapCatNode(n, depth = 0) {
+    const hasKids = Array.isArray(n.children) && n.children.length > 0;
+    const icon = depth === 0 ? (n.section === "Classical" ? "🎻" : "🎵")
+      : (depth === 1 ? "📁" : "👤");
+    return {
+      name: n.name,
+      path: n.path,
+      icon,
+      badge: String(n.count || 0),
+      hasChildren: hasKids,
+      children: hasKids ? n.children.map((c) => mapCatNode(c, depth + 1)) : undefined,
+      data: { section: n.section, folder: depth === 0 ? "" : n.path },
+    };
+  }
+
   function renderCatalogSidebar(host) {
     catSbEl = host;
-    host.innerHTML =
-      '<div class="cv-sb">' +
-        '<h3>Catalog Sections</h3>' +
-        '<div class="cv-nav">' +
-          '<button type="button" class="cv-nav-btn' + (state.mode === "catalog" && state.section === "Classical" ? " on" : "") + '" data-sec="Classical"><span>🎻 Classical</span><span class="cv-cnt">' + esc(state.counts.Classical) + '</span></button>' +
-          '<button type="button" class="cv-nav-btn' + (state.mode === "catalog" && state.section === "Music" ? " on" : "") + '" data-sec="Music"><span>🎵 Music</span><span class="cv-cnt">' + esc(state.counts.Music) + '</span></button>' +
-        '</div>' +
-        '<h3>Search Catalog</h3>' +
-        '<input class="cv-input" id="mc-search" type="search" placeholder="Composer, artist, title…" value="' + esc(state.query) + '">' +
-        '<button type="button" class="cv-btn primary" id="mc-go">Search</button>' +
-      '</div>';
+    host.style.cssText = "padding:10px;height:100%;display:flex;flex-direction:column;gap:8px;box-sizing:border-box;overflow:hidden";
+    const searchRow = document.createElement("div");
+    searchRow.style.cssText = "display:flex;gap:6px";
+    searchRow.innerHTML =
+      '<input class="cv-input" id="mc-search" type="search" placeholder="Search albums, artists…" value="' + esc(state.query) + '" style="flex:1;min-width:0">' +
+      '<button type="button" class="cv-btn primary sm" id="mc-go">Go</button>';
 
-    host.querySelectorAll("[data-sec]").forEach((b) => {
-      b.onclick = () => { state.mode = "catalog"; state.section = b.getAttribute("data-sec"); state.page = 1; loadCatalog(); };
-    });
-    const inp = host.querySelector("#mc-search");
+    const treeWrap = document.createElement("div");
+    treeWrap.style.cssText = "flex:1;min-height:0;overflow:auto";
+    treeWrap.innerHTML = '<div class="cv-empty" style="padding:18px 8px">Loading catalog tree…</div>';
+    host.replaceChildren(searchRow, treeWrap);
+
+    const inp = searchRow.querySelector("#mc-search");
     const go = () => { state.mode = "catalog"; state.query = inp.value.trim(); state.page = 1; loadCatalog(); };
     inp.onkeydown = (e) => { if (e.key === "Enter") go(); };
-    host.querySelector("#mc-go").onclick = go;
+    searchRow.querySelector("#mc-go").onclick = go;
+
+    postJson(CATALOG_API + "tree", {})
+      .then((res) => {
+        if (res.counts) state.counts = res.counts;
+        treeWrap.innerHTML = "";
+        const tree = AppUITree.create({
+          container: treeWrap,
+          searchable: true,
+          searchPlaceholder: "Filter tree folders…",
+          storageKey: "music-catalog:catalog-tree",
+          onSelect: (n) => {
+            if (!n || !n.data) return;
+            state.mode = "catalog";
+            state.section = n.data.section || "Classical";
+            state.folder = n.data.folder || "";
+            state.page = 1;
+            loadCatalog();
+          },
+        });
+        tree.setRoots((res.roots || []).map((r) => mapCatNode(r, 0)));
+      })
+      .catch((e) => {
+        treeWrap.innerHTML = '<div class="cv-empty" style="padding:18px 8px">Tree error: ' + esc(e.message) + '</div>';
+      });
   }
 
   async function openDriveFolder(vfsUrl) {
     state.mode = "folder";
     state.folderUrl = vfsUrl;
-    if (catSbEl) renderCatalogSidebar(catSbEl);
     renderMain("Loading Drive folder…");
     try {
       const r = await postJson(PLAYER_API + "browse", { url: vfsUrl, fresh: true });
@@ -230,7 +266,9 @@ window.AppUIReady.then(() => {
   function renderMain(loadingMsg) {
     if (!mainEl) return;
     const totalPages = Math.max(1, Math.ceil((state.total || 0) / state.pageSize));
-    const label = state.section === "Classical" ? "🎻 Classical" : "🎵 Music";
+    const label = state.folder
+      ? (state.section === "Classical" ? "🎻 " : "🎵 ") + state.folder.replace(/\//g, " / ")
+      : (state.section === "Classical" ? "🎻 Classical" : "🎵 Music");
 
     let bodyHtml = "";
     if (loadingMsg) bodyHtml = '<div class="cv-empty">' + esc(loadingMsg) + '</div>';
@@ -259,6 +297,7 @@ window.AppUIReady.then(() => {
             '<div class="cv-sub">Click an album to inspect &amp; play in the right sidebar, or browse Google Drive on the left.</div>' +
           '</div>' +
           '<div class="cv-pager">' +
+            (state.folder ? '<button type="button" class="cv-btn sm" id="mc-clear-fld">✕ All ' + esc(state.section) + '</button>' : '') +
             '<button type="button" class="cv-btn sm" id="mc-prev"' + (state.page <= 1 ? " disabled" : "") + '>← Prev</button>' +
             '<span style="font-size:12px;color:var(--text-muted)">Page ' + state.page + ' / ' + totalPages + '</span>' +
             '<button type="button" class="cv-btn sm" id="mc-next"' + (state.page >= totalPages ? " disabled" : "") + '>Next →</button>' +
@@ -267,6 +306,8 @@ window.AppUIReady.then(() => {
         bodyHtml +
       '</div>';
 
+    const clr = mainEl.querySelector("#mc-clear-fld");
+    if (clr) clr.onclick = () => { state.folder = ""; state.page = 1; loadCatalog(); };
     mainEl.querySelector("#mc-prev").onclick = () => { if (state.page > 1) { state.page--; loadCatalog(); } };
     mainEl.querySelector("#mc-next").onclick = () => { if (state.page < totalPages) { state.page++; loadCatalog(); } };
     mainEl.querySelectorAll("[data-idx]").forEach((el) => {
@@ -317,19 +358,18 @@ window.AppUIReady.then(() => {
   }
 
   async function loadCatalog() {
-    if (catSbEl) renderCatalogSidebar(catSbEl);
-    renderMain("Loading " + state.section + "…");
+    renderMain("Loading " + (state.folder || state.section) + "…");
     try {
       const res = await postJson(CATALOG_API + "list", {
         section: state.section,
+        folder: state.folder || undefined,
         query: state.query || undefined,
         page: state.page,
         page_size: state.pageSize,
       });
       state.items = res.items || [];
       state.total = Number(res.total || 0);
-      if (!state.query) state.counts[state.section] = state.total;
-      if (catSbEl) renderCatalogSidebar(catSbEl);
+      if (!state.query && !state.folder) state.counts[state.section] = state.total;
       renderMain();
     } catch (e) {
       renderMain("Error: " + e.message);
@@ -351,10 +391,10 @@ window.AppUIReady.then(() => {
     id: "personal-music-catalog",
     title: "Music & Classical Catalog",
     leftSidebar: {
-      width: 280,
+      width: 290,
       tabs: [
-        { id: "drive-tree", label: "📁 Drive Tree", active: true, render: renderDriveTree },
-        { id: "catalog", label: "🎼 Catalog", render: renderCatalogSidebar },
+        { id: "catalog", label: "🎼 Catalog Tree", active: true, render: renderCatalogSidebar },
+        { id: "drive-tree", label: "📁 Drive Tree", render: renderDriveTree },
       ],
     },
     rightSidebar: {
@@ -370,7 +410,4 @@ window.AppUIReady.then(() => {
   });
 
   ensureRightOpen();
-  postJson(CATALOG_API + "list", { section: "Music", page: 1, page_size: 1 })
-    .then((r) => { state.counts.Music = Number(r.total || 0); if (catSbEl) renderCatalogSidebar(catSbEl); })
-    .catch(() => {});
 });
