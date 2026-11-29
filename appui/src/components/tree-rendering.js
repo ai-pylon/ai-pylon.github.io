@@ -1,6 +1,6 @@
 /* Tree node DOM and event wiring, with host-owned selection/expansion state. */
 var AppUITreeRendering = (() => {
-  function create({ rowDecorations, checkedPaths, getActivePath, setActivePath, _isExpanded, _isCollapsed, basePadding, indent, alignLeafIndent, listen, _dbg, _toggleNode, container, opts, isDraggable, _clearDragOver, _setExpanded, appendChildren }) {
+  function create({ rowDecorations, checkedPaths, getActivePath, setActivePath, _isExpanded, _isCollapsed, basePadding, indent, alignLeafIndent, listen, _dbg, _toggleNode, container, opts, isDraggable, _clearDragOver, _setExpanded, appendChildren, urlRoute, buildRouteUrl, syncUrlRoute }) {
     function _buildNode(node, depth, isRoot) {
       const wrap = document.createElement('div');
       wrap.className = 'tree-node-wrap';
@@ -112,6 +112,11 @@ var AppUITreeRendering = (() => {
       // Row click -> select (or expand if parent node)
       listen(row, 'click', (ev) => {
         _dbg("[tree] CLICK row", (node && node.path), "isTrusted=" + (ev && ev.isTrusted));
+        if (urlRoute && buildRouteUrl && node && node.path && ev && (ev.ctrlKey || ev.metaKey || ev.shiftKey)) {
+          ev.preventDefault();
+          window.open(buildRouteUrl(node.path), '_blank', 'noopener');
+          return;
+        }
         if (canExpand) {
           _toggleNode(node, children, twist, depth, false, row);
         }
@@ -122,8 +127,19 @@ var AppUITreeRendering = (() => {
         container.querySelectorAll('.tree-row.active').forEach(r => r.classList.remove('active'));
         row.classList.add('active');
         setActivePath(node.path || '');
+        const beforeSearch = typeof window !== 'undefined' ? window.location.search : '';
         if (opts.onSelect) opts.onSelect(node);
+        if (syncUrlRoute) syncUrlRoute(node, beforeSearch);
       });
+
+      if (urlRoute && buildRouteUrl && node && node.path) {
+        listen(row, 'auxclick', (ev) => {
+          if (ev.button === 1) {
+            ev.preventDefault();
+            window.open(buildRouteUrl(node.path), '_blank', 'noopener');
+          }
+        });
+      }
 
       // Context menu
       if (opts.contextMenu) {

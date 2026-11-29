@@ -84,6 +84,65 @@ const AppUITree = (function() {
     const alignLeafIndent = opts.alignLeafIndent !== false;
     const isDraggable = !!opts.draggable;
     const autoScrollActive = opts.autoScrollActive !== false;
+    const urlRoute = opts.urlRoute !== undefined
+      ? !!opts.urlRoute
+      : !!(container.closest && container.closest('#app-left, .ai-app-left'));
+    const urlParam = String(opts.urlParam || 'tree');
+    let _restoringRoute = false;
+    let _didInitialRoute = false;
+
+    function _buildRouteUrl(path) {
+      const p = new URLSearchParams(window.location.search);
+      if (path) p.set(urlParam, path);
+      else p.delete(urlParam);
+      const qs = p.toString();
+      return window.location.pathname + (qs ? '?' + qs : '') + window.location.hash;
+    }
+
+    function _syncUrlRoute(node, beforeSearch) {
+      if (!urlRoute || _restoringRoute || !node || !node.path) return;
+      if (typeof beforeSearch === 'string' && window.location.search !== beforeSearch) return;
+      const next = _buildRouteUrl(node.path);
+      const cur = window.location.pathname + window.location.search + window.location.hash;
+      if (next === cur) return;
+      try { window.history.pushState(null, '', next); } catch (_) {}
+    }
+
+    function _findNodeByPath(nodes, target) {
+      for (const n of nodes || []) {
+        if (n.path === target) return n;
+        const kids = (n.children && n.children.length) ? n.children : (n.data && n.data.children);
+        if (kids && kids.length) {
+          const hit = _findNodeByPath(kids, target);
+          if (hit) return hit;
+        }
+      }
+      return null;
+    }
+
+    function _restoreFromUrl(triggerSelect) {
+      if (!urlRoute || destroyed) return false;
+      const target = new URLSearchParams(window.location.search).get(urlParam);
+      if (!target) return false;
+      _restoringRoute = true;
+      try {
+        expandTo(target, { includeSelf: false });
+        setActive(target);
+        if (triggerSelect && typeof opts.onSelect === 'function') {
+          const hit = _findNodeByPath(roots, target);
+          if (hit) opts.onSelect(hit);
+          else if (typeof opts.onRouteRestore === 'function') opts.onRouteRestore(target);
+        }
+        return true;
+      } finally {
+        _restoringRoute = false;
+      }
+    }
+
+    const _onPopState = () => { if (!destroyed) _restoreFromUrl(true); };
+    if (urlRoute && typeof window !== 'undefined') {
+      window.addEventListener('popstate', _onPopState);
+    }
     const checkedPaths = new Set(opts.checkedPaths || []);
     const rowDecorations = new WeakMap();
     function setCheckedPaths(paths) {
@@ -224,6 +283,10 @@ const AppUITree = (function() {
       roots = nodes || [];
       _filteredRoots = filterText ? _filterNodes(roots, filterText) : null;
       _render();
+      if (urlRoute && !_didInitialRoute) {
+        _didInitialRoute = true;
+        _restoreFromUrl(opts.autoSelectRoute !== false);
+      }
     }
 
     function _render() {
@@ -233,7 +296,7 @@ const AppUITree = (function() {
       _appendChildren(container, displayRoots, () => 0);
     }
 
-    const _buildNode = AppUITreeRendering.create({ rowDecorations, checkedPaths, getActivePath: () => activePath, setActivePath: value => { activePath = value; }, _isExpanded, _isCollapsed, basePadding, indent, alignLeafIndent, listen, _dbg, _toggleNode, container, opts, isDraggable, _clearDragOver, _setExpanded, appendChildren: (c, nodes, depth) => _appendChildren(c, nodes, () => depth) });
+    const _buildNode = AppUITreeRendering.create({ rowDecorations, checkedPaths, getActivePath: () => activePath, setActivePath: value => { activePath = value; }, _isExpanded, _isCollapsed, basePadding, indent, alignLeafIndent, listen, _dbg, _toggleNode, container, opts, isDraggable, _clearDragOver, _setExpanded, appendChildren: (c, nodes, depth) => _appendChildren(c, nodes, () => depth), urlRoute, buildRouteUrl: _buildRouteUrl, syncUrlRoute: _syncUrlRoute });
 
     function _toggleNode(node, container, twist, depth, forceOpen, row) {
       const expanded = _isExpanded(node.path);
@@ -514,6 +577,9 @@ const AppUITree = (function() {
     function destroy() {
       if (destroyed) return;
       destroyed = true;
+      if (urlRoute && typeof window !== 'undefined') {
+        window.removeEventListener('popstate', _onPopState);
+      }
       if (activationTimer) clearTimeout(activationTimer);
       activationTimer = null;
       scrollFrames.forEach(frame => cancelAnimationFrame(frame));

@@ -153,6 +153,8 @@ window.AppUIReady.then(() => {
       searchable: true,
       searchPlaceholder: "Filter Drive folders…",
       storageKey: "music-catalog:drive-tree",
+      urlParam: "drive",
+      autoSelectRoute: false,
       onExpand: async (n, done) => {
         try {
           const r = await postJson(PLAYER_API + "browse", { url: n.path, fresh: true });
@@ -216,6 +218,8 @@ window.AppUIReady.then(() => {
           searchable: true,
           searchPlaceholder: "Filter tree folders…",
           storageKey: "music-catalog:catalog-tree",
+          urlParam: "folder",
+          autoSelectRoute: false,
           onSelect: (n) => {
             if (!n || !n.data) return;
             state.mode = "catalog";
