@@ -20,7 +20,7 @@ window.AppUIReady.then(() => {
       timeout: 60000,
       decode: (x) => x.json(),
     });
-    if (!r.data?.ok) throw new Error(r.data?.error || "Request failed");
+    if (!r.data?.ok) throw new Error(r.data?.error || r.data?._error || "Request failed");
     return r.data;
   }
 
@@ -563,26 +563,36 @@ window.AppUIReady.then(() => {
           findBtn.disabled = true;
           findBtn.textContent = "Searching Drive…";
           try {
-            const qTerm = titleText.length > 48 ? titleText.slice(0, 48) : titleText;
-            const sr = await postJson(GDRIVE_API + "search", { query: qTerm, max_results: 10 });
-            let files = (sr.files || sr.items || []).filter((f) => String(f.mimeType || f.mime || "").includes("folder"));
+            const isMusicFolder = (f) => {
+              const mt = String(f.mimeType || f.mime || "");
+              const nm = String(f.name || "");
+              return mt.includes("folder") && !/^(legacy_|local_|catalog_|url_|apple-|sony_|dg_|decca_|philips_|emi_)/i.test(nm);
+            };
+            const firstWord = titleText.split(/[\s\-:,;()]+/).filter((w) => w.length >= 3)[0] || titleText.slice(0, 24);
+            const qTerm = titleText.length > 40 ? titleText.slice(0, 40) : titleText;
+            const sr = await postJson(GDRIVE_API + "search", { name: qTerm, page_size: 20 });
+            let files = (sr.files || sr.items || []).filter(isMusicFolder);
+            if (!files.length && firstWord && firstWord !== qTerm) {
+              const sr2 = await postJson(GDRIVE_API + "search", { name: firstWord, page_size: 25 });
+              files = (sr2.files || sr2.items || []).filter(isMusicFolder);
+            }
             if (!files.length && artists[0]) {
-              const sr2 = await postJson(GDRIVE_API + "search", { query: artists[0], max_results: 10 });
-              files = (sr2.files || sr2.items || []).filter((f) => String(f.mimeType || f.mime || "").includes("folder"));
+              const sr3 = await postJson(GDRIVE_API + "search", { name: artists[0], page_size: 20 });
+              files = (sr3.files || sr3.items || []).filter(isMusicFolder);
             }
             if (!files.length) {
               hitsEl.innerHTML = '<div style="font-size:11.5px;color:var(--text-muted)">일치하는 Drive 폴더를 찾지 못했습니다. 왼쪽 Drive Tree에서 직접 탐색해 주세요.</div>';
             } else {
-              hitsEl.innerHTML = files.slice(0, 6).map((f) => {
+              hitsEl.innerHTML = files.slice(0, 8).map((f) => {
                 const fname = f.name || f.title || "Folder";
-                const fpath = f.path ? "vfs://gdrive://" + String(f.path).replace(/^\/+/, "") : "";
+                const fpath = f.id ? "vfs://gdrive://" + f.id : "";
                 return (
                   '<div style="display:flex;align-items:center;justify-content:space-between;gap:6px;padding:6px 8px;border:1px solid var(--border);border-radius:7px;background:var(--bg-elevated)">' +
                     '<span class="cv-mono" style="font-size:11.5px;flex:1" title="' + esc(fname) + '">📁 ' + esc(fname) + '</span>' +
                     (fpath
-                      ? '<button type="button" class="cv-btn sm primary" data-hit-play="' + esc(fpath) + '">▶</button>' +
-                        '<button type="button" class="cv-btn sm" data-hit-open="' + esc(fpath) + '">📁</button>'
-                      : '<a class="cv-btn sm" style="text-decoration:none" target="_blank" rel="noopener" href="https://drive.google.com/drive/folders/' + encodeURIComponent(f.id || "") + '">Drive ↗</a>') +
+                      ? '<button type="button" class="cv-btn sm primary" data-hit-play="' + esc(fpath) + '" title="Play in sidebar">▶</button>' +
+                        '<button type="button" class="cv-btn sm" data-hit-open="' + esc(fpath) + '" title="Open folder">📁</button>'
+                      : '') +
                   '</div>'
                 );
               }).join("");
