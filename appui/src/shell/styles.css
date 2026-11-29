@@ -140,6 +140,7 @@ body.appui-sidebar-resizing iframe { pointer-events:none !important; }
 .ai-app-sidebar-tab:hover { background: var(--bg-hover, #2a2d2e); color: var(--text-primary, #ccc); }
 .ai-app-sidebar-tab.active { background: var(--bg-active, #333); color: var(--text-primary, #ccc); }
 .ai-app-sidebar-panel { flex: 1; min-height: 0; overflow: auto; display: flex; flex-direction: column; }
+.ai-app-tab-panel { flex: 1; min-height: 0; overflow: auto; display: flex; flex-direction: column; }
 
 /* Sidebar sections (stacked collapsible) */
 .sidebar-sections { display: flex; flex-direction: column; height: 100%; overflow-y: auto; }

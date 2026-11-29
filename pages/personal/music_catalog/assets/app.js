@@ -72,7 +72,8 @@ window.AppUIReady.then(() => {
   }
 
   function renderDriveTree(host) {
-    host.style.cssText = "flex:1;min-height:0;padding:10px;display:flex;flex-direction:column;gap:8px;box-sizing:border-box;overflow:hidden";
+    const col = document.createElement("div");
+    col.style.cssText = "flex:1;min-height:0;height:100%;padding:10px;display:flex;flex-direction:column;gap:8px;box-sizing:border-box;overflow:hidden";
     const hdr = document.createElement("div");
     hdr.style.cssText = "flex:0 0 auto;display:flex;align-items:center;justify-content:space-between;gap:6px";
     hdr.innerHTML = '<strong style="font-size:12px;text-transform:uppercase;letter-spacing:.05em;color:var(--text-muted)">Google Drive Music</strong>';
@@ -85,7 +86,8 @@ window.AppUIReady.then(() => {
 
     const treeWrap = document.createElement("div");
     treeWrap.style.cssText = "flex:1;min-height:0;overflow-y:auto;overflow-x:hidden";
-    host.replaceChildren(hdr, treeWrap);
+    col.replaceChildren(hdr, treeWrap);
+    host.replaceChildren(col);
 
     const tree = AppUITree.create({
       container: treeWrap,
@@ -127,7 +129,8 @@ window.AppUIReady.then(() => {
 
   function renderCatalogSidebar(host) {
     catSbEl = host;
-    host.style.cssText = "flex:1;min-height:0;padding:10px;display:flex;flex-direction:column;gap:8px;box-sizing:border-box;overflow:hidden";
+    const col = document.createElement("div");
+    col.style.cssText = "flex:1;min-height:0;height:100%;padding:10px;display:flex;flex-direction:column;gap:8px;box-sizing:border-box;overflow:hidden";
     const searchRow = document.createElement("div");
     searchRow.style.cssText = "flex:0 0 auto;display:flex;gap:6px";
     searchRow.innerHTML =
@@ -137,7 +140,8 @@ window.AppUIReady.then(() => {
     const treeWrap = document.createElement("div");
     treeWrap.style.cssText = "flex:1;min-height:0;overflow-y:auto;overflow-x:hidden";
     treeWrap.innerHTML = '<div class="cv-empty" style="padding:18px 8px">Loading catalog tree…</div>';
-    host.replaceChildren(searchRow, treeWrap);
+    col.replaceChildren(searchRow, treeWrap);
+    host.replaceChildren(col);
 
     const inp = searchRow.querySelector("#mc-search");
     const go = () => { state.mode = "catalog"; state.query = inp.value.trim(); state.page = 1; loadCatalog(); };
