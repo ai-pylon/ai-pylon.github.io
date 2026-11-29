@@ -423,7 +423,27 @@
         nowSub.textContent = "Scanning Google Drive folder…";
         try {
           const r = await api("browse", { url: vfsUrl, fresh: true });
-          const tracks = (r.entries || []).filter((e) => e.kind === "track");
+          const entries = r.entries || [];
+          let tracks = entries.filter((e) => e.kind === "track");
+          if (!tracks.length) {
+            const dirs = entries.filter((e) => e.kind === "dir").slice(0, 12);
+            if (dirs.length) {
+              nowSub.textContent = "Scanning " + dirs.length + " disc folder(s)…";
+              for (const d of dirs) {
+                try {
+                  const sub = await api("browse", { url: d.url, fresh: true });
+                  const subTracks = (sub.entries || []).filter((e) => e.kind === "track");
+                  for (const st of subTracks) {
+                    tracks.push(Object.assign({}, st, { name: "[" + d.name + "] " + st.name }));
+                  }
+                } catch (_) {}
+              }
+            }
+          }
+          if (!tracks.length) {
+            nowSub.textContent = "No playable audio files in this folder.";
+            return false;
+          }
           return await controller.playTracks(tracks, 0);
         } catch (e) {
           nowSub.textContent = e.message;

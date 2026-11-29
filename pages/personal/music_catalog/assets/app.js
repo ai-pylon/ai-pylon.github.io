@@ -3,6 +3,8 @@ window.AppUIReady.then(() => {
   const CATALOG_API = "/v1/apps/personal/music_catalog/";
   const PLAYER_API = "/v1/apps/personal/music_player/";
   const KB_API = "/v1/apps/knowledge/kb_core/";
+  const GDRIVE_API = "/v1/apps/file/gdrive/";
+  const VIEW_KEY = "music-catalog:view-mode";
 
   const DRIVE_ROOTS = [
     { name: "Classical (Drive)", path: "vfs://gdrive://Music/Classical", icon: "🎻", hasChildren: true, data: { folder: true } },
@@ -32,11 +34,16 @@ window.AppUIReady.then(() => {
     return "vfs://gdrive://Music/Classical/" + folder;
   }
 
+  const savedView = (() => {
+    try { const v = localStorage.getItem(VIEW_KEY); return (v === "list" || v === "detail" || v === "grid") ? v : "grid"; } catch (_) { return "grid"; }
+  })();
+
   const state = {
     mode: "catalog", // "catalog" | "folder"
     section: "Classical",
     folder: "",
     query: "",
+    view: savedView, // "grid" | "list" | "detail"
     page: 1,
     pageSize: 48,
     items: [],
@@ -56,9 +63,11 @@ window.AppUIReady.then(() => {
     const section = secRaw === "Music" ? "Music" : "Classical";
     const folder = (p.get("folder") || "").trim().replace(/^\/+|\/+$/g, "");
     const query = (p.get("q") || "").trim();
+    const vRaw = (p.get("view") || "").trim();
+    const view = (vRaw === "list" || vRaw === "detail" || vRaw === "grid") ? vRaw : state.view;
     const page = Math.max(1, parseInt(p.get("page") || "1", 10) || 1);
     const item = (p.get("item") || "").trim();
-    return { drive, section, folder, query, page, item };
+    return { drive, section, folder, query, view, page, item };
   }
 
   function syncUrl(push = true) {
@@ -70,6 +79,7 @@ window.AppUIReady.then(() => {
       if (state.section && state.section !== "Classical") p.set("section", state.section);
       if (state.folder) p.set("folder", state.folder);
       if (state.query) p.set("q", state.query);
+      if (state.view && state.view !== "grid") p.set("view", state.view);
       if (state.page > 1) p.set("page", String(state.page));
       if (state.selected && state.selected.source_id) p.set("item", state.selected.source_id);
     }
@@ -89,6 +99,7 @@ window.AppUIReady.then(() => {
       state.section = route.section;
       state.folder = route.folder;
       state.query = route.query;
+      state.view = route.view || state.view;
       state.page = route.page;
       const inp = catSbEl && catSbEl.querySelector("#mc-search");
       if (inp) inp.value = state.query;
@@ -106,6 +117,40 @@ window.AppUIReady.then(() => {
     } finally {
       _suppressRoute = false;
     }
+  }
+
+  function filterByArtist(artistName) {
+    const q = String(artistName || "").trim();
+    if (!q) return;
+    state.mode = "catalog";
+    state.folder = "";
+    state.query = q;
+    state.page = 1;
+    const inp = catSbEl && catSbEl.querySelector("#mc-search");
+    if (inp) inp.value = q;
+    loadCatalog();
+  }
+
+  function setViewMode(mode) {
+    if (mode !== "grid" && mode !== "list" && mode !== "detail") return;
+    state.view = mode;
+    try { localStorage.setItem(VIEW_KEY, mode); } catch (_) {}
+    syncUrl(false);
+    if (state.mode === "catalog") renderMain();
+  }
+
+  function artTileHtml(item, sizeClass) {
+    const cover = String(item.cover || "").trim();
+    if (/^https?:\/\//i.test(cover)) {
+      return '<div class="mc-art ' + sizeClass + '"><img src="' + esc(cover) + '" alt="" loading="lazy"></div>';
+    }
+    let h = 0;
+    const seed = String(item.title || item.source_id || "music");
+    for (let i = 0; i < seed.length; i++) h = (h * 31 + seed.charCodeAt(i)) >>> 0;
+    const hue = h % 360;
+    const hue2 = (hue + 38) % 360;
+    const glyph = (item.section || state.section) === "Classical" ? "🎻" : "🎵";
+    return '<div class="mc-art ' + sizeClass + '" style="background:linear-gradient(135deg,hsl(' + hue + ',45%,28%),hsl(' + hue2 + ',50%,18%))"><span>' + glyph + '</span></div>';
   }
 
   function ensureRightOpen(tabId) {
@@ -341,16 +386,67 @@ window.AppUIReady.then(() => {
     let bodyHtml = "";
     if (loadingMsg) bodyHtml = '<div class="cv-empty">' + esc(loadingMsg) + '</div>';
     else if (!state.items.length) bodyHtml = '<div class="cv-empty">No albums found.</div>';
-    else {
+    else if (state.view === "list") {
+      bodyHtml = '<div class="cv-list">' + state.items.map((item, idx) => {
+        const active = state.selected && state.selected.source_id === item.source_id ? " active" : "";
+        const vfs = toDriveVfsUrl(item);
+        const artist0 = (item.artists && item.artists[0]) || "";
+        return (
+          '<div class="mc-list-row' + active + '" data-idx="' + idx + '">' +
+            '<span class="cv-badge accent">' + esc(item.section || state.section) + '</span>' +
+            '<span class="mc-list-title" title="' + esc(item.title) + '">' + esc(item.title) + '</span>' +
+            (artist0 ? '<button type="button" class="cv-badge mc-artist-btn" data-artist="' + esc(artist0) + '" title="Filter by artist">👤 ' + esc(artist0) + '</button>' : '<span></span>') +
+            '<span class="mc-list-yr">' + esc(item.year || (item.updated_at || "").slice(0, 4)) + '</span>' +
+            (vfs ? '<button type="button" class="cv-btn sm primary" data-play="' + esc(vfs) + '" title="Play in sidebar">▶</button>' : '<span class="mc-unlinked" title="No Drive folder linked">—</span>') +
+          '</div>'
+        );
+      }).join("") + '</div>';
+    } else if (state.view === "detail") {
+      bodyHtml = '<div class="mc-detail-list">' + state.items.map((item, idx) => {
+        const active = state.selected && state.selected.source_id === item.source_id ? " active" : "";
+        const vfs = toDriveVfsUrl(item);
+        const artists = item.artists || [];
+        return (
+          '<article class="mc-detail-card' + active + '" data-idx="' + idx + '">' +
+            artTileHtml(item, "md") +
+            '<div class="mc-detail-body">' +
+              '<div class="mc-detail-head">' +
+                '<div class="cv-card-title" style="-webkit-line-clamp:1" title="' + esc(item.title) + '">' + esc(item.title) + '</div>' +
+                '<div class="mc-detail-actions">' +
+                  (vfs ? '<button type="button" class="cv-btn sm primary" data-play="' + esc(vfs) + '">▶ Play</button>' : '') +
+                  (vfs ? '<button type="button" class="cv-btn sm" data-open="' + esc(vfs) + '">📁 Drive</button>' : '') +
+                '</div>' +
+              '</div>' +
+              '<div class="cv-chips">' +
+                '<span class="cv-badge accent">' + esc(item.section || state.section) + '</span>' +
+                (item.year ? '<span class="cv-badge">' + esc(item.year) + '</span>' : '') +
+                artists.slice(0, 4).map((a) => '<button type="button" class="cv-badge mc-artist-btn" data-artist="' + esc(a) + '">👤 ' + esc(a) + '</button>').join("") +
+              '</div>' +
+              (item.summary ? '<div class="mc-summary">' + esc(item.summary) + '</div>' : '') +
+              '<div class="cv-mono" style="font-size:11px;color:var(--text-muted)">' + esc(item.folder || item.source_id) + '</div>' +
+            '</div>' +
+          '</article>'
+        );
+      }).join("") + '</div>';
+    } else {
       bodyHtml = '<div class="cv-grid">' + state.items.map((item, idx) => {
         const active = state.selected && state.selected.source_id === item.source_id ? " active" : "";
+        const vfs = toDriveVfsUrl(item);
+        const artist0 = (item.artists && item.artists[0]) || "";
         return (
           '<article class="cv-card' + active + '" data-idx="' + idx + '">' +
-            '<div class="cv-card-top"><span class="cv-badge accent">' + esc(item.section || state.section) + '</span></div>' +
+            '<div class="mc-thumb-top">' +
+              artTileHtml(item, "thumb") +
+              (vfs ? '<button type="button" class="cv-btn sm primary mc-thumb-play" data-play="' + esc(vfs) + '" title="Play in sidebar">▶</button>' : '') +
+            '</div>' +
             '<div class="cv-card-title" title="' + esc(item.title) + '">' + esc(item.title) + '</div>' +
+            '<div class="cv-chips">' +
+              '<span class="cv-badge accent">' + esc(item.section || state.section) + '</span>' +
+              (item.year ? '<span class="cv-badge">' + esc(item.year) + '</span>' : '') +
+              (artist0 ? '<button type="button" class="cv-badge mc-artist-btn" data-artist="' + esc(artist0) + '">👤 ' + esc(artist0) + '</button>' : '') +
+            '</div>' +
             '<div class="cv-card-meta">' +
-              '<span class="cv-mono">' + esc(item.source_id) + '</span>' +
-              '<span>' + esc((item.updated_at || item.captured_at || "").slice(0, 10)) + '</span>' +
+              '<span class="cv-mono">' + esc(item.folder ? item.folder.split("/").slice(-2).join(" / ") : item.source_id) + '</span>' +
             '</div>' +
           '</article>'
         );
@@ -360,11 +456,18 @@ window.AppUIReady.then(() => {
     mainEl.innerHTML =
       '<div class="cv-main">' +
         '<div class="cv-topbar">' +
-          '<div>' +
+          '<div style="min-width:0">' +
             '<h1>' + label + ' <span style="font-weight:400;color:var(--text-muted);font-size:14px">(' + state.total + ')</span></h1>' +
-            '<div class="cv-sub">Click an album to inspect &amp; play in the right sidebar, or browse Google Drive on the left.</div>' +
+            '<div class="cv-sub">' +
+              (state.query ? 'Filter: <strong>' + esc(state.query) + '</strong> · <button type="button" class="cv-btn sm" id="mc-clear-q">✕ Clear</button>' : 'Click an album to inspect &amp; play in the right sidebar, or browse Google Drive on the left.') +
+            '</div>' +
           '</div>' +
           '<div class="cv-pager">' +
+            '<div class="mc-view-seg" role="group" aria-label="View mode">' +
+              '<button type="button" class="cv-btn sm' + (state.view === "grid" ? " primary" : "") + '" data-view="grid" title="Thumbnail view">⊞ Thumb</button>' +
+              '<button type="button" class="cv-btn sm' + (state.view === "list" ? " primary" : "") + '" data-view="list" title="Compact list view">☰ List</button>' +
+              '<button type="button" class="cv-btn sm' + (state.view === "detail" ? " primary" : "") + '" data-view="detail" title="Detailed view">▤ Detail</button>' +
+            '</div>' +
             (state.folder ? '<button type="button" class="cv-btn sm" id="mc-clear-fld">✕ All ' + esc(state.section) + '</button>' : '') +
             '<button type="button" class="cv-btn sm" id="mc-prev"' + (state.page <= 1 ? " disabled" : "") + '>← Prev</button>' +
             '<span style="font-size:12px;color:var(--text-muted)">Page ' + state.page + ' / ' + totalPages + '</span>' +
@@ -374,10 +477,30 @@ window.AppUIReady.then(() => {
         bodyHtml +
       '</div>';
 
+    const clrQ = mainEl.querySelector("#mc-clear-q");
+    if (clrQ) clrQ.onclick = () => {
+      state.query = "";
+      state.page = 1;
+      const inp = catSbEl && catSbEl.querySelector("#mc-search");
+      if (inp) inp.value = "";
+      loadCatalog();
+    };
     const clr = mainEl.querySelector("#mc-clear-fld");
     if (clr) clr.onclick = () => { state.folder = ""; state.page = 1; loadCatalog(); };
+    mainEl.querySelectorAll("[data-view]").forEach((b) => {
+      b.onclick = () => setViewMode(b.getAttribute("data-view"));
+    });
     mainEl.querySelector("#mc-prev").onclick = () => { if (state.page > 1) { state.page--; loadCatalog(); } };
     mainEl.querySelector("#mc-next").onclick = () => { if (state.page < totalPages) { state.page++; loadCatalog(); } };
+    mainEl.querySelectorAll("[data-artist]").forEach((b) => {
+      b.onclick = (e) => { e.stopPropagation(); filterByArtist(b.getAttribute("data-artist")); };
+    });
+    mainEl.querySelectorAll("[data-play]").forEach((b) => {
+      b.onclick = (e) => { e.stopPropagation(); playInSidebar(b.getAttribute("data-play")); };
+    });
+    mainEl.querySelectorAll("[data-open]").forEach((b) => {
+      b.onclick = (e) => { e.stopPropagation(); openDriveFolder(b.getAttribute("data-open")); };
+    });
     mainEl.querySelectorAll("[data-idx]").forEach((el) => {
       el.onclick = () => selectAlbum(state.items[Number(el.getAttribute("data-idx"))]);
     });
@@ -396,15 +519,16 @@ window.AppUIReady.then(() => {
       const vfsUrl = toDriveVfsUrl(d);
       const artists = Array.isArray(d.artist) ? d.artist : (d.artist ? [d.artist] : []);
       const body = String(d.bodyMarkdown || d.body || d.summary || "").trim();
+      const titleText = d.title || item.title;
 
       detailEl.innerHTML =
         '<div class="cv-detail">' +
-          '<h2>' + esc(d.title || item.title) + '</h2>' +
+          '<h2>' + esc(titleText) + '</h2>' +
           '<div class="cv-chips">' +
             '<span class="cv-badge accent">' + esc(item.section || state.section) + '</span>' +
             (d.year ? '<span class="cv-badge">' + esc(d.year) + '</span>' : '') +
             (d.recording ? '<span class="cv-badge">' + esc(d.recording) + '</span>' : '') +
-            artists.map((a) => '<span class="cv-badge">' + esc(a) + '</span>').join("") +
+            artists.map((a) => '<button type="button" class="cv-badge mc-artist-btn" data-artist="' + esc(a) + '" title="Filter catalog by ' + esc(a) + '">👤 ' + esc(a) + '</button>').join("") +
           '</div>' +
           (vfsUrl
             ? '<div style="display:flex;flex-direction:column;gap:6px">' +
@@ -412,15 +536,64 @@ window.AppUIReady.then(() => {
                 '<button type="button" class="cv-btn" id="mc-open-folder">📁 Open Drive Folder Here</button>' +
                 '<a class="cv-btn" style="text-align:center;text-decoration:none" href="/apps/personal/music_player/?folder=' + encodeURIComponent(vfsUrl) + '">Open Full Music Player ↗</a>' +
               '</div>'
-            : '') +
+            : '<div class="cv-box" style="display:flex;flex-direction:column;gap:8px">' +
+                '<div style="font-size:12px;color:var(--text-muted)">이 앨범 메타데이터에 Google Drive 폴더 경로가 아직 연결되어 있지 않습니다.</div>' +
+                '<button type="button" class="cv-btn primary" id="mc-find-drive">🔍 Google Drive에서 폴더 찾기</button>' +
+                '<div id="mc-drive-hits" style="display:flex;flex-direction:column;gap:6px"></div>' +
+              '</div>') +
           (d.folder ? '<div><div class="cv-sec-lbl">Drive Folder</div><div class="cv-box cv-mono" style="font-size:11px">' + esc(d.folder) + '</div></div>' : '') +
           (body ? '<div><div class="cv-sec-lbl">Notes &amp; Metadata</div><div class="cv-box">' + esc(body) + '</div></div>' : '') +
         '</div>';
 
+      detailEl.querySelectorAll("[data-artist]").forEach((b) => {
+        b.onclick = () => filterByArtist(b.getAttribute("data-artist"));
+      });
       const ph = detailEl.querySelector("#mc-play-here");
       if (ph) ph.onclick = () => playInSidebar(vfsUrl);
       const of = detailEl.querySelector("#mc-open-folder");
       if (of) of.onclick = () => openDriveFolder(vfsUrl);
+
+      const findBtn = detailEl.querySelector("#mc-find-drive");
+      if (findBtn) {
+        findBtn.onclick = async () => {
+          const hitsEl = detailEl.querySelector("#mc-drive-hits");
+          findBtn.disabled = true;
+          findBtn.textContent = "Searching Drive…";
+          try {
+            const qTerm = titleText.length > 48 ? titleText.slice(0, 48) : titleText;
+            const sr = await postJson(GDRIVE_API + "search", { query: qTerm, max_results: 10 });
+            let files = (sr.files || sr.items || []).filter((f) => String(f.mimeType || f.mime || "").includes("folder"));
+            if (!files.length && artists[0]) {
+              const sr2 = await postJson(GDRIVE_API + "search", { query: artists[0], max_results: 10 });
+              files = (sr2.files || sr2.items || []).filter((f) => String(f.mimeType || f.mime || "").includes("folder"));
+            }
+            if (!files.length) {
+              hitsEl.innerHTML = '<div style="font-size:11.5px;color:var(--text-muted)">일치하는 Drive 폴더를 찾지 못했습니다. 왼쪽 Drive Tree에서 직접 탐색해 주세요.</div>';
+            } else {
+              hitsEl.innerHTML = files.slice(0, 6).map((f) => {
+                const fname = f.name || f.title || "Folder";
+                const fpath = f.path ? "vfs://gdrive://" + String(f.path).replace(/^\/+/, "") : "";
+                return (
+                  '<div style="display:flex;align-items:center;justify-content:space-between;gap:6px;padding:6px 8px;border:1px solid var(--border);border-radius:7px;background:var(--bg-elevated)">' +
+                    '<span class="cv-mono" style="font-size:11.5px;flex:1" title="' + esc(fname) + '">📁 ' + esc(fname) + '</span>' +
+                    (fpath
+                      ? '<button type="button" class="cv-btn sm primary" data-hit-play="' + esc(fpath) + '">▶</button>' +
+                        '<button type="button" class="cv-btn sm" data-hit-open="' + esc(fpath) + '">📁</button>'
+                      : '<a class="cv-btn sm" style="text-decoration:none" target="_blank" rel="noopener" href="https://drive.google.com/drive/folders/' + encodeURIComponent(f.id || "") + '">Drive ↗</a>') +
+                  '</div>'
+                );
+              }).join("");
+              hitsEl.querySelectorAll("[data-hit-play]").forEach((b) => { b.onclick = () => playInSidebar(b.getAttribute("data-hit-play")); });
+              hitsEl.querySelectorAll("[data-hit-open]").forEach((b) => { b.onclick = () => openDriveFolder(b.getAttribute("data-hit-open")); });
+            }
+          } catch (err) {
+            hitsEl.innerHTML = '<div style="font-size:11.5px;color:var(--error,#f48771)">Search error: ' + esc(err.message) + '</div>';
+          } finally {
+            findBtn.disabled = false;
+            findBtn.textContent = "🔍 Google Drive에서 폴더 찾기";
+          }
+        };
+      }
     } catch (e) {
       detailEl.innerHTML = '<div class="cv-detail"><div class="cv-empty">Error: ' + esc(e.message) + '</div></div>';
     }
@@ -450,7 +623,7 @@ window.AppUIReady.then(() => {
   if (!document.getElementById("appui-catalog-view-css")) {
     const tmp = document.createElement("style");
     tmp.id = "appui-catalog-view-css";
-    tmp.textContent = "#app-left,#app-right,#app-content{min-height:0;overflow:hidden}#app-content-body{flex:1;min-height:0;overflow-y:auto}.cv-sb{padding:14px 12px;display:flex;flex-direction:column;gap:12px;flex:1;min-height:0;box-sizing:border-box;overflow-y:auto}.cv-sb h3{margin:0;font-size:11px;text-transform:uppercase;letter-spacing:.06em;color:var(--text-muted)}.cv-nav{display:flex;flex-direction:column;gap:6px}.cv-nav-btn{display:flex;align-items:center;justify-content:space-between;padding:9px 11px;border-radius:9px;border:1px solid var(--border);background:var(--bg-elevated);color:var(--text-primary);font-size:13px;font-weight:500;cursor:pointer}.cv-nav-btn.on{border-color:var(--accent);background:color-mix(in srgb,var(--accent) 12%,var(--bg-elevated));color:var(--accent);font-weight:600}.cv-cnt{font-size:11px;padding:2px 7px;border-radius:999px;background:var(--bg-secondary);color:var(--text-muted)}.cv-input{width:100%;box-sizing:border-box;padding:8px 10px;border-radius:8px;border:1px solid var(--border);background:var(--bg-primary);color:var(--text-primary);font-size:12.5px}.cv-btn{padding:7px 11px;border-radius:8px;border:1px solid var(--border);background:var(--bg-elevated);color:var(--text-primary);font-size:12px;font-weight:500;cursor:pointer}.cv-btn.primary{background:var(--accent);border-color:var(--accent);color:#fff}.cv-btn.sm{padding:4px 8px;font-size:11px}.cv-main{padding:18px 22px 32px;max-width:1280px;margin:0 auto;display:flex;flex-direction:column;gap:14px}.cv-topbar{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;padding:14px 18px;border:1px solid var(--border);border-radius:12px;background:var(--bg-elevated)}.cv-topbar h1{margin:0;font-size:18px;font-weight:700}.cv-sub{font-size:12px;color:var(--text-muted);margin-top:2px}.cv-pager{display:flex;align-items:center;gap:8px}.cv-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(230px,1fr));gap:12px}.cv-card{border:1px solid var(--border);border-radius:11px;background:var(--bg-elevated);padding:13px 14px;display:flex;flex-direction:column;gap:8px;cursor:pointer}.cv-card:hover,.cv-card.active{border-color:var(--accent)}.cv-card-title{font-size:13.5px;font-weight:600;line-height:1.35;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}.cv-card-meta{margin-top:auto;display:flex;align-items:center;justify-content:space-between;gap:6px;font-size:11px;color:var(--text-muted);padding-top:6px;border-top:1px solid var(--border)}.cv-badge{display:inline-flex;align-items:center;padding:2px 7px;border-radius:999px;font-size:10.5px;font-weight:600;background:var(--bg-secondary);color:var(--text-secondary);border:1px solid var(--border)}.cv-badge.accent{background:color-mix(in srgb,var(--accent) 14%,transparent);color:var(--accent);border-color:color-mix(in srgb,var(--accent) 35%,transparent)}.cv-list{display:flex;flex-direction:column;gap:5px}.cv-row{display:grid;grid-template-columns:80px minmax(0,1fr) auto;align-items:center;gap:10px;padding:8px 12px;border:1px solid var(--border);border-radius:8px;background:var(--bg-elevated);cursor:pointer}.cv-row:hover{border-color:var(--accent)}.cv-detail{padding:16px 14px;display:flex;flex-direction:column;gap:12px;flex:1;min-height:0;box-sizing:border-box;overflow-y:auto}.cv-detail h2{margin:0;font-size:16px;line-height:1.3}.cv-chips{display:flex;flex-wrap:wrap;gap:5px}.cv-sec-lbl{font-size:10.5px;text-transform:uppercase;letter-spacing:.06em;color:var(--text-muted);margin-bottom:4px;font-weight:600}.cv-box{padding:10px 12px;border-radius:9px;border:1px solid var(--border);background:var(--bg-secondary);font-size:12.5px;line-height:1.55;white-space:pre-wrap;word-break:break-word}.cv-mono{font-family:var(--font-mono,ui-monospace,Consolas,monospace);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.cv-empty{padding:36px 16px;text-align:center;color:var(--text-muted);font-size:13px}";
+    tmp.textContent = "#app-left,#app-right,#app-content{min-height:0;overflow:hidden}#app-content-body{flex:1;min-height:0;overflow-y:auto}.cv-sb{padding:14px 12px;display:flex;flex-direction:column;gap:12px;flex:1;min-height:0;box-sizing:border-box;overflow-y:auto}.cv-sb h3{margin:0;font-size:11px;text-transform:uppercase;letter-spacing:.06em;color:var(--text-muted)}.cv-nav{display:flex;flex-direction:column;gap:6px}.cv-nav-btn{display:flex;align-items:center;justify-content:space-between;padding:9px 11px;border-radius:9px;border:1px solid var(--border);background:var(--bg-elevated);color:var(--text-primary);font-size:13px;font-weight:500;cursor:pointer}.cv-nav-btn.on{border-color:var(--accent);background:color-mix(in srgb,var(--accent) 12%,var(--bg-elevated));color:var(--accent);font-weight:600}.cv-cnt{font-size:11px;padding:2px 7px;border-radius:999px;background:var(--bg-secondary);color:var(--text-muted)}.cv-input{width:100%;box-sizing:border-box;padding:8px 10px;border-radius:8px;border:1px solid var(--border);background:var(--bg-primary);color:var(--text-primary);font-size:12.5px}.cv-btn{padding:7px 11px;border-radius:8px;border:1px solid var(--border);background:var(--bg-elevated);color:var(--text-primary);font-size:12px;font-weight:500;cursor:pointer}.cv-btn.primary{background:var(--accent);border-color:var(--accent);color:#fff}.cv-btn.sm{padding:4px 8px;font-size:11px}.cv-main{padding:18px 22px 32px;max-width:1280px;margin:0 auto;display:flex;flex-direction:column;gap:14px}.cv-topbar{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;padding:14px 18px;border:1px solid var(--border);border-radius:12px;background:var(--bg-elevated)}.cv-topbar h1{margin:0;font-size:18px;font-weight:700}.cv-sub{font-size:12px;color:var(--text-muted);margin-top:2px;display:flex;align-items:center;gap:6px;flex-wrap:wrap}.cv-pager{display:flex;align-items:center;gap:8px;flex-wrap:wrap}.mc-view-seg{display:inline-flex;gap:3px;padding:2px;border:1px solid var(--border);border-radius:9px;background:var(--bg-secondary)}.cv-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(220px,1fr));gap:12px}.cv-card{border:1px solid var(--border);border-radius:11px;background:var(--bg-elevated);padding:12px;display:flex;flex-direction:column;gap:8px;cursor:pointer}.cv-card:hover,.cv-card.active,.mc-list-row:hover,.mc-list-row.active,.mc-detail-card:hover,.mc-detail-card.active{border-color:var(--accent)}.mc-thumb-top{position:relative}.mc-thumb-play{position:absolute;right:8px;bottom:8px;box-shadow:0 2px 8px rgba(0,0,0,.35)}.mc-art{border-radius:8px;overflow:hidden;display:flex;align-items:center;justify-content:center;color:rgba(255,255,255,.88);user-select:none;flex-shrink:0}.mc-art.thumb{width:100%;height:96px;font-size:32px}.mc-art.md{width:76px;height:76px;font-size:28px}.mc-art img{width:100%;height:100%;object-fit:cover;display:block}.mc-list-row{display:grid;grid-template-columns:76px minmax(0,1fr) minmax(0,180px) 48px 34px;align-items:center;gap:10px;padding:7px 11px;border:1px solid var(--border);border-radius:8px;background:var(--bg-elevated);cursor:pointer}.mc-list-title{font-size:13px;font-weight:500;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.mc-list-yr{font-size:11.5px;color:var(--text-muted);text-align:right}.mc-unlinked{text-align:center;color:var(--text-muted);font-size:11px}.mc-detail-list{display:flex;flex-direction:column;gap:10px}.mc-detail-card{display:flex;gap:12px;padding:12px;border:1px solid var(--border);border-radius:11px;background:var(--bg-elevated);cursor:pointer;align-items:flex-start}.mc-detail-body{flex:1;min-width:0;display:flex;flex-direction:column;gap:6px}.mc-detail-head{display:flex;align-items:center;justify-content:space-between;gap:8px}.mc-detail-actions{display:flex;gap:5px;flex-shrink:0}.mc-summary{font-size:12px;color:var(--text-secondary);line-height:1.45;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}.mc-artist-btn{cursor:pointer;transition:border-color .15s,background .15s;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.mc-artist-btn:hover{border-color:var(--accent);color:var(--accent)}.cv-card-title{font-size:13.5px;font-weight:600;line-height:1.35;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}.cv-card-meta{margin-top:auto;display:flex;align-items:center;justify-content:space-between;gap:6px;font-size:11px;color:var(--text-muted);padding-top:6px;border-top:1px solid var(--border)}.cv-badge{display:inline-flex;align-items:center;padding:2px 7px;border-radius:999px;font-size:10.5px;font-weight:600;background:var(--bg-secondary);color:var(--text-secondary);border:1px solid var(--border)}.cv-badge.accent{background:color-mix(in srgb,var(--accent) 14%,transparent);color:var(--accent);border-color:color-mix(in srgb,var(--accent) 35%,transparent)}.cv-list{display:flex;flex-direction:column;gap:5px}.cv-row{display:grid;grid-template-columns:80px minmax(0,1fr) auto;align-items:center;gap:10px;padding:8px 12px;border:1px solid var(--border);border-radius:8px;background:var(--bg-elevated);cursor:pointer}.cv-row:hover{border-color:var(--accent)}.cv-detail{padding:16px 14px;display:flex;flex-direction:column;gap:12px;flex:1;min-height:0;box-sizing:border-box;overflow-y:auto}.cv-detail h2{margin:0;font-size:16px;line-height:1.3}.cv-chips{display:flex;flex-wrap:wrap;gap:5px}.cv-sec-lbl{font-size:10.5px;text-transform:uppercase;letter-spacing:.06em;color:var(--text-muted);margin-bottom:4px;font-weight:600}.cv-box{padding:10px 12px;border-radius:9px;border:1px solid var(--border);background:var(--bg-secondary);font-size:12.5px;line-height:1.55;white-space:pre-wrap;word-break:break-word}.cv-mono{font-family:var(--font-mono,ui-monospace,Consolas,monospace);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.cv-empty{padding:36px 16px;text-align:center;color:var(--text-muted);font-size:13px}";
     document.head.append(tmp);
   }
 
