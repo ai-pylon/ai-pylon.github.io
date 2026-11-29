@@ -56,7 +56,7 @@ window.AppUIReady.then(() => {
     folderEntries: [],
   };
 
-  let app, mainEl, detailEl, catSbEl, tagBarEl, _suppressRoute = false;
+  let app, mainEl, detailEl, catSbEl, tagBarEl, tagsTabEl, _suppressRoute = false;
 
   function readRoute() {
     const p = new URLSearchParams(window.location.search);
@@ -135,7 +135,52 @@ window.AppUIReady.then(() => {
     loadCatalog();
   }
 
+  function renderTagsTab(host) {
+    if (host) tagsTabEl = host;
+    if (!tagsTabEl) return;
+    const prevQ = tagsTabEl.querySelector("#mc-tags-filter")?.value || "";
+    const col = document.createElement("div");
+    col.style.cssText = "flex:1;min-height:0;height:100%;padding:10px;display:flex;flex-direction:column;gap:8px;box-sizing:border-box;overflow:hidden";
+
+    const top = document.createElement("div");
+    top.style.cssText = "flex:0 0 auto;display:flex;gap:6px;align-items:center";
+    top.innerHTML =
+      '<input class="cv-input" id="mc-tags-filter" type="search" placeholder="Filter tags…" value="' + esc(prevQ) + '" style="flex:1;min-width:0;padding:6px 8px">' +
+      (state.tag ? '<button type="button" class="cv-btn sm" id="mc-tags-clr" title="Clear active tag">✕</button>' : '');
+
+    const listWrap = document.createElement("div");
+    listWrap.style.cssText = "flex:1;min-height:0;overflow-y:auto;display:flex;flex-direction:column;gap:5px";
+
+    const drawList = (q) => {
+      const ql = String(q || "").trim().toLowerCase();
+      const rows = (state.allTags || []).filter((t) => !ql || t.name.toLowerCase().includes(ql));
+      if (!rows.length) {
+        listWrap.innerHTML = '<div class="cv-empty" style="padding:20px 8px">' +
+          (state.allTags.length ? 'No matching tags.' : 'No tags yet. Add tags in Detail view or the right Details panel.') +
+        '</div>';
+        return;
+      }
+      listWrap.innerHTML = rows.map((t) => {
+        const on = state.tag.toLowerCase() === t.name.toLowerCase() ? " on" : "";
+        return '<button type="button" class="cv-nav-btn' + on + '" data-tab-tag="' + esc(t.name) + '"><span>#' + esc(t.name) + '</span><span class="cv-cnt">' + t.count + '</span></button>';
+      }).join("");
+      listWrap.querySelectorAll("[data-tab-tag]").forEach((b) => {
+        b.onclick = () => filterByTag(b.getAttribute("data-tab-tag"));
+      });
+    };
+
+    col.replaceChildren(top, listWrap);
+    tagsTabEl.replaceChildren(col);
+    drawList(prevQ);
+
+    const inp = top.querySelector("#mc-tags-filter");
+    if (inp) inp.oninput = () => drawList(inp.value);
+    const clr = top.querySelector("#mc-tags-clr");
+    if (clr) clr.onclick = () => { state.tag = ""; state.page = 1; renderTagBar(); loadCatalog(); };
+  }
+
   function renderTagBar() {
+    renderTagsTab();
     if (!tagBarEl) return;
     if (!state.allTags.length && !state.tag) {
       tagBarEl.style.display = "none";
@@ -914,8 +959,9 @@ window.AppUIReady.then(() => {
     leftSidebar: {
       width: 290,
       tabs: [
-        { id: "catalog", label: "🎼 Catalog Tree", active: true, render: renderCatalogSidebar },
-        { id: "drive-tree", label: "📁 Drive Tree", render: renderDriveTree },
+        { id: "catalog", label: "🎼 Catalog", active: true, render: renderCatalogSidebar },
+        { id: "tags", label: "🏷 Tags", render: renderTagsTab },
+        { id: "drive-tree", label: "📁 Drive", render: renderDriveTree },
       ],
     },
     rightSidebar: {
