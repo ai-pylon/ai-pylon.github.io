@@ -72,9 +72,9 @@ window.AppUIReady.then(() => {
   }
 
   function renderDriveTree(host) {
-    host.style.cssText = "padding:10px;height:100%;display:flex;flex-direction:column;gap:8px;box-sizing:border-box;overflow:hidden";
+    host.style.cssText = "flex:1;min-height:0;padding:10px;display:flex;flex-direction:column;gap:8px;box-sizing:border-box;overflow:hidden";
     const hdr = document.createElement("div");
-    hdr.style.cssText = "display:flex;align-items:center;justify-content:space-between;gap:6px";
+    hdr.style.cssText = "flex:0 0 auto;display:flex;align-items:center;justify-content:space-between;gap:6px";
     hdr.innerHTML = '<strong style="font-size:12px;text-transform:uppercase;letter-spacing:.05em;color:var(--text-muted)">Google Drive Music</strong>';
     const catBtn = document.createElement("button");
     catBtn.type = "button";
@@ -84,7 +84,7 @@ window.AppUIReady.then(() => {
     hdr.append(catBtn);
 
     const treeWrap = document.createElement("div");
-    treeWrap.style.cssText = "flex:1;min-height:0;overflow:auto";
+    treeWrap.style.cssText = "flex:1;min-height:0;overflow-y:auto;overflow-x:hidden";
     host.replaceChildren(hdr, treeWrap);
 
     const tree = AppUITree.create({
@@ -127,15 +127,15 @@ window.AppUIReady.then(() => {
 
   function renderCatalogSidebar(host) {
     catSbEl = host;
-    host.style.cssText = "padding:10px;height:100%;display:flex;flex-direction:column;gap:8px;box-sizing:border-box;overflow:hidden";
+    host.style.cssText = "flex:1;min-height:0;padding:10px;display:flex;flex-direction:column;gap:8px;box-sizing:border-box;overflow:hidden";
     const searchRow = document.createElement("div");
-    searchRow.style.cssText = "display:flex;gap:6px";
+    searchRow.style.cssText = "flex:0 0 auto;display:flex;gap:6px";
     searchRow.innerHTML =
       '<input class="cv-input" id="mc-search" type="search" placeholder="Search albums, artists…" value="' + esc(state.query) + '" style="flex:1;min-width:0">' +
       '<button type="button" class="cv-btn primary sm" id="mc-go">Go</button>';
 
     const treeWrap = document.createElement("div");
-    treeWrap.style.cssText = "flex:1;min-height:0;overflow:auto";
+    treeWrap.style.cssText = "flex:1;min-height:0;overflow-y:auto;overflow-x:hidden";
     treeWrap.innerHTML = '<div class="cv-empty" style="padding:18px 8px">Loading catalog tree…</div>';
     host.replaceChildren(searchRow, treeWrap);
 
@@ -376,15 +376,12 @@ window.AppUIReady.then(() => {
     }
   }
 
-  // Inject shared CatalogView CSS
-  if (window.AppUICatalogView) {
-    // trigger CSS injection via a hidden style check
-    if (!document.getElementById("appui-catalog-view-css")) {
-      const tmp = document.createElement("style");
-      tmp.id = "appui-catalog-view-css";
-      tmp.textContent = ".cv-sb{padding:14px 12px;display:flex;flex-direction:column;gap:12px;height:100%;box-sizing:border-box;overflow-y:auto}.cv-sb h3{margin:0;font-size:11px;text-transform:uppercase;letter-spacing:.06em;color:var(--text-muted)}.cv-nav{display:flex;flex-direction:column;gap:6px}.cv-nav-btn{display:flex;align-items:center;justify-content:space-between;padding:9px 11px;border-radius:9px;border:1px solid var(--border);background:var(--bg-elevated);color:var(--text-primary);font-size:13px;font-weight:500;cursor:pointer}.cv-nav-btn.on{border-color:var(--accent);background:color-mix(in srgb,var(--accent) 12%,var(--bg-elevated));color:var(--accent);font-weight:600}.cv-cnt{font-size:11px;padding:2px 7px;border-radius:999px;background:var(--bg-secondary);color:var(--text-muted)}.cv-input{width:100%;box-sizing:border-box;padding:8px 10px;border-radius:8px;border:1px solid var(--border);background:var(--bg-primary);color:var(--text-primary);font-size:12.5px}.cv-btn{padding:7px 11px;border-radius:8px;border:1px solid var(--border);background:var(--bg-elevated);color:var(--text-primary);font-size:12px;font-weight:500;cursor:pointer}.cv-btn.primary{background:var(--accent);border-color:var(--accent);color:#fff}.cv-btn.sm{padding:4px 8px;font-size:11px}.cv-main{padding:18px 22px 32px;max-width:1280px;margin:0 auto;display:flex;flex-direction:column;gap:14px}.cv-topbar{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;padding:14px 18px;border:1px solid var(--border);border-radius:12px;background:var(--bg-elevated)}.cv-topbar h1{margin:0;font-size:18px;font-weight:700}.cv-sub{font-size:12px;color:var(--text-muted);margin-top:2px}.cv-pager{display:flex;align-items:center;gap:8px}.cv-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(230px,1fr));gap:12px}.cv-card{border:1px solid var(--border);border-radius:11px;background:var(--bg-elevated);padding:13px 14px;display:flex;flex-direction:column;gap:8px;cursor:pointer}.cv-card:hover,.cv-card.active{border-color:var(--accent)}.cv-card-title{font-size:13.5px;font-weight:600;line-height:1.35;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}.cv-card-meta{margin-top:auto;display:flex;align-items:center;justify-content:space-between;gap:6px;font-size:11px;color:var(--text-muted);padding-top:6px;border-top:1px solid var(--border)}.cv-badge{display:inline-flex;align-items:center;padding:2px 7px;border-radius:999px;font-size:10.5px;font-weight:600;background:var(--bg-secondary);color:var(--text-secondary);border:1px solid var(--border)}.cv-badge.accent{background:color-mix(in srgb,var(--accent) 14%,transparent);color:var(--accent);border-color:color-mix(in srgb,var(--accent) 35%,transparent)}.cv-list{display:flex;flex-direction:column;gap:5px}.cv-row{display:grid;grid-template-columns:80px minmax(0,1fr) auto;align-items:center;gap:10px;padding:8px 12px;border:1px solid var(--border);border-radius:8px;background:var(--bg-elevated);cursor:pointer}.cv-row:hover{border-color:var(--accent)}.cv-detail{padding:16px 14px;display:flex;flex-direction:column;gap:12px;height:100%;box-sizing:border-box;overflow-y:auto}.cv-detail h2{margin:0;font-size:16px;line-height:1.3}.cv-chips{display:flex;flex-wrap:wrap;gap:5px}.cv-sec-lbl{font-size:10.5px;text-transform:uppercase;letter-spacing:.06em;color:var(--text-muted);margin-bottom:4px;font-weight:600}.cv-box{padding:10px 12px;border-radius:9px;border:1px solid var(--border);background:var(--bg-secondary);font-size:12.5px;line-height:1.55;white-space:pre-wrap;word-break:break-word}.cv-mono{font-family:var(--font-mono,ui-monospace,Consolas,monospace);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.cv-empty{padding:36px 16px;text-align:center;color:var(--text-muted);font-size:13px}";
-      document.head.append(tmp);
-    }
+  // Inject shared CatalogView CSS + independent 3-pane scrolling rules
+  if (!document.getElementById("appui-catalog-view-css")) {
+    const tmp = document.createElement("style");
+    tmp.id = "appui-catalog-view-css";
+    tmp.textContent = "#app-left,#app-right,#app-content{min-height:0;overflow:hidden}#app-content-body{flex:1;min-height:0;overflow-y:auto}.cv-sb{padding:14px 12px;display:flex;flex-direction:column;gap:12px;flex:1;min-height:0;box-sizing:border-box;overflow-y:auto}.cv-sb h3{margin:0;font-size:11px;text-transform:uppercase;letter-spacing:.06em;color:var(--text-muted)}.cv-nav{display:flex;flex-direction:column;gap:6px}.cv-nav-btn{display:flex;align-items:center;justify-content:space-between;padding:9px 11px;border-radius:9px;border:1px solid var(--border);background:var(--bg-elevated);color:var(--text-primary);font-size:13px;font-weight:500;cursor:pointer}.cv-nav-btn.on{border-color:var(--accent);background:color-mix(in srgb,var(--accent) 12%,var(--bg-elevated));color:var(--accent);font-weight:600}.cv-cnt{font-size:11px;padding:2px 7px;border-radius:999px;background:var(--bg-secondary);color:var(--text-muted)}.cv-input{width:100%;box-sizing:border-box;padding:8px 10px;border-radius:8px;border:1px solid var(--border);background:var(--bg-primary);color:var(--text-primary);font-size:12.5px}.cv-btn{padding:7px 11px;border-radius:8px;border:1px solid var(--border);background:var(--bg-elevated);color:var(--text-primary);font-size:12px;font-weight:500;cursor:pointer}.cv-btn.primary{background:var(--accent);border-color:var(--accent);color:#fff}.cv-btn.sm{padding:4px 8px;font-size:11px}.cv-main{padding:18px 22px 32px;max-width:1280px;margin:0 auto;display:flex;flex-direction:column;gap:14px}.cv-topbar{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;padding:14px 18px;border:1px solid var(--border);border-radius:12px;background:var(--bg-elevated)}.cv-topbar h1{margin:0;font-size:18px;font-weight:700}.cv-sub{font-size:12px;color:var(--text-muted);margin-top:2px}.cv-pager{display:flex;align-items:center;gap:8px}.cv-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(230px,1fr));gap:12px}.cv-card{border:1px solid var(--border);border-radius:11px;background:var(--bg-elevated);padding:13px 14px;display:flex;flex-direction:column;gap:8px;cursor:pointer}.cv-card:hover,.cv-card.active{border-color:var(--accent)}.cv-card-title{font-size:13.5px;font-weight:600;line-height:1.35;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}.cv-card-meta{margin-top:auto;display:flex;align-items:center;justify-content:space-between;gap:6px;font-size:11px;color:var(--text-muted);padding-top:6px;border-top:1px solid var(--border)}.cv-badge{display:inline-flex;align-items:center;padding:2px 7px;border-radius:999px;font-size:10.5px;font-weight:600;background:var(--bg-secondary);color:var(--text-secondary);border:1px solid var(--border)}.cv-badge.accent{background:color-mix(in srgb,var(--accent) 14%,transparent);color:var(--accent);border-color:color-mix(in srgb,var(--accent) 35%,transparent)}.cv-list{display:flex;flex-direction:column;gap:5px}.cv-row{display:grid;grid-template-columns:80px minmax(0,1fr) auto;align-items:center;gap:10px;padding:8px 12px;border:1px solid var(--border);border-radius:8px;background:var(--bg-elevated);cursor:pointer}.cv-row:hover{border-color:var(--accent)}.cv-detail{padding:16px 14px;display:flex;flex-direction:column;gap:12px;flex:1;min-height:0;box-sizing:border-box;overflow-y:auto}.cv-detail h2{margin:0;font-size:16px;line-height:1.3}.cv-chips{display:flex;flex-wrap:wrap;gap:5px}.cv-sec-lbl{font-size:10.5px;text-transform:uppercase;letter-spacing:.06em;color:var(--text-muted);margin-bottom:4px;font-weight:600}.cv-box{padding:10px 12px;border-radius:9px;border:1px solid var(--border);background:var(--bg-secondary);font-size:12.5px;line-height:1.55;white-space:pre-wrap;word-break:break-word}.cv-mono{font-family:var(--font-mono,ui-monospace,Consolas,monospace);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.cv-empty{padding:36px 16px;text-align:center;color:var(--text-muted);font-size:13px}";
+    document.head.append(tmp);
   }
 
   app = AppUI.createApp({
