@@ -1221,7 +1221,10 @@ window.AppUIReady.then(() => {
     const col = document.createElement("div");
     col.style.cssText = "flex:1;min-height:0;height:100%;padding:10px;display:flex;flex-direction:column;gap:8px;box-sizing:border-box;overflow-y:auto";
     col.innerHTML =
-      '<div class="cv-sec-lbl">Drive Duplicate Scanner (JSON)</div>' +
+      '<div style="display:flex;align-items:center;justify-content:space-between">' +
+        '<div class="cv-sec-lbl" style="margin:0">Drive Duplicate Scanner</div>' +
+        '<a href="/apps/platform/work_runner/" target="_blank" rel="noopener" style="font-size:10.5px;color:var(--accent);text-decoration:none">⚙ Work Runner ↗</a>' +
+      '</div>' +
       '<input class="cv-input" id="mc-dup-url" type="text" value="vfs://gdrive://Music/Classical" placeholder="vfs://gdrive://Music/...">' +
       '<div style="display:flex;gap:6px;align-items:center">' +
         '<select class="cv-input" id="mc-dup-max" style="flex:1;padding:6px 8px">' +
