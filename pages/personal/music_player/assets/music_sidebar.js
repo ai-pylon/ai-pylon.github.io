@@ -7,6 +7,7 @@
   const BASE = "/v1/apps/personal/music_player/";
   const STORAGE = "music-player:playback:v1";
   const POSITION = "music-player:position:v1";
+  const CHANNEL_NAME = "pylon-music-player";
   const MAX_QUEUE = 5000;
 
   const trackKey = (t) => (t ? t.cue_id || t.url || "" : "");
@@ -56,6 +57,14 @@
 
   function mountMusicSidebar(host) {
     host.replaceChildren();
+    const isMiniHost = document.body?.dataset?.musicHost === "1";
+    const bc = typeof BroadcastChannel !== "undefined" ? new BroadcastChannel(CHANNEL_NAME) : null;
+    let remoteMode = false;
+    let remotePlaying = false;
+    let remoteTime = 0;
+    let remoteDuration = 0;
+    let miniWin = null;
+    let lastPosSave = 0;
     let queue = [];
     let index = -1;
     let current = null;
@@ -64,6 +73,7 @@
     let epoch = 0;
     let restoringSeek = false;
     let resumeAt = 0;
+    let shouldAutoResume = false;
     let playlists = [];
     let destroyed = false;
 
@@ -75,13 +85,129 @@
     const hdr = document.createElement("div");
     hdr.style.cssText = "display:flex;align-items:center;justify-content:space-between;gap:6px";
     const hTitle = document.createElement("strong");
-    hTitle.textContent = "♫ Music Queue";
+    hTitle.textContent = isMiniHost ? "♫ Mini Player (Persistent)" : "♫ Music Queue";
     hTitle.style.cssText = "font-size:13px";
+    const hdrRight = document.createElement("div");
+    hdrRight.style.cssText = "display:flex;align-items:center;gap:6px";
+    const popBtn = document.createElement("button");
+    popBtn.type = "button";
+    popBtn.textContent = "⧉ Pop-out";
+    popBtn.title = "Open persistent mini player window (survives F5 refresh)";
+    popBtn.style.cssText =
+      "padding:2px 7px;font-size:11px;border:1px solid var(--border);border-radius:6px;background:var(--bg-elevated);color:var(--text-primary);cursor:pointer";
     const fullLink = document.createElement("a");
     fullLink.href = "/apps/personal/music_player/";
     fullLink.textContent = "Library ↗";
+    fullLink.target = isMiniHost ? "_blank" : "_self";
     fullLink.style.cssText = "font-size:11px;color:var(--accent);text-decoration:none";
-    hdr.append(hTitle, fullLink);
+    if (!isMiniHost) hdrRight.append(popBtn);
+    hdrRight.append(fullLink);
+    hdr.append(hTitle, hdrRight);
+
+    // Remote status banner (shown when Pop-out Mini Player is active)
+    const remoteBar = document.createElement("div");
+    remoteBar.style.cssText =
+      "display:none;align-items:center;justify-content:space-between;gap:6px;padding:6px 8px;border-radius:7px;border:1px solid color-mix(in srgb,var(--accent) 45%,var(--border));background:color-mix(in srgb,var(--accent) 12%,var(--bg-elevated));font-size:11px";
+    const remoteLbl = document.createElement("span");
+    remoteLbl.textContent = "🟢 Pop-out 연결됨 (새로고침 무중단)";
+    const remoteFocus = document.createElement("button");
+    remoteFocus.type = "button";
+    remoteFocus.textContent = "창 보기";
+    remoteFocus.style.cssText =
+      "padding:2px 6px;font-size:10.5px;border:1px solid var(--border);border-radius:5px;background:var(--bg-primary);color:var(--text-primary);cursor:pointer";
+    remoteFocus.onclick = () => {
+      if (miniWin && !miniWin.closed) miniWin.focus();
+      else miniWin = window.open("/apps/personal/music_player/mini.htm", "pylon-music-mini", "width=370,height=560,resizable=yes");
+    };
+    remoteBar.append(remoteLbl, remoteFocus);
+
+    // Remote seek bar (shown in remoteMode instead of local <audio>)
+    const remoteSeekWrap = document.createElement("div");
+    remoteSeekWrap.style.cssText = "display:none;align-items:center;gap:6px";
+    const remoteToggle = document.createElement("button");
+    remoteToggle.type = "button";
+    remoteToggle.textContent = "▶";
+    remoteToggle.style.cssText =
+      "padding:3px 9px;font-size:12px;border:1px solid var(--accent);border-radius:6px;background:var(--accent);color:#fff;cursor:pointer";
+    remoteToggle.onclick = () => sendCmd({ type: "toggle" });
+    const remoteRange = document.createElement("input");
+    remoteRange.type = "range";
+    remoteRange.min = "0";
+    remoteRange.max = "100";
+    remoteRange.value = "0";
+    remoteRange.style.cssText = "flex:1;min-width:0;accent-color:var(--accent)";
+    remoteRange.onchange = () => {
+      if (remoteDuration > 0) sendCmd({ type: "seek", time: (Number(remoteRange.value) / 100) * remoteDuration });
+    };
+    const remoteTimeLbl = document.createElement("span");
+    remoteTimeLbl.textContent = "0:00";
+    remoteTimeLbl.style.cssText = "font-size:10.5px;color:var(--text-muted);font-variant-numeric:tabular-nums";
+    remoteSeekWrap.append(remoteToggle, remoteRange, remoteTimeLbl);
+
+    // Resume button (shown if autoplay was blocked on reload)
+    const resumeBtn = document.createElement("button");
+    resumeBtn.type = "button";
+    resumeBtn.style.cssText =
+      "display:none;padding:6px 10px;font-size:11.5px;font-weight:600;border:1px solid var(--accent);border-radius:7px;background:var(--accent);color:#fff;cursor:pointer";
+
+    function sendCmd(cmd) {
+      if (bc) bc.postMessage(Object.assign({ from: "remote" }, cmd));
+    }
+
+    function savePosition(forcePlaying) {
+      if (!current) return;
+      try {
+        const playing = typeof forcePlaying === "boolean" ? forcePlaying : !audio.paused;
+        const sec = Number.isFinite(audio.currentTime) && audio.currentTime > 0 ? audio.currentTime : resumeAt;
+        localStorage.setItem(
+          POSITION,
+          JSON.stringify({ url: current.url, key: trackKey(current), seconds: sec, playing, ts: Date.now() })
+        );
+      } catch (_) {}
+    }
+
+    function broadcastState() {
+      if (!isMiniHost || !bc) return;
+      try {
+        bc.postMessage({
+          type: "state",
+          from: "host",
+          playing: !audio.paused,
+          time: Number.isFinite(audio.currentTime) ? audio.currentTime : 0,
+          duration: Number.isFinite(audio.duration) ? audio.duration : 0,
+          index,
+          current: cleanTrack(current),
+          queue: queue.slice(0, 300).map(cleanTrack).filter(Boolean),
+          nowTitle: nowTitle.textContent,
+          nowSub: nowSub.textContent,
+        });
+      } catch (_) {}
+    }
+
+    function setRemoteMode(on) {
+      if (isMiniHost || remoteMode === on) return;
+      remoteMode = on;
+      remoteBar.style.display = on ? "flex" : "none";
+      remoteSeekWrap.style.display = on ? "flex" : "none";
+      audio.style.display = on ? "none" : "block";
+      if (on) {
+        resumeBtn.style.display = "none";
+        if (token || !audio.paused) void dropToken();
+      }
+    }
+
+    popBtn.onclick = async () => {
+      const wasPlaying = !audio.paused;
+      saveState();
+      savePosition(wasPlaying || Boolean(current));
+      if (token || !audio.paused) await dropToken();
+      miniWin = window.open(
+        "/apps/personal/music_player/mini.htm" + (wasPlaying ? "?autoplay=1" : ""),
+        "pylon-music-mini",
+        "width=370,height=560,resizable=yes"
+      );
+      if (miniWin) miniWin.focus();
+    };
 
     // Now playing
     const nowTitle = document.createElement("div");
@@ -135,7 +261,9 @@
     plSel.add(new Option("Saved playlists…", ""));
     const plPlay = mkBtn("Play", async () => {
       const id = plSel.value;
-      if (!id || busy) return;
+      if (!id) return;
+      if (remoteMode) { sendCmd({ type: "load_playlist", id }); return; }
+      if (busy) return;
       nowSub.textContent = "Loading playlist…";
       try {
         const r = await api("playlist_get", { id });
@@ -161,6 +289,7 @@
     const qCount = document.createElement("span");
     qCount.textContent = "0 tracks";
     const qClear = mkBtn("Clear", async () => {
+      if (remoteMode) { sendCmd({ type: "clear" }); return; }
       if (busy) return;
       await dropToken();
       queue = [];
@@ -170,6 +299,7 @@
       nowSub.textContent = "Queue cleared";
       saveState();
       renderQueue();
+      broadcastState();
     });
     qHdr.append(qCount, qClear);
 
@@ -192,6 +322,11 @@
             if (!current) {
               current = rem;
               resumeAt = pos?.url === rem.url && Number.isFinite(pos.seconds) ? Math.max(0, pos.seconds) : 0;
+              shouldAutoResume =
+                pos?.url === rem.url &&
+                pos?.playing === true &&
+                Number.isFinite(pos.ts) &&
+                Date.now() - pos.ts < 30000;
               nowTitle.textContent = rem.name;
               nowSub.textContent = "Saved · " + fmtTime(resumeAt);
             }
@@ -273,8 +408,15 @@
         token = r.token;
         const begin = () => {
           if (myEpoch !== epoch || token !== r.token) return;
+          resumeBtn.style.display = "none";
           audio.play().catch(() => {
             nowSub.textContent = "Ready — press Play";
+            resumeBtn.textContent = "▶ 이어 재생 (" + fmtTime(targetPos) + ")";
+            resumeBtn.style.display = "block";
+            resumeBtn.onclick = () => {
+              resumeBtn.style.display = "none";
+              audio.play().catch(() => {});
+            };
           });
         };
         if (restoringSeek) {
@@ -347,7 +489,10 @@
         nm.textContent = t.name;
         nm.title = t.cue_id || t.url;
         nm.style.cssText = "flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap";
-        row.onclick = () => playIndex(i);
+        row.onclick = () => {
+          if (remoteMode) sendCmd({ type: "play_index", index: i });
+          else playIndex(i);
+        };
         const rm = document.createElement("button");
         rm.type = "button";
         rm.textContent = "×";
@@ -356,12 +501,14 @@
           "border:0;background:transparent;color:var(--text-muted);cursor:pointer;padding:0 4px;font-size:13px";
         rm.onclick = (e) => {
           e.stopPropagation();
+          if (remoteMode) { sendCmd({ type: "remove", index: i }); return; }
           if (busy) return;
           queue.splice(i, 1);
           if (i < index) index--;
           else if (i === index) index = i - 1;
           saveState();
           renderQueue();
+          broadcastState();
         };
         row.append(num, nm, rm);
         list.append(row);
@@ -369,6 +516,12 @@
     }
 
     audio.ontimeupdate = () => {
+      const now = Date.now();
+      if (now - lastPosSave > 2000) {
+        lastPosSave = now;
+        savePosition();
+        broadcastState();
+      }
       if (token && !busy && !restoringSeek && Number.isFinite(current?.end_sec) && audio.currentTime >= current.end_sec) {
         if (repeat.value === "one") {
           audio.currentTime = current.start_sec || 0;
@@ -378,27 +531,52 @@
         }
       }
     };
+    audio.onplay = () => {
+      resumeBtn.style.display = "none";
+      if (isMiniHost && current) document.title = "▶ " + current.name + " — Pylon Mini Player";
+      savePosition(true);
+      broadcastState();
+    };
+    audio.onpause = () => {
+      if (isMiniHost && current) document.title = "⏸ " + current.name + " — Pylon Mini Player";
+      savePosition(false);
+      broadcastState();
+    };
     audio.onended = () => advance(1, true);
     repeat.onchange = saveState;
     shuffle.onchange = saveState;
 
     ctrl.append(
-      mkBtn("⏮", () => advance(-1)),
-      mkBtn("⏭", () => advance(1)),
+      mkBtn("⏮", () => (remoteMode ? sendCmd({ type: "prev" }) : advance(-1))),
+      mkBtn("⏭", () => (remoteMode ? sendCmd({ type: "next" }) : advance(1))),
       mkBtn("⏹", async () => {
+        if (remoteMode) { sendCmd({ type: "stop" }); return; }
         epoch++;
         await dropToken();
         nowSub.textContent = "Stopped";
+        savePosition(false);
+        broadcastState();
       }),
       repeat,
       shLbl
     );
 
-    wrap.append(hdr, nowTitle, nowSub, audio, ctrl, plRow, qHdr, list);
+    wrap.append(hdr, remoteBar, nowTitle, nowSub, resumeBtn, audio, remoteSeekWrap, ctrl, plRow, qHdr, list);
     host.append(wrap);
 
+    const onBeforeUnload = () => {
+      if (isMiniHost) {
+        savePosition(!audio.paused);
+        if (bc) bc.postMessage({ type: "host_closed", from: "host" });
+      } else if (!remoteMode && current) {
+        savePosition(!audio.paused);
+      }
+    };
+    window.addEventListener("beforeunload", onBeforeUnload);
+    window.addEventListener("pagehide", onBeforeUnload);
+
     const onStorage = (e) => {
-      if (e.key === STORAGE) loadState();
+      if (e.key === STORAGE && !remoteMode) loadState();
     };
     window.addEventListener("storage", onStorage);
     loadState();
@@ -410,17 +588,27 @@
           nowSub.textContent = "No playable audio tracks in this folder";
           return false;
         }
+        if (remoteMode) {
+          sendCmd({ type: "play_tracks", tracks: cleaned.slice(0, MAX_QUEUE), startIdx });
+          return true;
+        }
         queue = cleaned.slice(0, MAX_QUEUE);
         index = -1;
         saveState();
         renderQueue();
         await playIndex(Math.max(0, Math.min(startIdx, queue.length - 1)));
+        broadcastState();
         return true;
       },
       async playFolder(vfsUrl) {
         if (!vfsUrl) return false;
+        if (remoteMode) {
+          sendCmd({ type: "play_folder", url: vfsUrl });
+          return true;
+        }
         nowTitle.textContent = vfsUrl.split("/").filter(Boolean).at(-1) || "Loading folder…";
         nowSub.textContent = "Scanning Google Drive folder…";
+        broadcastState();
         try {
           const r = await api("browse", { url: vfsUrl, fresh: true });
           const entries = r.entries || [];
@@ -453,6 +641,95 @@
     };
     window.MusicPlayerSidebar._active = controller;
 
+    // BroadcastChannel host/remote sync
+    if (bc) {
+      bc.onmessage = async (ev) => {
+        if (destroyed) return;
+        const msg = ev.data || {};
+        if (isMiniHost) {
+          if (msg.from !== "remote") return;
+          if (msg.type === "ping") broadcastState();
+          else if (msg.type === "play_tracks") await controller.playTracks(msg.tracks, msg.startIdx || 0);
+          else if (msg.type === "play_folder") await controller.playFolder(msg.url);
+          else if (msg.type === "play_index") await playIndex(msg.index);
+          else if (msg.type === "toggle") {
+            if (!token && index >= 0) await playIndex(index, resumeAt);
+            else if (audio.paused) audio.play().catch(() => {});
+            else audio.pause();
+            broadcastState();
+          } else if (msg.type === "prev") advance(-1);
+          else if (msg.type === "next") advance(1);
+          else if (msg.type === "seek" && Number.isFinite(msg.time)) {
+            try { audio.currentTime = msg.time; } catch (_) {}
+            broadcastState();
+          } else if (msg.type === "stop") {
+            epoch++;
+            await dropToken();
+            nowSub.textContent = "Stopped";
+            broadcastState();
+          } else if (msg.type === "clear") {
+            await dropToken();
+            queue = [];
+            index = -1;
+            current = null;
+            nowTitle.textContent = "No track playing";
+            nowSub.textContent = "Queue cleared";
+            saveState();
+            renderQueue();
+            broadcastState();
+          } else if (msg.type === "remove" && Number.isInteger(msg.index)) {
+            queue.splice(msg.index, 1);
+            if (msg.index < index) index--;
+            else if (msg.index === index) index = msg.index - 1;
+            saveState();
+            renderQueue();
+            broadcastState();
+          } else if (msg.type === "load_playlist" && msg.id) {
+            plSel.value = msg.id;
+            plPlay.click();
+          }
+        } else {
+          if (msg.from !== "host") return;
+          if (msg.type === "host_closed") {
+            setRemoteMode(false);
+            loadState();
+          } else if (msg.type === "state") {
+            setRemoteMode(true);
+            remotePlaying = !!msg.playing;
+            remoteTime = Number(msg.time || 0);
+            remoteDuration = Number(msg.duration || 0);
+            remoteToggle.textContent = remotePlaying ? "⏸" : "▶";
+            remoteRange.value = remoteDuration > 0 ? String(Math.min(100, Math.round((remoteTime / remoteDuration) * 100))) : "0";
+            remoteTimeLbl.textContent = fmtTime(remoteTime) + (remoteDuration > 0 ? " / " + fmtTime(remoteDuration) : "");
+            if (msg.nowTitle) nowTitle.textContent = msg.nowTitle;
+            if (msg.nowSub) nowSub.textContent = msg.nowSub;
+            if (Array.isArray(msg.queue)) {
+              queue = msg.queue;
+              index = Number.isInteger(msg.index) ? msg.index : -1;
+              current = msg.current || null;
+              renderQueue();
+            }
+          }
+        }
+      };
+      if (isMiniHost) {
+        broadcastState();
+        const auto = new URLSearchParams(window.location.search).get("autoplay") === "1" || shouldAutoResume;
+        if (auto && index >= 0 && queue[index]) {
+          void playIndex(index, resumeAt);
+        }
+      } else {
+        sendCmd({ type: "ping" });
+        setTimeout(() => {
+          if (!destroyed && !remoteMode && shouldAutoResume && index >= 0 && queue[index]) {
+            void playIndex(index, resumeAt);
+          }
+        }, 200);
+      }
+    } else if (shouldAutoResume && index >= 0 && queue[index]) {
+      void playIndex(index, resumeAt);
+    }
+
     // Load saved playlists asynchronously
     api("playlists_list")
       .then((r) => {
@@ -467,6 +744,9 @@
       destroyed = true;
       if (window.MusicPlayerSidebar._active === controller) window.MusicPlayerSidebar._active = null;
       window.removeEventListener("storage", onStorage);
+      window.removeEventListener("beforeunload", onBeforeUnload);
+      window.removeEventListener("pagehide", onBeforeUnload);
+      if (bc) bc.close();
       void dropToken();
       host.replaceChildren();
     };
