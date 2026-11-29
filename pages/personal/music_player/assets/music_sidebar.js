@@ -403,6 +403,36 @@
     window.addEventListener("storage", onStorage);
     loadState();
 
+    const controller = {
+      async playTracks(items, startIdx = 0) {
+        const cleaned = (items || []).map(cleanTrack).filter(Boolean);
+        if (!cleaned.length) {
+          nowSub.textContent = "No playable audio tracks in this folder";
+          return false;
+        }
+        queue = cleaned.slice(0, MAX_QUEUE);
+        index = -1;
+        saveState();
+        renderQueue();
+        await playIndex(Math.max(0, Math.min(startIdx, queue.length - 1)));
+        return true;
+      },
+      async playFolder(vfsUrl) {
+        if (!vfsUrl) return false;
+        nowTitle.textContent = vfsUrl.split("/").filter(Boolean).at(-1) || "Loading folder…";
+        nowSub.textContent = "Scanning Google Drive folder…";
+        try {
+          const r = await api("browse", { url: vfsUrl, fresh: true });
+          const tracks = (r.entries || []).filter((e) => e.kind === "track");
+          return await controller.playTracks(tracks, 0);
+        } catch (e) {
+          nowSub.textContent = e.message;
+          return false;
+        }
+      },
+    };
+    window.MusicPlayerSidebar._active = controller;
+
     // Load saved playlists asynchronously
     api("playlists_list")
       .then((r) => {
@@ -415,6 +445,7 @@
 
     return function dispose() {
       destroyed = true;
+      if (window.MusicPlayerSidebar._active === controller) window.MusicPlayerSidebar._active = null;
       window.removeEventListener("storage", onStorage);
       void dropToken();
       host.replaceChildren();
@@ -436,5 +467,11 @@
   if (window.AppUIShellSidebarRenderer && typeof window.AppUIShellSidebarRenderer.registerType === "function") {
     window.AppUIShellSidebarRenderer.registerType(TYPE, (_spec, container) => mountMusicSidebar(container));
   }
-  window.MusicPlayerSidebar = { mount: mountMusicSidebar, type: TYPE };
+  window.MusicPlayerSidebar = {
+    mount: mountMusicSidebar,
+    type: TYPE,
+    _active: null,
+    playFolder: (url) => window.MusicPlayerSidebar._active?.playFolder(url),
+    playTracks: (items, idx) => window.MusicPlayerSidebar._active?.playTracks(items, idx),
+  };
 })();
