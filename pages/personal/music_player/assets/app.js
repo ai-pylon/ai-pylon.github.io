@@ -1225,53 +1225,73 @@ window.AppUIReady.then(() => {
       '<input class="cv-input" id="mc-dup-url" type="text" value="vfs://gdrive://Music/Classical" placeholder="vfs://gdrive://Music/...">' +
       '<div style="display:flex;gap:6px;align-items:center">' +
         '<select class="cv-input" id="mc-dup-max" style="flex:1;padding:6px 8px">' +
-          '<option value="200">Up to 200 folders</option>' +
-          '<option value="500">Up to 500 folders</option>' +
-          '<option value="1500">Up to 1,500 folders</option>' +
+          '<option value="0" selected>∞ 무제한 (전체 스캔)</option>' +
+          '<option value="200">200 folders / iteration</option>' +
+          '<option value="500">500 folders / iteration</option>' +
         '</select>' +
         '<button type="button" class="cv-btn primary sm" id="mc-dup-scan">🔍 스캔</button>' +
+        '<button type="button" class="cv-btn sm" id="mc-dup-stop" style="display:none">⏹</button>' +
       '</div>' +
       '<div id="mc-dup-summary" class="cv-box" style="font-size:11.5px;color:var(--text-muted)">저장된 스캔 결과를 불러오는 중…</div>' +
-      '<button type="button" class="cv-btn" id="mc-dup-open-rep" style="display:none">📋 리포트 보기</button>';
+      '<div style="display:flex;gap:6px">' +
+        '<button type="button" class="cv-btn primary sm" id="mc-dup-resume" style="display:none;flex:1">▶ 다음 배치 이어서</button>' +
+        '<button type="button" class="cv-btn sm" id="mc-dup-open-rep" style="display:none;flex:1">📋 리포트 보기</button>' +
+      '</div>';
     host.replaceChildren(col);
 
     const sumEl = col.querySelector("#mc-dup-summary");
     const openBtn = col.querySelector("#mc-dup-open-rep");
+    const resumeBtn = col.querySelector("#mc-dup-resume");
     const scanBtn = col.querySelector("#mc-dup-scan");
+    const stopBtn = col.querySelector("#mc-dup-stop");
 
     const showSummary = (rep) => {
       if (!rep || !rep.summary) {
         sumEl.textContent = "아직 스캔 기록이 없습니다. 위에서 폴더를 선택하고 🔍 스캔을 눌러주세요.";
         openBtn.style.display = "none";
+        resumeBtn.style.display = "none";
         return;
       }
       _lastDupReport = rep;
       const s = rep.summary;
+      const rem = Number(rep.remaining_folders || s.remaining_folders || 0);
       sumEl.innerHTML =
         '<div><strong>' + esc(rep.root_url || "") + '</strong></div>' +
-        '<div>스캔: ' + (s.folders_scanned || 0) + ' 폴더 / ' + (s.files_scanned || 0) + ' 파일</div>' +
+        '<div>스캔: ' + (s.folders_scanned || 0) + ' 폴더 / ' + (s.files_scanned || 0) + ' 파일' +
+          (rem > 0 ? ' · <strong style="color:var(--accent)">남은 ' + rem + '개</strong>' : ' (완료 ✓)') + '</div>' +
         '<div>💿 FLAC/MP3 중복: <strong>' + (s.same_album_format_groups || 0) + '</strong> 그룹</div>' +
         '<div>📁 동일 폴더: <strong>' + (s.exact_folder_groups || 0) + '</strong> (' + fmtBytes(s.exact_folder_wasted_bytes) + ')</div>' +
         '<div>📄 동일 파일: <strong>' + (s.exact_file_groups || 0) + '</strong> (' + fmtBytes(s.exact_file_wasted_bytes) + ')</div>';
       openBtn.style.display = "block";
+      if (rem > 0) {
+        resumeBtn.style.display = "block";
+        resumeBtn.textContent = "▶ 이어서 (" + rem + "개 남음)";
+      } else {
+        resumeBtn.style.display = "none";
+      }
     };
 
     let pollTimer = null;
     const stopPoll = () => { if (pollTimer) { clearInterval(pollTimer); pollTimer = null; } };
+    const setScanningUi = (on) => {
+      scanBtn.disabled = on;
+      resumeBtn.disabled = on;
+      scanBtn.textContent = on ? "스캔중…" : "🔍 스캔";
+      stopBtn.style.display = on ? "inline-block" : "none";
+    };
     const pollStatus = () => {
       stopPoll();
+      setScanningUi(true);
       pollTimer = setInterval(async () => {
         try {
           const rep = await postJson(CATALOG_API + "drive_duplicates_report", {});
           const p = rep.progress || {};
           if (p.running) {
-            sumEl.textContent = "스캔 중… " + (p.folders_done || 0) + " / " + (p.max_folders || "?") + " 폴더 · " + (p.files_done || 0) + " 파일";
-            scanBtn.disabled = true;
-            scanBtn.textContent = "스캔중…";
+            const cap = p.max_folders > 0 ? " / +" + p.max_folders : " (∞)";
+            sumEl.textContent = "스캔 중… " + (p.folders_done || 0) + " 폴더" + cap + " · 남은 큐 " + (p.pending_count || 0) + " · " + (p.files_done || 0) + " 파일";
           } else {
             stopPoll();
-            scanBtn.disabled = false;
-            scanBtn.textContent = "🔍 스캔";
+            setScanningUi(false);
             if (p.error) {
               sumEl.textContent = "스캔 오류: " + p.error;
             } else {
@@ -1283,24 +1303,31 @@ window.AppUIReady.then(() => {
       }, 1500);
     };
 
-    openBtn.onclick = () => { if (_lastDupReport) renderDuplicatesMain(_lastDupReport, "format"); };
-    scanBtn.onclick = async () => {
-      scanBtn.disabled = true;
-      scanBtn.textContent = "스캔중…";
-      sumEl.textContent = "백그라운드 스캔 시작 중…";
+    const startScan = async (resume) => {
+      setScanningUi(true);
+      sumEl.textContent = resume ? "다음 배치 이어서 스캔 시작 중…" : "백그라운드 스캔 시작 중…";
       try {
         await postJson(CATALOG_API + "drive_duplicates_scan", {
           url: col.querySelector("#mc-dup-url").value.trim(),
-          max_folders: Number(col.querySelector("#mc-dup-max").value || 200),
+          max_folders: Number(col.querySelector("#mc-dup-max").value || 0),
+          resume: !!resume,
           fresh: false,
           background: true,
         });
         pollStatus();
       } catch (err) {
         sumEl.textContent = "스캔 오류: " + (err.message || String(err));
-        scanBtn.disabled = false;
-        scanBtn.textContent = "🔍 스캔";
+        setScanningUi(false);
       }
+    };
+
+    openBtn.onclick = () => { if (_lastDupReport) renderDuplicatesMain(_lastDupReport, "format"); };
+    scanBtn.onclick = () => void startScan(false);
+    resumeBtn.onclick = () => void startScan(true);
+    stopBtn.onclick = async () => {
+      stopBtn.disabled = true;
+      try { await postJson(CATALOG_API + "drive_duplicates_stop", {}); } catch (_) {}
+      stopBtn.disabled = false;
     };
 
     postJson(CATALOG_API + "drive_duplicates_report", {}).then((rep) => {
