@@ -25,7 +25,7 @@ window.AppUIReady.then(() => {
   }
 
   function toDriveVfsUrl(d) {
-    const direct = d && d.metadata && d.metadata.vfsFolder;
+    const direct = (d && d.vfs_folder) || (d && d.metadata && d.metadata.vfsFolder);
     if (typeof direct === "string" && direct.startsWith("vfs://")) return direct;
     const folder = String((d && d.folder) || "").replace(/\\/g, "/").replace(/^\/+/, "");
     if (!folder) return "";
@@ -539,12 +539,14 @@ window.AppUIReady.then(() => {
                 '<button type="button" class="cv-btn" id="mc-open-folder">📁 Open Drive Folder Here</button>' +
                 '<a class="cv-btn" style="text-align:center;text-decoration:none" href="/apps/personal/music_player/?folder=' + encodeURIComponent(vfsUrl) + '">Open Full Music Player ↗</a>' +
               '</div>'
-            : '<div class="cv-box" style="display:flex;flex-direction:column;gap:8px">' +
-                '<div style="font-size:12px;color:var(--text-muted)">이 앨범 메타데이터에 Google Drive 폴더 경로가 아직 연결되어 있지 않습니다.</div>' +
-                '<button type="button" class="cv-btn primary" id="mc-find-drive">🔍 Google Drive에서 폴더 찾기</button>' +
+            : '<div class="cv-box" id="mc-drive-box" style="display:flex;flex-direction:column;gap:8px">' +
+                '<div id="mc-drive-status" style="font-size:12px;color:var(--text-muted)">🔍 Google Drive에서 폴더 자동 검색 중…</div>' +
                 '<div id="mc-drive-hits" style="display:flex;flex-direction:column;gap:6px"></div>' +
+                '<button type="button" class="cv-btn sm" id="mc-find-drive" style="align-self:flex-start">↻ 다시 검색</button>' +
               '</div>') +
-          (d.folder ? '<div><div class="cv-sec-lbl">Drive Folder</div><div class="cv-box cv-mono" style="font-size:11px">' + esc(d.folder) + '</div></div>' : '') +
+          ((d.folder || (d.metadata && d.metadata.driveFolderName))
+            ? '<div><div class="cv-sec-lbl">Drive Folder</div><div class="cv-box cv-mono" style="font-size:11px">' + esc(d.folder || (d.metadata && d.metadata.driveFolderName) || vfsUrl) + '</div></div>'
+            : '') +
           (body ? '<div><div class="cv-sec-lbl">Notes &amp; Metadata</div><div class="cv-box">' + esc(body) + '</div></div>' : '') +
         '</div>';
 
@@ -558,10 +560,42 @@ window.AppUIReady.then(() => {
 
       const findBtn = detailEl.querySelector("#mc-find-drive");
       if (findBtn) {
-        findBtn.onclick = async () => {
+        const normTxt = (s) => String(s || "").toLowerCase().replace(/[^a-z0-9가-힣]+/g, " ").trim();
+        const saveLink = async (fpath, fname) => {
+          await postJson(CATALOG_API + "link_drive_folder", {
+            source_id: item.source_id,
+            vfs_folder: fpath,
+            folder_name: fname,
+            confirm: true,
+          });
+          item.vfs_folder = fpath;
+          const matchInList = state.items.find((x) => x.source_id === item.source_id);
+          if (matchInList) matchInList.vfs_folder = fpath;
+          if (state.mode === "catalog") renderMain();
+        };
+        const renderLinkedBox = (fpath, fname, autoSaved) => {
+          const box = detailEl.querySelector("#mc-drive-box");
+          if (!box) return;
+          box.innerHTML =
+            '<div style="font-size:11.5px;color:var(--accent);font-weight:600">' +
+              (autoSaved ? '✓ Drive 폴더 자동 연결 및 저장 완료' : '✓ Drive 폴더 연결 저장 완료') +
+            '</div>' +
+            '<div class="cv-mono" style="font-size:11px;color:var(--text-muted)" title="' + esc(fname) + '">📁 ' + esc(fname) + '</div>' +
+            '<div style="display:flex;flex-direction:column;gap:6px">' +
+              '<button type="button" class="cv-btn primary" id="mc-play-linked">▶ Play in Sidebar Player</button>' +
+              '<button type="button" class="cv-btn" id="mc-open-linked">📁 Open Drive Folder Here</button>' +
+              '<a class="cv-btn" style="text-align:center;text-decoration:none" href="/apps/personal/music_player/?folder=' + encodeURIComponent(fpath) + '">Open Full Music Player ↗</a>' +
+            '</div>';
+          box.querySelector("#mc-play-linked").onclick = () => playInSidebar(fpath);
+          box.querySelector("#mc-open-linked").onclick = () => openDriveFolder(fpath);
+        };
+        const runDriveLookup = async () => {
           const hitsEl = detailEl.querySelector("#mc-drive-hits");
+          const statusEl = detailEl.querySelector("#mc-drive-status");
+          if (!hitsEl || !statusEl) return;
           findBtn.disabled = true;
-          findBtn.textContent = "Searching Drive…";
+          statusEl.textContent = "🔍 Google Drive에서 폴더 자동 검색 중…";
+          hitsEl.innerHTML = "";
           try {
             const isMusicFolder = (f) => {
               const mt = String(f.mimeType || f.mime || "");
@@ -581,31 +615,72 @@ window.AppUIReady.then(() => {
               files = (sr3.files || sr3.items || []).filter(isMusicFolder);
             }
             if (!files.length) {
-              hitsEl.innerHTML = '<div style="font-size:11.5px;color:var(--text-muted)">일치하는 Drive 폴더를 찾지 못했습니다. 왼쪽 Drive Tree에서 직접 탐색해 주세요.</div>';
-            } else {
-              hitsEl.innerHTML = files.slice(0, 8).map((f) => {
-                const fname = f.name || f.title || "Folder";
-                const fpath = f.id ? "vfs://gdrive://" + f.id : "";
-                return (
-                  '<div style="display:flex;align-items:center;justify-content:space-between;gap:6px;padding:6px 8px;border:1px solid var(--border);border-radius:7px;background:var(--bg-elevated)">' +
-                    '<span class="cv-mono" style="font-size:11.5px;flex:1" title="' + esc(fname) + '">📁 ' + esc(fname) + '</span>' +
-                    (fpath
-                      ? '<button type="button" class="cv-btn sm primary" data-hit-play="' + esc(fpath) + '" title="Play in sidebar">▶</button>' +
-                        '<button type="button" class="cv-btn sm" data-hit-open="' + esc(fpath) + '" title="Open folder">📁</button>'
-                      : '') +
-                  '</div>'
-                );
-              }).join("");
-              hitsEl.querySelectorAll("[data-hit-play]").forEach((b) => { b.onclick = () => playInSidebar(b.getAttribute("data-hit-play")); });
-              hitsEl.querySelectorAll("[data-hit-open]").forEach((b) => { b.onclick = () => openDriveFolder(b.getAttribute("data-hit-open")); });
+              statusEl.textContent = "일치하는 Drive 폴더를 찾지 못했습니다. 왼쪽 Drive Tree에서 직접 탐색해 주세요.";
+              return;
             }
+            const tNorm = normTxt(titleText);
+            const tTokens = tNorm.split(" ").filter((w) => w.length >= 3);
+            const scored = files.map((f) => {
+              const fNorm = normTxt(f.name || "");
+              const exact = fNorm === tNorm || fNorm.includes(tNorm) || tNorm.includes(fNorm);
+              const overlap = tTokens.length ? tTokens.filter((w) => fNorm.includes(w)).length / tTokens.length : 0;
+              return { f, exact, overlap };
+            }).sort((a, b) => (b.exact - a.exact) || (b.overlap - a.overlap));
+
+            const best = scored[0];
+            if (best && best.f.id && (scored.length === 1 || best.exact || best.overlap >= 0.75)) {
+              const fpath = "vfs://gdrive://" + best.f.id;
+              const fname = best.f.name || titleText;
+              try {
+                await saveLink(fpath, fname);
+                renderLinkedBox(fpath, fname, true);
+                return;
+              } catch (_) {}
+            }
+
+            statusEl.textContent = "후보 폴더 " + scored.length + "개 발견 — 선택하면 자동 저장됩니다:";
+            hitsEl.innerHTML = scored.slice(0, 8).map(({ f }) => {
+              const fname = f.name || f.title || "Folder";
+              const fpath = f.id ? "vfs://gdrive://" + f.id : "";
+              return (
+                '<div style="display:flex;align-items:center;justify-content:space-between;gap:5px;padding:6px 8px;border:1px solid var(--border);border-radius:7px;background:var(--bg-elevated)">' +
+                  '<span class="cv-mono" style="font-size:11.5px;flex:1" title="' + esc(fname) + '">📁 ' + esc(fname) + '</span>' +
+                  (fpath
+                    ? '<button type="button" class="cv-btn sm primary" data-hit-play="' + esc(fpath) + '" data-hit-name="' + esc(fname) + '" title="연결 저장 후 재생">▶</button>' +
+                      '<button type="button" class="cv-btn sm" data-hit-open="' + esc(fpath) + '" data-hit-name="' + esc(fname) + '" title="연결 저장 후 열기">📁</button>' +
+                      '<button type="button" class="cv-btn sm" data-hit-save="' + esc(fpath) + '" data-hit-name="' + esc(fname) + '" title="이 폴더로 연결 저장">📌</button>'
+                    : '') +
+                '</div>'
+              );
+            }).join("");
+            hitsEl.querySelectorAll("[data-hit-play]").forEach((b) => {
+              b.onclick = async () => {
+                const fp = b.getAttribute("data-hit-play"), fn = b.getAttribute("data-hit-name");
+                try { await saveLink(fp, fn); renderLinkedBox(fp, fn, false); } catch (_) {}
+                playInSidebar(fp);
+              };
+            });
+            hitsEl.querySelectorAll("[data-hit-open]").forEach((b) => {
+              b.onclick = async () => {
+                const fp = b.getAttribute("data-hit-open"), fn = b.getAttribute("data-hit-name");
+                try { await saveLink(fp, fn); renderLinkedBox(fp, fn, false); } catch (_) {}
+                openDriveFolder(fp);
+              };
+            });
+            hitsEl.querySelectorAll("[data-hit-save]").forEach((b) => {
+              b.onclick = async () => {
+                const fp = b.getAttribute("data-hit-save"), fn = b.getAttribute("data-hit-name");
+                try { await saveLink(fp, fn); renderLinkedBox(fp, fn, false); } catch (_) {}
+              };
+            });
           } catch (err) {
-            hitsEl.innerHTML = '<div style="font-size:11.5px;color:var(--error,#f48771)">Search error: ' + esc(err.message) + '</div>';
+            statusEl.textContent = "Search error: " + (err.message || String(err));
           } finally {
             findBtn.disabled = false;
-            findBtn.textContent = "🔍 Google Drive에서 폴더 찾기";
           }
         };
+        findBtn.onclick = runDriveLookup;
+        void runDriveLookup();
       }
     } catch (e) {
       detailEl.innerHTML = '<div class="cv-detail"><div class="cv-empty">Error: ' + esc(e.message) + '</div></div>';
