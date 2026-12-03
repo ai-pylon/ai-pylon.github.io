@@ -13,5 +13,5 @@ Public static client assets and daemon distribution for **AI Pylon**, hosted via
 ## Build & Local Preview
 
 ```bash
-python tools/build_pages.py --out _site --api-origin https://pylon-server.duckdns.org --serve 8088
+python tools/build_pages.py --out _site --api-origin https://ai-pylon.duckdns.org --serve 8088
 ```

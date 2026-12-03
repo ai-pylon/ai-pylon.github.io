@@ -51,7 +51,7 @@
           '<form class="sc-form" id="sc-server-form">' +
             '<label class="sc-field">Bind Host<input name="bind_host" placeholder="127.0.0.1 or 0.0.0.0"></label>' +
             '<label class="sc-field">HTTP Port<input name="port" type="number" min="1" max="65535" placeholder="8771"></label>' +
-            '<label class="sc-field">Public Base URL (optional)<input name="public_base" placeholder="https://pylon-server.duckdns.org"></label>' +
+            '<label class="sc-field">Public Base URL (optional)<input name="public_base" placeholder="https://ai-pylon.duckdns.org"></label>' +
             '<button class="sc-btn primary" type="submit">Save Server Bind</button>' +
           '</form>' +
           '<div class="sc-meta" id="sc-server-meta"></div>' +

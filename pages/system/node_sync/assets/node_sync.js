@@ -218,7 +218,7 @@
             '</div>' +
             '<div class="ns-dlg-body">' +
               '<label class="ns-field">Peer Name<input name="name" required placeholder="vm"></label>' +
-              '<label class="ns-field">Server URL<input name="base_url" required placeholder="https://pylon-server.duckdns.org"></label>' +
+              '<label class="ns-field">Server URL<input name="base_url" required placeholder="https://ai-pylon.duckdns.org"></label>' +
               '<label class="ns-field">Admin ID (/_pylon/auth/login)<input name="username" autocomplete="username" placeholder="admin"></label>' +
               '<label class="ns-field">Admin Password (write-only)<input name="password" type="password" autocomplete="current-password" placeholder="Leave blank to keep existing"></label>' +
               '<details class="ns-adv"><summary>Advanced (Bearer Token / Cookie)</summary>' +
@@ -265,7 +265,7 @@
       var form = contentEl.querySelector("#ns-peer-form");
       contentEl.querySelector("#ns-dlg-title").textContent = peer ? "Edit Peer · " + peer.name : "Add HTTP Peer";
       form.querySelector('input[name="name"]').value = peer ? peer.name : "";
-      form.querySelector('input[name="base_url"]').value = peer ? peer.base_url : "https://pylon-server.duckdns.org";
+      form.querySelector('input[name="base_url"]').value = peer ? peer.base_url : "https://ai-pylon.duckdns.org";
       form.querySelector('input[name="username"]').value = peer ? (peer.username || "") : "";
       form.querySelector('input[name="password"]').value = "";
       form.querySelector('input[name="bearer_token"]').value = "";

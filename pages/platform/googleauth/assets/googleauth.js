@@ -114,7 +114,7 @@ function mount(el){
   linuxStatus.textContent=r.ok?'Idle browser stopped. Open interactive setup again.':r.error||'Browser could not stop; close any active viewer first.';
  });
  linuxViewer.append(linuxEndpoint,linuxRefresh,linuxProfile,linuxOpen,stopIdle,linuxStatus);
- if(origin==='https://pylon-server.duckdns.org')setup.append(linuxViewer);
+ if(origin==='https://ai-pylon.duckdns.org')setup.append(linuxViewer);
  // Windows CDP uses the existing fixed OAuth setup recipe, not the Linux
  // viewer or the older automated sign-in methods.
  const winSetup=node('details');winSetup.className='ga-card';winSetup.open=true;
@@ -173,7 +173,7 @@ function mount(el){
  }
  winEndpoint.addEventListener('change',winControls);
  winSetup.append(node('summary','Windows CDP-assisted Google setup'),node('p','Use the selected Windows daemon’s existing managed browser for OAuth configuration. This is not a remote sign-in viewer: Google login, verification, client creation, download and consent remain manual. No credentials or screenshots are read.'),winEndpoint,btn('Refresh Windows endpoints',discoverWindows),winMode,winRestartLabel,winOpen,winInspect,winPrepare,winForget,winState);
- if(origin==='https://pylon-server.duckdns.org')setup.append(winSetup);
+ if(origin==='https://ai-pylon.duckdns.org')setup.append(winSetup);
  winControls();
  const connect=node('section');connect.className='ga-card';
  const state=node('p','Not checked');
@@ -199,7 +199,7 @@ function mount(el){
  fetch('/v1/apps/personal/googlevm/settings',{method:'POST',headers:{'Content-Type':'application/json'},body:'{}'}).then(r=>r.json()).then(r=>{if(!project.value&&r.settings?.project){project.value=r.settings.project;renderLinks();}}).catch(()=>{});
  refresh();
  refreshProjects();
- if(origin==='https://pylon-server.duckdns.org'){discoverLinux();discoverWindows();}
+ if(origin==='https://ai-pylon.duckdns.org'){discoverLinux();discoverWindows();}
 }
 window.AppUIReady.then(()=>AppUI.createApp({id:'platform-googleauth',title:'Google Auth',content:{render:mount},statusbar:{}}));
 })();

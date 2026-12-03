@@ -369,7 +369,7 @@ def _render_launcher_html(base_path: str, api_origin: str) -> str:
       </form>
       <div class="auth-div">or</div>
       <div class="auth-alt">
-        <a id="auth-google-btn" class="btn sec" href="https://pylon-server.duckdns.org/_pylon/login" target="_blank" style="text-align:center;text-decoration:none">Sign in with VM / Google OAuth ↗</a>
+        <a id="auth-google-btn" class="btn sec" href="https://ai-pylon.duckdns.org/_pylon/login" target="_blank" style="text-align:center;text-decoration:none">Sign in with VM / Google OAuth ↗</a>
       </div>
       <div class="auth-skip"><a href="#" id="auth-guest-link">Continue without signing in (read-only catalog)</a></div>
     </div>
@@ -1343,7 +1343,7 @@ def build(out: Path, api_origin: str, base_path: str = "", clean: bool = True) -
 def main() -> None:
     parser = argparse.ArgumentParser(description="Build static GitHub Pages bundle for ai-pylon.github.io")
     parser.add_argument("--out", default=str(ROOT / "_site"))
-    parser.add_argument("--api-origin", default="https://pylon-server.duckdns.org")
+    parser.add_argument("--api-origin", default="https://ai-pylon.duckdns.org")
     parser.add_argument("--base-path", default="")
     parser.add_argument("--serve", type=int, default=0, help="Serve output locally on given port after build")
     args = parser.parse_args()

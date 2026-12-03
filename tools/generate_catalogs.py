@@ -13,7 +13,7 @@ DEFAULT_SERVER_ROOT = CLIENT_ROOT.parent / "pylon-server"
 def generate(
     server_root: Path = DEFAULT_SERVER_ROOT,
     client_root: Path = CLIENT_ROOT,
-    api_origin: str = "https://pylon-server.duckdns.org",
+    api_origin: str = "https://ai-pylon.duckdns.org",
     pages_origin: str = "https://ai-pylon.github.io",
 ) -> dict:
     api_root = server_root / "api"
@@ -131,7 +131,7 @@ def generate(
 def main() -> None:
     parser = argparse.ArgumentParser(description="Generate pylon-client/catalogs/")
     parser.add_argument("--server-root", default=str(DEFAULT_SERVER_ROOT))
-    parser.add_argument("--api-origin", default="https://pylon-server.duckdns.org")
+    parser.add_argument("--api-origin", default="https://ai-pylon.duckdns.org")
     parser.add_argument("--pages-origin", default="https://ai-pylon.github.io")
     args = parser.parse_args()
     summary = generate(
