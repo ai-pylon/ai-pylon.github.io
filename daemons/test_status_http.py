@@ -94,16 +94,16 @@ class StatusHttpTest(unittest.TestCase):
                 opener = build_opener(ProxyHandler({}))
                 req = urllib.request.Request(
                     srv.url + "/api/client-config",
-                    data=json.dumps({"central_server": "pylon-server.duckdns.org", "endpoint_id": "managed-win-pc"}).encode(),
+                    data=json.dumps({"central_server": "ai-pylon.duckdns.org", "endpoint_id": "managed-win-pc"}).encode(),
                     headers={"Content-Type": "application/json"},
                     method="POST",
                 )
                 with opener.open(req, timeout=3) as resp:
                     data = json.loads(resp.read().decode("utf-8"))
                 self.assertTrue(data["ok"])
-                self.assertEqual(data["framework_url"], "wss://pylon-server.duckdns.org/agent")
+                self.assertEqual(data["framework_url"], "wss://ai-pylon.duckdns.org/agent")
                 self.assertEqual(len(updates), 1)
-                self.assertEqual(updates[0][0], "wss://pylon-server.duckdns.org/agent")
+                self.assertEqual(updates[0][0], "wss://ai-pylon.duckdns.org/agent")
                 self.assertEqual(updates[0][2], "managed-win-pc")
             finally:
                 srv.stop()

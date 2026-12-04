@@ -48,10 +48,20 @@ def write_state(path, **state):
 
 
 def ensure(config):
-    url = config.get('framework_url', 'http://127.0.0.1:8900') + '/v1/apps/platform/auth_ssh/reverse_open'
+    url = config.get('framework_url', 'http://127.0.0.1:8910') + '/v1/apps/platform/auth_ssh/reverse_open'
     args = {'host': config['host'], 'remote_port': config.get('remote_port', 18900),
-            'local_port': config.get('local_port', 8900), 'confirm': True}
-    request = urllib.request.Request(url, data=json.dumps(args).encode(), headers={'Content-Type': 'application/json'})
+            'local_port': config.get('local_port', 8910), 'confirm': True}
+    from urllib.parse import urlsplit
+    headers = {'Content-Type': 'application/json'}
+    parsed = urlsplit(url)
+    if parsed.scheme != 'http' or parsed.hostname not in ('127.0.0.1','localhost','::1') or parsed.username or parsed.password:
+        raise ValueError('Bridge controller must be the local loopback gateway')
+    import serve_mode
+    token_path = Path(config['data_dir']) / 'host-config/daemons/.local-api-token' if config.get('data_dir') else serve_mode.local_api_token_path()
+    token = token_path.read_text(encoding='utf-8').strip()
+    if not token: raise ValueError('Local controller credential unavailable')
+    headers['Authorization'] = 'Bearer ' + token
+    request = urllib.request.Request(url, data=json.dumps(args).encode(), headers=headers)
     with urllib.request.urlopen(request, timeout=45) as response:
         result = json.load(response)
     if not result.get('ok'):

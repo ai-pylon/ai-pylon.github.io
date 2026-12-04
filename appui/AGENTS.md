@@ -4,24 +4,24 @@ Read the repository AGENTS.md first. `appui-shim.js` is generated from ordered
 `src/portable-shim/*.js` sources declared in `artifacts.json`. The account
 distributions use `src/account/` common parts plus auth or claimed-ID policy
 parts. `artifacts.json` also declares the generated SysDoc Viewer account mirror;
-the same builder updates and checks it. Do not edit any generated
+the same builder updates and checks it when that optional app is installed. It must not recreate a retired app solely to write a mirror. Do not edit any generated
 distribution directly. The parts retain its original closures, so some are
 not individually executable scripts.
 
-After source changes, run:
+After source changes, run from the workspace root (source files live in pylon-client):
 
 ```
-py -3 framework/appui/dev/build_artifacts.py
-py -3 framework/appui/dev/build_artifacts.py --check
-py -3 framework/appui/dev/check_bundles.py
-node --test framework/appui/tests/test_runtime.js
-node --test framework/appui/tests/test_services.js
-node --test framework/appui/tests/test_networking.js
-py -3 framework/appui/tests/test_browser.py
-py -3 framework/appui/tests/test_browser.py --minify
-node --check framework/appui/appui-shim.js
-node --check framework/appui/account.js
-node --check framework/appui/account-claimed.js
+py -3 pylon-client/appui/dev/build_artifacts.py
+py -3 pylon-client/appui/dev/build_artifacts.py --check
+py -3 pylon-client/appui/dev/check_bundles.py
+node --test pylon-client/appui/tests/test_runtime.js
+node --test pylon-client/appui/tests/test_services.js
+node --test pylon-client/appui/tests/test_networking.js
+py -3 pylon-client/appui/tests/test_browser.py
+py -3 pylon-client/appui/tests/test_browser.py --minify
+node --check pylon-client/appui/appui-shim.js
+node --check pylon-client/appui/account.js
+node --check pylon-client/appui/account-claimed.js
 ```
 
 The framework serves declared distributions through the existing asset builder

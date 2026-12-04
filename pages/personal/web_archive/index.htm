@@ -7,7 +7,7 @@
   <title>Web Archive & Keep Queue — pylon-server</title>
   <script src="/appui/loader.js"></script>
   <script>AppUIAssets.loadCss();</script>
-  <link rel="stylesheet" href="assets/web_archive.css?v=1">
+  <link rel="stylesheet" href="assets/web_archive.css?v=3">
 </head>
 <body data-auto-init="false" data-page-id="personal-web-archive" data-page-title="Web Archive">
   <nav id="app-menubar" class="ai-app-menu" aria-label="Application menu"></nav>
@@ -24,11 +24,11 @@
 
   <script>
     window.APPUI_BUNDLES = window.APPUI_BUNDLES || {};
-    ['foundation','shell','dialog'].forEach(function (b) {
+    ['foundation','shell','dialog','runtimeServices'].forEach(function (b) {
       window.APPUI_BUNDLES[b] = '/appui/bundle/' + b + '.js';
     });
-    window.AppUIReady = AppUIAssets.load('foundation', 'shell', 'dialog');
+    window.AppUIReady = AppUIAssets.load('foundation', 'shell', 'dialog', 'runtimeServices', 'comments', 'contextMenu');
   </script>
-  <script src="assets/web_archive.js?v=1"></script>
+  <script src="assets/web_archive.js?v=9"></script>
 </body>
 </html>

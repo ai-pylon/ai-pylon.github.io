@@ -93,7 +93,7 @@ class Supervisor:
         self.command('hold')
         env={**os.environ,'PYLON2_DAEMON_MODE':'passive','PYLON2_LOCAL_UPDATE_SESSION':str(self.session),'PYLON2_CAP_HOTRELOAD':'0'}
         # No alternate endpoint or config injected; use existing environment / host config.
-        self.child=subprocess.Popen([sys.executable,str(root/'daemons'/self.platform/'agent.py')],cwd=root,env=env,stdin=subprocess.DEVNULL)
+        self.child=subprocess.Popen([sys.executable,str(root/'daemons'/self.platform/'agent.py')],cwd=root,env=env,stdin=subprocess.DEVNULL,creationflags=getattr(subprocess,'CREATE_NO_WINDOW',0))
         self.current=root;self.current_sha=sha
         good=self.wait(lambda r:r.get('registered') is True and r.get('source_sha256')==sha and r.get('mode')=='hold' and set(required)<=set(r.get('capabilities',[])),self.timeout)
         if not good:return False

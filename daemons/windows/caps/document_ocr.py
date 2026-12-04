@@ -14,6 +14,15 @@ def executable():
         if p and Path(p).is_file():return p
     return None
 
+def tesseract_env():
+    env=os.environ.copy();env['OMP_THREAD_LIMIT']='2'
+    local=os.environ.get('LOCALAPPDATA')
+    if local and not env.get('TESSDATA_PREFIX'):
+        folder=Path(local)/'Pylon'/'OCR'/'tessdata'
+        if all((folder/(lang+'.traineddata')).is_file() for lang in ('kor','eng')):
+            env['TESSDATA_PREFIX']=str(folder)
+    return env
+
 def recognize(args,ctx):
     if not isinstance(args,dict) or set(args)!={'image_b64'}:return {'ok':False,'error':'Only image bytes accepted'}
     encoded=args['image_b64']
@@ -29,7 +38,7 @@ def recognize(args,ctx):
             clean=io.BytesIO();img.convert('RGB').save(clean,format='PNG')
         binary=executable()
         if not binary:return {'ok':False,'error':'Tesseract unavailable'}
-        env=os.environ.copy();env['OMP_THREAD_LIMIT']='2'
+        env=tesseract_env()
         r=subprocess.run([binary,'stdin','stdout','-l','kor+eng','--psm','3'],input=clean.getvalue(),capture_output=True,timeout=20,env=env,creationflags=getattr(subprocess,'CREATE_NO_WINDOW',0))
         if r.returncode:return {'ok':False,'error':'OCR failed'}
         return {'ok':True,'text':r.stdout.decode('utf-8',errors='replace')[:200000]}
@@ -44,7 +53,7 @@ def status(args,ctx):
             v=subprocess.run([binary,'--version'],capture_output=True,timeout=3,creationflags=flags)
             match=re.search(r'tesseract v?([0-9][0-9A-Za-z.\-]{0,39})',v.stdout.decode(errors='replace'))
             if v.returncode==0 and match:version=match[1]
-            l=subprocess.run([binary,'--list-langs'],capture_output=True,timeout=3,creationflags=flags)
+            l=subprocess.run([binary,'--list-langs'],capture_output=True,timeout=3,creationflags=flags,env=tesseract_env())
             if l.returncode==0:languages=[x for x in ('kor','eng') if x in l.stdout.decode(errors='replace').splitlines()]
         except Exception:pass
     try:import PIL;pil=True

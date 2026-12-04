@@ -8,13 +8,13 @@ import re
 import sys
 
 ROOT = Path(__file__).resolve().parents[3]
-sys.path.insert(0, str(ROOT))
+sys.path.insert(0, str(ROOT/'pylon-server' if (ROOT/'pylon-server/fwk').is_dir() else ROOT))
 from framework import bundler
 from framework.page_assets import minify_javascript
 
 
 def main():
-    source = (ROOT / "framework/appui/loader.js").read_text(encoding="utf-8")
+    source = (Path(__file__).resolve().parents[1] / "loader.js").read_text(encoding="utf-8")
     defs = bundler._load_bundle_defs()
     match = re.search(r"var _bundleDeps = (\{[\s\S]*?\n\});", source)
     deps = json.loads(match[1])

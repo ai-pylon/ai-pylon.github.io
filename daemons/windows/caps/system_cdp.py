@@ -86,6 +86,9 @@ def navigate(args, ctx):
     if not url:
         return {"ok": False, "error": "url required", "error_category": "application"}
     tab_id = args.get("tab_id")
+    if not (url == "about:blank" and args.get("confirm") is True) and (args.get("wait_until") in ("networkidle", "load") or (args.get("tab_id") and args.get("confirm") is True)):
+        from .public_page import fetch
+        return fetch(args,ctx)
     try:
         if not tab_id:
             t = cdp.open_tab(url)
@@ -824,6 +827,11 @@ def device_login(args, ctx):
                 # suppression guard first
                 nsel = when.get("not_selector")
                 if nsel and present(nsel):
+                    continue
+                # not_url_any: suppress this screen if any of these strings are in the URL
+                # (guards against false positives from ?continue= query params, 2026-11-30)
+                nua = when.get("not_url_any")
+                if nua and any(str(s).lower() in _cur for s in nua):
                     continue
                 hit = False
                 if when.get("any"):

@@ -4,6 +4,13 @@
   "description": "Windows endpoint capability agent. Provides environment-bound capabilities that only exist on this desktop machine. win32com/pywin32 lives ONLY in this daemon.",
   "provides_capabilities": [
     {
+      "name": "cap:document.ocr",
+      "variant": "tesseract",
+      "attrs": {
+        "windows": true
+      }
+    },
+    {
       "name": "cap:com.outlook.calendar",
       "variant": null,
       "attrs": {

@@ -27,6 +27,7 @@ sys.path.insert(0, _HERE)
 sys.path.append(os.path.dirname(_HERE))
 import serve_mode  # noqa: E402  pylon-server: passive runner or bootstrap of a local server
 import status_http  # noqa: E402  lightweight loopback daemon status dashboard
+import release_identity, update_runtime  # noqa: E402  opt-in local update lifecycle
 sys.path.append(os.path.dirname(_HERE))
 
 # Make stdout/stderr UTF-8 + error-tolerant so a non-ASCII capability name,
@@ -152,6 +153,7 @@ def _check_pip_deps(manifest_path):
 
 # Built once at startup from the caps/ package, validated against the manifest.
 CAPABILITIES = _discover_capabilities()
+SOURCE_SHA256 = release_identity.startup_identity(os.path.dirname(_HERE), 'windows')
 _validate_against_manifest(CAPABILITIES, os.path.join(_HERE, "manifest.json"))
 _check_pip_deps(os.path.join(_HERE, "manifest.json"))
 
@@ -241,7 +243,7 @@ def _register_message(cfg):
             {"name": name, "variant": c["variant"], "attrs": c["attrs"]}
             for name, c in CAPABILITIES.items()
         ],
-        "meta": {"version": "1", "user": os.environ.get("USERNAME", "")},
+        "meta": {"version": "1", "user": os.environ.get("USERNAME", ""), "source_sha256": SOURCE_SHA256},
     }
 
 
@@ -409,7 +411,7 @@ async def _dispatch(msg, ws=None, loop=None):
                 "error_category": "application"}
 
 
-async def _serve(ws, cfg):
+async def _serve(ws, cfg, framework_url=""):
     import websockets
     await ws.send(json.dumps(_register_message(cfg)))
     reg = json.loads(await ws.recv())
@@ -446,29 +448,41 @@ async def _serve(ws, cfg):
             except ValueError:
                 continue
             if msg.get("type") == "invoke":
+                if not update_runtime.admit():
+                    await ws.send(json.dumps(update_runtime.rejected(msg)))
+                    continue
                 # Handle each invoke concurrently; reply when done. Pass the
                 # socket + loop so a streaming method can push interim frames.
                 _loop = asyncio.get_event_loop()
 
                 async def _run(m=msg, _ws=ws, _lp=_loop):
-                    res = await _dispatch(m, ws=_ws, loop=_lp)
                     try:
-                        await _ws.send(json.dumps(res))
-                    except Exception:
-                        pass
+                        res = await _dispatch(m, ws=_ws, loop=_lp)
+                        try:
+                            await _ws.send(json.dumps(res))
+                        except Exception:
+                            pass
+                    finally:
+                        update_runtime.finish()
                 asyncio.create_task(_run())
         stop.set()
 
     from logging_bridge import Relay
     relay_task = asyncio.create_task(Relay().run(ws))
     hb_task = asyncio.create_task(_heartbeat())
+    from tray_sync import refresh_after_registration
+    tray_task = asyncio.create_task(refresh_after_registration(framework_url, cfg))
+    update_task = asyncio.create_task(update_runtime.monitor(ws, SOURCE_SHA256, list(CAPABILITIES)))
     try:
         await _reader()
     finally:
         stop.set()
         hb_task.cancel()
         relay_task.cancel()
-        await asyncio.gather(hb_task, relay_task, return_exceptions=True)
+        update_task.cancel()
+        tray_task.cancel()
+        await asyncio.gather(hb_task, relay_task, update_task, tray_task, return_exceptions=True)
+        update_runtime.disconnect()
 
 
 async def main():
@@ -630,6 +644,7 @@ def _pylon_tray_menu(server):
     base = server.http_url
     try:
         items = [
+            {"label": "Notifications", "url": base + "/apps/system/notify/"},
             {"label": "Daemon Manager", "url": base + "/apps/platform/daemon_manager/"},
             {"label": "Node Sync (HTTP)", "url": base + "/apps/system/node_sync/"},
             {"label": "Server Connectivity", "url": base + "/apps/system/server_conn/"},
@@ -677,7 +692,7 @@ async def _connect_loop(conn_target, cfg, backoff_min, backoff_max, stable_after
                     active_ws["ws"] = ws
                 if status_state is not None:
                     status_state.set_connected(url)
-                await _serve(ws, cfg)
+                await _serve(ws, cfg, framework_url=url)
             if status_state is not None:
                 status_state.set_disconnected()
             print("[agent] channel closed; reconnecting …", flush=True)
@@ -688,6 +703,8 @@ async def _connect_loop(conn_target, cfg, backoff_min, backoff_max, stable_after
         finally:
             if active_ws is not None:
                 active_ws["ws"] = None
+        if update_runtime.exiting:
+            break
         if reconnect_ev is not None and reconnect_ev.is_set():
             backoff = backoff_min
             continue

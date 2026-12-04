@@ -2,11 +2,11 @@
 <html lang="en">
 <head>
   <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="app-template" content="1.1.0">
-  <title>Movie & AVDBS — pylon-server</title>
+  <title>Movie — pylon-server</title>
   <script src="/appui/loader.js"></script><script>AppUIAssets.loadCss();</script>
-  <link rel="stylesheet" href="assets/movie.css?v=1">
+  <link rel="stylesheet" href="assets/movie.css?v=10">
 </head>
-<body data-auto-init="false" data-page-id="personal-movie" data-page-title="Movie & AVDBS">
+<body data-auto-init="false" data-page-id="personal-movie" data-page-title="Movie">
   <nav id="app-menubar" class="ai-app-menu"></nav>
   <div id="app-main" class="ai-app-main">
     <aside id="app-left" class="ai-app-left"></aside>
@@ -14,7 +14,8 @@
     <aside id="app-right" class="ai-app-right"></aside>
   </div>
   <footer id="app-statusbar" class="ai-app-status"></footer>
-  <script>window.APPUI_BUNDLES=window.APPUI_BUNDLES||{};['foundation','shell','dialog'].forEach(b=>window.APPUI_BUNDLES[b]='/appui/bundle/'+b+'.js');window.AppUIReady=AppUIAssets.load('foundation','shell','dialog');</script>
-  <script src="assets/app.js?v=1"></script>
+  <script>window.APPUI_BUNDLES=window.APPUI_BUNDLES||{};['foundation','shell','dialog','tree','virtualScroll','urlFields'].forEach(b=>window.APPUI_BUNDLES[b]='/appui/bundle/'+b+'.js');window.AppUIReady=AppUIAssets.load('foundation','shell','dialog','tree','virtualScroll','urlFields');</script>
+  <script src="assets/util.js?v=14"></script>
+  <script src="assets/app.js?v=34"></script>
 </body>
 </html>

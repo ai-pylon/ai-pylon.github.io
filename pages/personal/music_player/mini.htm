@@ -31,10 +31,10 @@
   <div id="mini-root"></div>
   <script>
     window.APPUI_BUNDLES = window.APPUI_BUNDLES || {};
-    ["foundation"].forEach((b) => (window.APPUI_BUNDLES[b] = "/appui/bundle/" + b + ".js"));
-    window.AppUIReady = AppUIAssets.load("foundation");
+    ["foundation","dialog"].forEach((b) => (window.APPUI_BUNDLES[b] = "/appui/bundle/" + b + ".js"));
+    window.AppUIReady = AppUIAssets.load("foundation","dialog");
   </script>
-  <script src="assets/music_sidebar.js?v=4"></script>
+  <script src="assets/music_sidebar.js?v=13"></script>
   <script>
     window.AppUIReady.then(() => {
       if (window.MusicPlayerSidebar) {

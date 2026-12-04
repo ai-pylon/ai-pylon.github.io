@@ -272,3 +272,10 @@ test('queued binary data snapshots caller-owned buffers and respects per-message
   await time.advance(2); created[0].open();
   assert.equal(created[0].sent.length, 1); assert.deepEqual([...created[0].sent[0]], [1, 2]); client.close();
 });
+
+test('conditional catalog responses keep cached data without reporting network failures', async () => {
+ const errors=[];const sandbox=environment([], {fetch:async()=>new Response(null,{status:304,headers:{ETag:'"fixture"'}}),AppUILogger:{error:(...args)=>errors.push(args),warn:(...args)=>errors.push(args)}});
+ vm.runInContext(fs.readFileSync(path.join(__dirname,'../src/foundation/api.js'),'utf8'),sandbox);
+ const result=await sandbox.AppUIApi.requestResponse('/apps/personal/music_player/library/catalog',null,{method:'GET',decode:res=>res.status===304?{cached:true}:res.json()});
+ assert.equal(result.status,304);assert.equal(result.data.cached,true);assert.equal(errors.length,0);
+});

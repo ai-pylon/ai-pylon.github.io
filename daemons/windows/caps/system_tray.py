@@ -243,8 +243,12 @@ def set_level(args, ctx):
     bad = _pystray_ok()
     if bad:
         return bad
-    return _TRAY.send({"cmd": "level", "level": _normalize_level(args.get("level"),
-                                                                args.get("kind", ""))})
+    command={"cmd":"level","level":_normalize_level(args.get('level'),args.get('kind',''))}
+    if 'unread' in args:
+        if type(args['unread']) is not int or not 0<=args['unread']<=10000:return {'ok':False,'error':'Unread count must be a bounded integer'}
+        command.update(cmd='state',unread=args['unread'])
+    return _TRAY.send(command)
+
 
 
 def set_tooltip(args, ctx):

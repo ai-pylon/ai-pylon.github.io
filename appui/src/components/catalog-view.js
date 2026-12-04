@@ -272,6 +272,7 @@
             '<div><div class="cv-sec-lbl">Source ID</div><div class="cv-mono" style="font-size:11px;color:var(--text-muted)">' + esc(item.source_id) + '</div></div>' +
             (url ? '<a class="cv-btn primary" style="text-align:center;text-decoration:none" target="_blank" rel="noopener noreferrer" href="' + esc(url) + '">Open Source ↗</a>' : '') +
           '</div>';
+        if (typeof opts.onDetailRendered === "function") opts.onDetailRendered(item, d, detailEl);
       } catch (e) {
         detailEl.innerHTML = '<div class="cv-detail"><div class="cv-empty">Could not load details: ' + esc(e.message) + '</div></div>';
       }

@@ -1,0 +1,12 @@
+{
+  "packages": [
+    {
+      "id": "marked",
+      "version": "12.0.2",
+      "license": "MIT",
+      "files": [
+        "marked.min.js"
+      ]
+    }
+  ]
+}

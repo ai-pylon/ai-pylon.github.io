@@ -10,6 +10,10 @@
   position: sticky; top: 0; background: var(--surface, #fff); z-index: 2;
 }
 .gk-docttl { font-weight: 600; font-size: 15px; flex: 1 1 auto; }
+.gk-docbar-actions { display: flex; gap: 6px; align-items: center; flex-shrink: 0; }
+.gk-process-btn { border-color: #3b82f6; color: #3b82f6; font-weight: 600; }
+.gk-process-btn:hover { background: rgba(59,130,246,0.1); }
+.gk-process-btn:disabled { opacity: 0.55; cursor: not-allowed; }
 .gk-link {
   background: none; border: 1px solid var(--border, #ddd); border-radius: 5px;
   padding: 3px 8px; font-size: 12px; cursor: pointer; color: var(--text, #333);

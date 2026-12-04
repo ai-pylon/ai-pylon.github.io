@@ -1,7 +1,7 @@
 {
   "schema_version": 1,
-  "count": 69,
-  "page_count": 64,
+  "count": 68,
+  "page_count": 62,
   "apps": [
     {
       "id": "file/disk",
@@ -79,7 +79,8 @@
       "has_page": true,
       "needs_apps": [
         "platform/credential",
-        "platform/work_runner"
+        "platform/work_runner",
+        "file/drive_manager"
       ]
     },
     {
@@ -102,29 +103,6 @@
         "platform/auth_ssh",
         "file/gdrive"
       ]
-    },
-    {
-      "id": "knowledge/kb_core",
-      "group": "knowledge",
-      "name": "kb_core",
-      "title": "Personal KB Core",
-      "category": "knowledge/stores",
-      "description": "Core Personal Knowledge Base service: atomic UTF-8 bundle storage, personal annotations and collections, rebuildable SQLite FTS5 search, health audits, previewed reconciliation, AppUI viewer, and VIS provider.",
-      "tags": [
-        "knowledge",
-        "kb",
-        "search",
-        "archive",
-        "personal-kb"
-      ],
-      "workspace": {
-        "role": "personal"
-      },
-      "api": "/v1/apps/knowledge/kb_core",
-      "has_api": true,
-      "page": "/pages/knowledge/kb_core/",
-      "has_page": true,
-      "needs_apps": []
     },
     {
       "id": "knowledge/vis",
@@ -171,7 +149,7 @@
       "page": "/pages/personal/book/",
       "has_page": true,
       "needs_apps": [
-        "knowledge/kb_core"
+        "platform/downloader"
       ]
     },
     {
@@ -214,7 +192,8 @@
         "platform/page_automation",
         "platform/credential",
         "system/notify",
-        "personal/googlevm"
+        "personal/googlevm",
+        "personal/web_archive"
       ]
     },
     {
@@ -290,21 +269,20 @@
       "page": "/pages/personal/map/",
       "has_page": true,
       "needs_apps": [
-        "knowledge/kb_core",
-        "platform/credential"
+        "platform/credential",
+        "personal/photo"
       ]
     },
     {
       "id": "personal/movie",
       "group": "personal",
       "name": "movie",
-      "title": "Movie & AVDBS Catalog",
+      "title": "Movie Catalog",
       "category": "personal/media",
-      "description": "Movie and AVDBS metadata catalog with TMDB identity matching, conflict detection, and guarded rename plans.",
+      "description": "Movie metadata catalog with TMDB matching, local media and guarded rename plans.",
       "tags": [
         "movie",
         "tmdb",
-        "avdbs",
         "media",
         "personal-kb"
       ],
@@ -316,32 +294,9 @@
       "page": "/pages/personal/movie/",
       "has_page": true,
       "needs_apps": [
-        "knowledge/kb_core"
-      ]
-    },
-    {
-      "id": "personal/music_catalog",
-      "group": "personal",
-      "name": "music_catalog",
-      "title": "Music & Classical Catalog",
-      "category": "personal/music",
-      "description": "Music and Classical album metadata catalog with unambiguous intake matching and links to personal/music_player.",
-      "tags": [
-        "music",
-        "classical",
-        "albums",
-        "catalog",
-        "personal-kb"
-      ],
-      "workspace": {
-        "role": "personal"
-      },
-      "api": "/v1/apps/personal/music_catalog",
-      "has_api": true,
-      "page": "/pages/personal/music_catalog/",
-      "has_page": true,
-      "needs_apps": [
-        "knowledge/kb_core"
+        "platform/downloader",
+        "platform/auth_http",
+        "platform/work_runner"
       ]
     },
     {
@@ -364,7 +319,11 @@
       "page": "/pages/personal/music_player/",
       "has_page": true,
       "needs_apps": [
-        "file/vfs"
+        "file/vfs",
+        "platform/credential",
+        "file/gdrive",
+        "platform/work_runner",
+        "platform/downloader"
       ]
     },
     {
@@ -388,9 +347,7 @@
       "has_api": true,
       "page": "/pages/personal/photo/",
       "has_page": true,
-      "needs_apps": [
-        "knowledge/kb_core"
-      ]
+      "needs_apps": []
     },
     {
       "id": "personal/shopping",
@@ -413,9 +370,7 @@
       "has_api": true,
       "page": "/pages/personal/shopping/",
       "has_page": true,
-      "needs_apps": [
-        "knowledge/kb_core"
-      ]
+      "needs_apps": []
     },
     {
       "id": "personal/travel_video",
@@ -439,9 +394,7 @@
       "has_api": true,
       "page": "/pages/personal/travel_video/",
       "has_page": true,
-      "needs_apps": [
-        "knowledge/kb_core"
-      ]
+      "needs_apps": []
     },
     {
       "id": "personal/web-naverblog",
@@ -508,7 +461,9 @@
       "needs_apps": [
         "personal/googlevm_mcp",
         "file/vfs",
-        "platform/work_runner"
+        "platform/work_runner",
+        "personal/web_archive",
+        "platform/downloader"
       ]
     },
     {
@@ -517,7 +472,7 @@
       "name": "web_archive",
       "title": "Web Archive & Keep Queue",
       "category": "personal/knowledge",
-      "description": "Capture and normalize web pages, FMKorea posts, and Naver Blog articles into Personal KB Core, manage the Google Keep ingestion seed queue, and detect duplicate web captures.",
+      "description": "Unified app-owned article and YouTube archive; downloader plugins fetch/parse content, archive stores and displays it.",
       "tags": [
         "web",
         "blog",
@@ -534,7 +489,11 @@
       "page": "/pages/personal/web_archive/",
       "has_page": true,
       "needs_apps": [
-        "knowledge/kb_core"
+        "personal/gkeep",
+        "personal/web-youtube",
+        "platform/work_runner",
+        "platform/auth_http",
+        "platform/downloader"
       ]
     },
     {
@@ -558,9 +517,7 @@
       "has_api": true,
       "page": "/pages/personal/youtube/",
       "has_page": true,
-      "needs_apps": [
-        "knowledge/kb_core"
-      ]
+      "needs_apps": []
     },
     {
       "id": "platform/accounts",
@@ -816,7 +773,9 @@
         "platform/auth_http",
         "platform/work_runner",
         "system/notify",
-        "file/vfs"
+        "file/vfs",
+        "personal/web-youtube",
+        "system/cdp"
       ]
     },
     {
@@ -1295,6 +1254,23 @@
       "has_api": true,
       "page": "/pages/system/clipboard/",
       "has_page": true,
+      "needs_apps": []
+    },
+    {
+      "id": "system/endpoints",
+      "group": "system",
+      "name": "endpoints",
+      "title": "Endpoints",
+      "category": "system",
+      "description": "Registry of compute+storage endpoints (local daemon, remote VMs, etc.). Downloader and other routing-aware apps resolve 'through' and 'to' here.",
+      "tags": [],
+      "workspace": {
+        "role": "infra"
+      },
+      "api": "/v1/apps/system/endpoints",
+      "has_api": true,
+      "page": null,
+      "has_page": false,
       "needs_apps": []
     },
     {

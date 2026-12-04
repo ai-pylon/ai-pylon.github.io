@@ -37,10 +37,10 @@ import urllib.request
 from pathlib import Path
 from urllib.parse import urlsplit
 
-REPO = Path(__file__).resolve().parents[1]
+REPO = Path(os.environ['PYLON_SERVER_ROOT']).resolve() if os.environ.get('PYLON_SERVER_ROOT') else Path(__file__).resolve().parents[1]
 DEFAULT_TOKEN_FILE = Path.home() / '.config' / 'pylon-server' / 'agent-token'
 ENROLLED_TOKEN_FILE = Path.home() / '.config' / 'pylon-server' / 'enrolled-agent-token'
-DEFAULT_CENTRAL_HOST = 'pylon-server.duckdns.org'
+DEFAULT_CENTRAL_HOST = 'ai-pylon.duckdns.org'
 DEFAULT_CENTRAL_ORIGIN = 'https://' + DEFAULT_CENTRAL_HOST
 DEFAULT_CENTRAL_WS_URL = 'wss://' + DEFAULT_CENTRAL_HOST + '/agent'
 
@@ -49,7 +49,7 @@ _BOOTSTRAP_CACHE = {'ts': 0.0, 'data': None}
 
 
 def fetch_central_bootstrap(origin=DEFAULT_CENTRAL_ORIGIN, timeout=4.0, max_age_s=60.0):
-    """Fetch public central server metadata (central URL, gateway/stack version, build) from pylon-server.duckdns.org."""
+    """Fetch public central server metadata (central URL, gateway/stack version, build) from ai-pylon.duckdns.org."""
     now = time.time()
     with _BOOTSTRAP_LOCK:
         cached = _BOOTSTRAP_CACHE['data']
@@ -150,7 +150,7 @@ def ensure_local_api_token():
 
 
 def normalize_framework_url(raw):
-    """Normalize user input like 'pylon-server.duckdns.org' or 'https://host' into ws(s)://.../agent."""
+    """Normalize user input like 'ai-pylon.duckdns.org' or 'https://host' into ws(s)://.../agent."""
     val = (raw or '').strip()
     if not val:
         raise ValueError('Central server address is required')

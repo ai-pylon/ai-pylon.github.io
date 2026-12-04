@@ -85,7 +85,7 @@ var AppUIApi = window.AppUIApi || (function () {
       }
       if (credentials !== undefined) opts.credentials = credentials;
       const response = await fetch(resolvePath(path), opts);
-      if (!response.ok) reportFailure(response.status, "http");
+      if (!response.ok && response.status !== 304) reportFailure(response.status, "http");
       if (responseEnvelope) {
         const data = typeof decode === 'function' ? await decode(response)
           : verb === 'HEAD' || response.status === 204 || response.status === 205
@@ -298,6 +298,6 @@ var AppUIApi = window.AppUIApi || (function () {
     }
   }
 
-  return { request, requestResponse, requestOrThrow, operation, runJob, tool, get, post, generateTraceId };
+  return { resolvePath, request, requestResponse, requestOrThrow, operation, runJob, tool, get, post, generateTraceId };
 })();
 window.AppUIApi = AppUIApi;

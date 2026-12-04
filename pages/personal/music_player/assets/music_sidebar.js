@@ -79,7 +79,7 @@
 
     const wrap = document.createElement("div");
     wrap.style.cssText =
-      "display:flex;flex-direction:column;height:100%;min-height:0;padding:10px;gap:8px;font-size:12px;color:var(--text-primary);box-sizing:border-box;overflow:hidden";
+      "display:flex;flex-direction:column;height:100%;min-height:0;padding:10px;gap:8px;font-size:12px;color:var(--text-primary);box-sizing:border-box;overflow-y:auto";
 
     // Header
     const hdr = document.createElement("div");
@@ -143,6 +143,9 @@
     remoteTimeLbl.textContent = "0:00";
     remoteTimeLbl.style.cssText = "font-size:10.5px;color:var(--text-muted);font-variant-numeric:tabular-nums";
     remoteSeekWrap.append(remoteToggle, remoteRange, remoteTimeLbl);
+
+    const albumArt=document.createElement('img');albumArt.alt='Album artwork';albumArt.hidden=true;albumArt.style.cssText='max-width:100%;max-height:150px;object-fit:contain';
+    const trackInfo=document.createElement('div');trackInfo.style.cssText='font-size:11px;color:var(--text-muted)';
 
     // Resume button (shown if autoplay was blocked on reload)
     const resumeBtn = document.createElement("button");
@@ -283,6 +286,122 @@
     });
     plRow.append(plSel, plPlay);
 
+    let playlistRevision = null,playlistBusy=false;
+    plSel.setAttribute('aria-label','Saved playlist');
+    const plName=document.createElement('input');plName.placeholder='Playlist name';plName.setAttribute('aria-label','Playlist name');plName.maxLength=120;
+    const plManage=document.createElement('div');plManage.style.cssText='display:flex;gap:4px;flex-wrap:wrap';
+    async function reloadPlaylists(selected=plSel.value){
+      plSel.dataset.playlistsReady='false';
+      const r=await api('playlists_list');if(destroyed)return;playlists=r.playlists||[];playlistRevision=r.revision;plSel.dataset.playlistsReady='true';
+      plSel.replaceChildren(new Option('Saved playlists ('+playlists.length+')',''));
+      for(const p of playlists)plSel.add(new Option(p.name+' · '+p.count,p.id));
+      if(playlists.some(p=>p.id===selected))plSel.value=selected;
+    }
+    async function playlistChange(action){
+      if(playlistBusy)return;
+      if(remoteMode){nowSub.textContent='Manage playlists in the player window.';return;}
+      if(playlistRevision===null){nowSub.textContent='Refresh saved playlists before editing.';return;}
+      if(action!=='create'&&!plSel.value){nowSub.textContent='Choose a saved playlist.';return;}
+      if(['create','replace'].includes(action)&&(!queue.length||queue.some(t=>t.cue_id||!t.url.startsWith('vfs://gdrive://')))){nowSub.textContent='Save a queue of native Drive audio files; virtual CUE tracks are not supported in saved playlists.';return;}
+      const name=plName.value.trim();
+      if(['create','rename'].includes(action)&&!name){nowSub.textContent='Enter a playlist name.';return;}
+      playlistBusy=true;plManage.querySelectorAll('button').forEach(button=>button.disabled=true);
+      try{
+        if(!await AppUIDialog.confirmAsync(action+' saved playlist'+(name?' “'+name+'”':'')+'?',{danger:action==='delete'}))return;
+        const r=await api('playlist_change',{action,id:plSel.value||undefined,name,tracks:['create','replace'].includes(action)?queue.map(t=>({url:t.url})):undefined,expected_revision:playlistRevision,confirm:true});
+        await reloadPlaylists(action==='delete'?'':r.id);nowSub.textContent='Playlist '+(action==='delete'?'deleted':'saved and verified on Google Drive')+'.';
+      }catch(e){nowSub.textContent=e.message+' Refresh playlists before retrying.';playlistRevision=null;}finally{playlistBusy=false;plManage.querySelectorAll('button').forEach(button=>button.disabled=false);}
+    }
+    plManage.append(plName,mkBtn('Save queue',()=>playlistChange('create')),mkBtn('Replace playlist',()=>playlistChange('replace')),mkBtn('Rename playlist',()=>playlistChange('rename')),mkBtn('Delete playlist',()=>playlistChange('delete')),mkBtn('Refresh playlists',()=>reloadPlaylists().catch(e=>{nowSub.textContent=e.message;})));
+    const loadPlaylist=mkBtn('Load playlist',async()=>{
+      if(remoteMode){nowSub.textContent='Load playlists in the player window.';return;}
+      if(!plSel.value||busy)return;
+      try{const r=await api('playlist_get',{id:plSel.value});await dropToken();queue=(r.playlist?.tracks||[]).map(cleanTrack).filter(Boolean);index=-1;current=null;playlistRevision=r.revision;saveState();renderQueue();broadcastState();nowSub.textContent='Playlist loaded. Choose a track to play.';}catch(e){nowSub.textContent=e.message;}
+    });plRow.append(loadPlaylist);
+
+    let scanEpoch=0;
+    const scanStatus=document.createElement('div');scanStatus.setAttribute('role','status');scanStatus.dataset.musicScan='';
+    const cancelScan=mkBtn('Cancel scan',()=>{scanEpoch++;scanStatus.textContent='Scan cancelled; queue unchanged.';cancelScan.hidden=true;});cancelScan.hidden=true;
+    async function scanFolder(vfsUrl,{append=false}={}){
+      if(remoteMode){nowSub.textContent='Open the full player to scan folders.';return false;}
+      const own=++scanEpoch,dirs=[{url:vfsUrl,depth:0}],seen=new Set(),tracks=[],omissions=[];let checked=0;
+      cancelScan.hidden=false;
+      try{
+        while(dirs.length&&tracks.length<MAX_QUEUE&&checked<200){
+          if(destroyed||own!==scanEpoch)return false;
+          const folder=dirs.pop();if(seen.has(folder.url))continue;seen.add(folder.url);checked++;
+          let offset=0;
+          do{
+            const r=await api('browse',{url:folder.url,fresh:true,complete:true,offset,limit:500});
+            if(destroyed||own!==scanEpoch)return false;
+            const entries=(r.entries||[]).slice().sort((a,b)=>a.name.localeCompare(b.name,undefined,{numeric:true}));
+            const childFolders=[];
+            for(const row of entries){
+              if(row.kind==='track'){if(tracks.length<MAX_QUEUE)tracks.push(row);else omissions.push('Track limit reached');}
+              else if(row.kind==='dir'){if(folder.depth<12)childFolders.push({url:row.url,depth:folder.depth+1});else omissions.push('Depth limit: '+row.name);}
+            }
+            dirs.push(...childFolders.reverse());
+            if(r.ambiguous)omissions.push(r.ambiguous+' ambiguous entries');
+            if(r.omitted)omissions.push(String(r.omitted)+' omitted entries');
+            const next=r.next_offset;if(next!=null&&(!Number.isInteger(next)||next<=offset))throw Error('Folder pagination did not advance');offset=next;
+            scanStatus.textContent='Scanning · '+checked+' folders · '+tracks.length+' tracks';
+          }while(offset!=null&&tracks.length<MAX_QUEUE);
+        }
+        if(dirs.length)omissions.push('Folder or track limit reached; '+dirs.length+' folders left');
+        if(!tracks.length){scanStatus.textContent='No playable tracks found.';return false;}
+        if(own!==scanEpoch||destroyed)return false;cancelScan.hidden=true;
+        scanStatus.textContent='Scan complete. Opening queue…';
+        if(append){const room=MAX_QUEUE-queue.length;if(tracks.length>room)omissions.push('Queue limit reached');queue.push(...tracks.slice(0,room).map(cleanTrack).filter(Boolean));saveState();renderQueue();broadcastState();}
+        else await controller.playTracks(tracks,0);
+        scanStatus.textContent='Scan complete · '+checked+' folders · '+tracks.length+' tracks'+(omissions.length?' · '+omissions.join('; '):'');return true;
+      }catch(e){if(own===scanEpoch)scanStatus.textContent='Scan stopped; queue unchanged: '+e.message;return false;}
+      finally{if(own===scanEpoch)cancelScan.hidden=true;}
+    }
+
+    let directClient=null,tokenMode='proxy';
+    const transport=document.createElement('select');transport.setAttribute('aria-label','Playback transport');
+    transport.add(new Option('Pylon proxy','proxy'));transport.add(new Option('Browser-direct Google Drive','direct'));
+    try{transport.value=localStorage.getItem('music-player:transport')==='direct'?'direct':'proxy';}catch(_){}
+    const directPanel=document.createElement('div');directPanel.style.cssText='display:flex;flex-direction:column;gap:4px';
+    const directStatus=document.createElement('div');directStatus.setAttribute('role','status');
+    const clientId=document.createElement('input');clientId.setAttribute('aria-label','Google Web OAuth client ID');clientId.placeholder='Google Web OAuth client ID';
+    try{clientId.value=localStorage.getItem('music-player:direct-client-id')||'';}catch(_){}
+    const authorize=mkBtn('Authorize Google',()=>{try{directClient.authorize();}catch(e){directStatus.textContent=e.message;}});authorize.disabled=true;
+    const setupDirect=mkBtn('Set up direct access',async()=>{
+      setupDirect.disabled=true;
+      try{
+        if(!window.VFSDriveDirect)await new Promise((resolve,reject)=>{const script=document.createElement('script');script.src='/apps/file/vfs/assets/drive-direct.js';script.onload=resolve;script.onerror=()=>reject(Error('Direct VFS client unavailable'));document.head.append(script);});
+        if(!directClient)directClient=window.VFSDriveDirect.create({scope:'/apps/personal/music_player/',worker:'/apps/personal/music_player/direct-worker.js',onStatus:message=>{directStatus.textContent=message;authorize.hidden=Boolean(directClient?.connected());}});
+        await directClient.setup(clientId.value.trim());authorize.disabled=false;
+        try{localStorage.setItem('music-player:direct-client-id',clientId.value.trim());}catch(_){}
+      }catch(e){directStatus.textContent=e.message;}finally{setupDirect.disabled=false;}
+    });
+    const disconnectDirect=mkBtn('Disconnect Google',async()=>{if(tokenMode==='direct'){epoch++;await dropToken();}await directClient?.disconnect();directStatus.textContent='Browser authorization disconnected.';});
+    directPanel.append(clientId,setupDirect,authorize,disconnectDirect,directStatus);directPanel.hidden=transport.value!=='direct';
+    transport.onchange=async()=>{epoch++;await dropToken();directPanel.hidden=transport.value!=='direct';try{localStorage.setItem('music-player:transport',transport.value);}catch(_){}nowSub.textContent='Transport changed. Choose or resume a track.';};
+    api('roots').then(r=>{
+      if(!clientId.value&&r.direct_client_id)clientId.value=r.direct_client_id;
+      let previousConsent=false;try{previousConsent=localStorage.getItem('vfs-drive-direct:consented:v1')===clientId.value;}catch(_){}
+      if(transport.value==='direct'&&previousConsent)setupDirect.click();
+    }).catch(()=>{});
+
+    let connectionDialog=null;
+    function showConnection(){
+      if(connectionDialog)return;
+      const movedControls=!remoteMode;
+      const body=document.createElement('div');body.style.cssText='display:flex;flex-direction:column;gap:10px';
+      if(remoteMode){
+        const text=document.createElement('p');text.textContent='Playback is running in the pop-out player. Change its connection there.';
+        body.append(text,mkBtn('Open player window',()=>remoteFocus.click()));
+      }else body.append(transport,directPanel);
+      connectionDialog=new AbortController();
+      AppUIDialog.show({title:'Playback connection',body,buttons:[{text:'Close'}],signal:connectionDialog.signal,onClose:()=>{
+        connectionDialog=null;
+        if(!destroyed&&movedControls){wrap.insertBefore(transport,plRow);wrap.insertBefore(directPanel,plRow);}
+      }});
+    }
+    hdrRight.prepend(mkBtn('Connection',showConnection));
+
     // Queue header + list
     const qHdr = document.createElement("div");
     qHdr.style.cssText = "display:flex;align-items:center;justify-content:space-between;font-size:11px;color:var(--text-muted)";
@@ -292,6 +411,7 @@
       if (remoteMode) { sendCmd({ type: "clear" }); return; }
       if (busy) return;
       await dropToken();
+      scanEpoch++;cancelScan.hidden=true;scanStatus.textContent='';try{localStorage.removeItem(POSITION);}catch(_){}
       queue = [];
       index = -1;
       current = null;
@@ -329,10 +449,13 @@
                 Date.now() - pos.ts < 30000;
               nowTitle.textContent = rem.name;
               nowSub.textContent = "Saved · " + fmtTime(resumeAt);
+              resumeBtn.textContent='Resume saved playback ('+fmtTime(resumeAt)+')';resumeBtn.style.display='block';
+              resumeBtn.onclick=()=>{if(remoteMode)sendCmd({type:'toggle'});else if(index>=0)playIndex(index,resumeAt);};
             }
           }
           if (["off", "all", "one"].includes(s.repeat)) repeat.value = s.repeat;
           shuffle.checked = s.shuffle === true;
+          if(Number.isFinite(s.volume))audio.volume=Math.max(0,Math.min(1,s.volume));
         }
       } catch (_) {}
       renderQueue();
@@ -348,20 +471,21 @@
           track: cleanTrack(current),
           repeat: repeat.value,
           shuffle: shuffle.checked,
+          volume: audio.volume,
         });
         localStorage.setItem(STORAGE, JSON.stringify(snap));
       } catch (_) {}
     }
 
     async function dropToken() {
-      const old = token;
+      const old = token,oldMode=tokenMode;
       token = null;
       audio.pause();
       audio.removeAttribute("src");
       audio.load();
       if (old) {
         try {
-          await api("release", { token: old });
+          if(oldMode==='direct')await directClient?.release(old);else await api('release',{token:old});
         } catch (_) {}
       }
     }
@@ -374,7 +498,7 @@
       index = i;
       const targetPos = pos > 0 ? pos : Number.isFinite(track.start_sec) ? track.start_sec : 0;
       try {
-        if (token && current?.url === track.url && audio.readyState >= 1 && Number.isFinite(track.start_sec)) {
+        if (token && current?.url === track.url && audio.readyState >= 1 && !audio.error && Number.isFinite(track.start_sec)) {
           current = track;
           nowTitle.textContent = track.name;
           nowSub.textContent =
@@ -400,12 +524,17 @@
         nowSub.textContent = "Opening Drive stream…";
         saveState();
         renderQueue();
-        const r = await api("prepare", { url: track.url });
+        const selectedMode=transport.value;
+        let r;
+        if(selectedMode==='direct'){
+          if(!directClient?.connected())throw Error('Authorize Google for direct playback. Use Set up direct access, then Authorize Google.');
+          const descriptor=await api('direct_prepare',{url:track.url});r=await directClient.open(descriptor.handle);
+        }else r=await api('prepare',{url:track.url});
         if (myEpoch !== epoch || destroyed) {
-          await api("release", { token: r.token }).catch(() => {});
+          if(selectedMode==='direct')await directClient.release(r.token).catch(()=>{});else await api('release',{token:r.token}).catch(()=>{});
           return;
         }
-        token = r.token;
+        token = r.token;tokenMode=selectedMode;
         const begin = () => {
           if (myEpoch !== epoch || token !== r.token) return;
           resumeBtn.style.display = "none";
@@ -436,6 +565,12 @@
           );
         }
         audio.src = r.url;
+        albumArt.hidden=true;albumArt.removeAttribute('src');trackInfo.textContent='';
+        if(selectedMode==='proxy')api('track_metadata',{url:track.url}).then(meta=>{
+          if(myEpoch!==epoch||destroyed||!meta.ok||!meta.available)return;
+          trackInfo.textContent=[meta.tags?.artist,meta.tags?.album,meta.technical?.sample_rate?meta.technical.sample_rate+' Hz':''].filter(Boolean).join(' · ');
+          if(meta.art_data_url){albumArt.src=meta.art_data_url;albumArt.hidden=false;}
+        }).catch(()=>{});
         nowSub.textContent =
           (track.album ? track.album + " · " : "") + (r.bytes / 1048576).toFixed(1) + " MB";
         if (!restoringSeek) begin();
@@ -468,12 +603,12 @@
 
     function renderQueue() {
       qCount.textContent = queue.length + " tracks" + (index >= 0 ? " · #" + (index + 1) : "");
-      list.replaceChildren();
+      const fragment=document.createDocumentFragment();
       if (!queue.length) {
         const empty = document.createElement("div");
         empty.textContent = "Queue is empty. Open Music Player or pick a saved playlist.";
         empty.style.cssText = "color:var(--text-muted);padding:8px 2px";
-        list.append(empty);
+        fragment.append(empty);list.replaceChildren(fragment);
         return;
       }
       queue.slice(0, 300).forEach((t, i) => {
@@ -511,8 +646,9 @@
           broadcastState();
         };
         row.append(num, nm, rm);
-        list.append(row);
+        fragment.append(row);
       });
+      list.replaceChildren(fragment);
     }
 
     audio.ontimeupdate = () => {
@@ -531,6 +667,7 @@
         }
       }
     };
+    audio.onplaying = () => document.dispatchEvent(new CustomEvent("pylon-music-playing",{detail:{url:current?.url||""}}));
     audio.onplay = () => {
       resumeBtn.style.display = "none";
       if (isMiniHost && current) document.title = "▶ " + current.name + " — Pylon Mini Player";
@@ -542,7 +679,16 @@
       savePosition(false);
       broadcastState();
     };
+    audio.onerror=()=>{
+      if(!audio.getAttribute('src')||destroyed)return;
+      restoringSeek=false;resumeAt=Number.isFinite(audio.currentTime)&&audio.currentTime>0?audio.currentTime:resumeAt;savePosition(false);
+      nowSub.textContent=tokenMode==='direct'?'Direct stream interrupted. Reconnect if needed, then resume.':'Playback expired or unavailable. Resume to check Drive access again.';
+      resumeBtn.textContent='Resume playback';resumeBtn.style.display='block';
+      resumeBtn.onclick=()=>{if(index>=0)playIndex(index,resumeAt);};
+    };
+    audio.onseeked=()=>savePosition();
     audio.onended = () => advance(1, true);
+    audio.onvolumechange = saveState;
     repeat.onchange = saveState;
     shuffle.onchange = saveState;
 
@@ -551,7 +697,7 @@
       mkBtn("⏭", () => (remoteMode ? sendCmd({ type: "next" }) : advance(1))),
       mkBtn("⏹", async () => {
         if (remoteMode) { sendCmd({ type: "stop" }); return; }
-        epoch++;
+        epoch++;scanEpoch++;cancelScan.hidden=true;
         await dropToken();
         nowSub.textContent = "Stopped";
         savePosition(false);
@@ -561,7 +707,7 @@
       shLbl
     );
 
-    wrap.append(hdr, remoteBar, nowTitle, nowSub, resumeBtn, audio, remoteSeekWrap, ctrl, plRow, qHdr, list);
+    wrap.append(hdr, remoteBar, albumArt, nowTitle, trackInfo, nowSub, resumeBtn, audio, remoteSeekWrap, ctrl, transport, directPanel, plRow, plManage, scanStatus, cancelScan, qHdr, list);
     host.append(wrap);
 
     // Drag-and-drop onto Music Player sidebar to play any dragged Drive/Catalog folder
@@ -611,6 +757,7 @@
     loadState();
 
     const controller = {
+      showConnection,
       async playTracks(items, startIdx = 0) {
         const cleaned = (items || []).map(cleanTrack).filter(Boolean);
         if (!cleaned.length) {
@@ -629,6 +776,7 @@
         broadcastState();
         return true;
       },
+      scanFolder,
       async playFolder(vfsUrl) {
         if (!vfsUrl) return false;
         if (remoteMode) {
@@ -759,18 +907,12 @@
       void playIndex(index, resumeAt);
     }
 
-    // Load saved playlists asynchronously
-    api("playlists_list")
-      .then((r) => {
-        if (destroyed) return;
-        playlists = r.playlists || [];
-        plSel.replaceChildren(new Option("Saved playlists (" + playlists.length + ")", ""));
-        for (const p of playlists) plSel.add(new Option(p.name + " · " + p.count, p.id));
-      })
-      .catch(() => {});
+    reloadPlaylists().catch(e=>{nowSub.textContent=e.message;});
 
     return function dispose() {
       destroyed = true;
+      connectionDialog?.abort();
+      scanEpoch++;
       if (window.MusicPlayerSidebar._active === controller) window.MusicPlayerSidebar._active = null;
       window.removeEventListener("storage", onStorage);
       window.removeEventListener("beforeunload", onBeforeUnload);
@@ -800,7 +942,9 @@
     mount: mountMusicSidebar,
     type: TYPE,
     _active: null,
+    showConnection:()=>window.MusicPlayerSidebar._active?.showConnection(),
     playFolder: (url) => window.MusicPlayerSidebar._active?.playFolder(url),
+    scanFolder: (url,options) => window.MusicPlayerSidebar._active?.scanFolder(url,options),
     playTracks: (items, idx) => window.MusicPlayerSidebar._active?.playTracks(items, idx),
   };
 })();

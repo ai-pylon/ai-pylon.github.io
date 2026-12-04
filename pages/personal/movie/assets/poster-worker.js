@@ -1,0 +1,7 @@
+importScripts('/appui/sw.js');
+/* Authenticated pages attest a session namespace before any cache read. */
+const owners=new Map(),PREFIX='movie-posters-v3-',BASE='/apps/personal/movie/posters/';
+self.addEventListener('install',e=>e.waitUntil(self.skipWaiting()));
+self.addEventListener('activate',e=>e.waitUntil(self.clients.claim()));
+self.addEventListener('message',e=>{if(e.source?.id&&/^[a-f0-9]{64}$/.test(e.data?.namespace||'')){owners.set(e.source.id,e.data.namespace);e.ports[0]?.postMessage({ok:true});}});
+self.addEventListener('fetch',e=>{const url=new URL(e.request.url);if(e.request.method!=='GET'||url.origin!==self.location.origin||url.pathname!==BASE+'image')return;e.respondWith((async()=>{const owner=owners.get(e.clientId);if(!owner)return fetch(e.request);const cache=await caches.open(PREFIX+owner),saved=await cache.match(e.request);if(saved&&Date.now()-Number(saved.headers.get('X-Movie-Cached-At')||0)<3600000)return saved;const response=await fetch(e.request);if(response.ok&&response.headers.get('content-type')?.startsWith('image/')){const headers=new Headers(response.headers);headers.set('X-Movie-Cached-At',String(Date.now()));await cache.put(e.request,new Response(await response.clone().blob(),{status:response.status,headers}));const keys=await cache.keys();for(const key of keys.slice(0,Math.max(0,keys.length-240)))await cache.delete(key);}return response;})());});

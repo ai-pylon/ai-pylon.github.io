@@ -2,7 +2,7 @@
 window.AppUIReady.then(() => {
   const CATALOG_API = "/v1/apps/personal/music_player/";
   const PLAYER_API = "/v1/apps/personal/music_player/";
-  const KB_API = "/v1/apps/knowledge/kb_core/";
+  const RECORD_API = "/v1/apps/personal/music_player/record_";
   const GDRIVE_API = "/v1/apps/file/gdrive/";
   const VIEW_KEY = "music-catalog:view-mode";
 
@@ -14,7 +14,27 @@ window.AppUIReady.then(() => {
   const esc = (s) =>
     String(s == null ? "" : s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
 
-  async function postJson(url, args = {}) {
+  const renderMd = (text) => window._AppUICoreMarkdown ? window._AppUICoreMarkdown.renderMarkdown(text) : esc(text);
+
+  let features=null,selectionEpoch=0,catalogGeneration=0;const catalogResponses=new Map();
+  async function postJson(url,args={}){
+    const get=()=>rawPostJson(url,args);let result;
+    if(features&&url===RECORD_API+'item_get')return features.cachedDetail(args.source_id,get);
+    if(features&&url===CATALOG_API+'drive_lookup')return features.cachedDrive(args.source_id,get);
+    result=await get();
+    if(features&&['record_annotate','save_album','link_drive_folder','apply_album_preview','link_album_work','mark_played'].some(op=>url.endsWith('/'+op)))features.invalidate(result.source_id||args.source_id);
+    return result;
+  }
+  async function rawPostJson(url, args = {}) {
+    if(url===CATALOG_API+'list'){
+      const key=JSON.stringify(args),previous=catalogResponses.get(key),query=new URLSearchParams();for(const [name,value] of Object.entries(args))if(value!==undefined&&value!==null)query.set(name,String(value));
+      let etag=null;const response=await AppUIApi.requestResponse('/apps/personal/music_player/library/catalog?'+query,null,{method:'GET',headers:previous?{'If-None-Match':previous.etag}:{},decode:res=>{etag=res.headers.get('ETag');return res.status===304?null:res.json();}});
+      if(response.status===304&&previous)return structuredClone(previous.data);
+      if(!response.data?.ok)throw new Error(response.data?.error||'Catalog unavailable');
+      if(etag){catalogResponses.set(key,{etag,data:response.data});while(catalogResponses.size>30)catalogResponses.delete(catalogResponses.keys().next().value);}
+      return response.data;
+    }
+
     const r = await AppUIApi.requestResponse(url, args, {
       method: "POST",
       timeout: 60000,
@@ -51,6 +71,7 @@ window.AppUIReady.then(() => {
     total: 0,
     counts: { Classical: "…", Music: "…" },
     allTags: [],
+    filterArtist: "",
     selected: null,
     folderUrl: "",
     folderDisplayPath: "",
@@ -208,7 +229,7 @@ window.AppUIReady.then(() => {
     if (!q) return;
     state.mode = "catalog";
     state.folder = "";
-    state.query = q;
+    state.filterArtist=q;state.query="";state.workId="";
     state.page = 1;
     const inp = catSbEl && catSbEl.querySelector("#mc-search");
     if (inp) inp.value = q;
@@ -226,7 +247,7 @@ window.AppUIReady.then(() => {
   function artTileHtml(item, sizeClass) {
     const cover = String(item.cover || "").trim();
     if (/^https?:\/\//i.test(cover)) {
-      return '<div class="mc-art ' + sizeClass + '"><img src="' + esc(cover) + '" alt="" loading="lazy"></div>';
+      return '<div class="mc-art ' + sizeClass + '"><img data-cover-src="' + esc(cover) + '" alt="" loading="lazy"></div>';
     }
     let h = 0;
     const seed = String(item.title || item.source_id || "music");
@@ -245,7 +266,11 @@ window.AppUIReady.then(() => {
     } catch (_) {}
   }
 
+  function showPlaybackConnection(){
+    window.MusicPlayerSidebar?.showConnection();
+  }
   function playInSidebar(vfsUrl) {
+    const album=state.items.find(row=>toDriveVfsUrl(row)===vfsUrl)||(state.selected&&toDriveVfsUrl(state.selected)===vfsUrl?state.selected:null);if(album)features?.queuePlayback(album);
     ensureRightOpen("music-player-queue");
     if (window.MusicPlayerSidebar && typeof window.MusicPlayerSidebar.playFolder === "function") {
       void window.MusicPlayerSidebar.playFolder(vfsUrl);
@@ -355,7 +380,9 @@ window.AppUIReady.then(() => {
 
     const inp = searchRow.querySelector("#mc-search");
     const go = () => { state.mode = "catalog"; state.query = inp.value.trim(); state.page = 1; loadCatalog(); };
-    inp.onkeydown = (e) => { if (e.key === "Enter") go(); };
+    let searchTimer;inp.oninput=()=>{clearTimeout(searchTimer);searchTimer=setTimeout(go,250);};
+    inp.onkeydown = (e) => { if (e.key === "Enter"){clearTimeout(searchTimer);go();} };
+    const notesLabel=document.createElement('label'),notesCheck=document.createElement('input');notesCheck.type='checkbox';notesCheck.checked=state.searchMode==='notes';notesCheck.setAttribute('aria-label','Search album notes');notesCheck.onchange=()=>{state.searchMode=notesCheck.checked?'notes':'';go();};notesLabel.append(notesCheck,document.createTextNode('Notes'));searchRow.append(notesLabel);
     searchRow.querySelector("#mc-go").onclick = go;
 
     postJson(CATALOG_API + "tree", {})
@@ -530,6 +557,12 @@ window.AppUIReady.then(() => {
           : '') +
       '</div>';
 
+    const actions=mainEl.querySelector('.cv-pager');
+    const connection=document.createElement('button');connection.type='button';connection.className='cv-btn';connection.textContent='Playback connection';connection.onclick=showPlaybackConnection;actions.prepend(connection);
+    for(const [label,append] of [['Play folder & subfolders',false],['Add folder & subfolders',true]]){
+      const button=document.createElement('button');button.type='button';button.className='cv-btn';button.textContent=label;
+      button.onclick=()=>window.MusicPlayerSidebar.scanFolder(state.folderUrl,{append});actions.append(button);
+    }
     const playAll = mainEl.querySelector("#mc-play-all");
     if (playAll) playAll.onclick = () => playTracksInSidebar(tracks, 0);
     mainEl.querySelector("#mc-back-cat").onclick = () => { state.mode = "catalog"; loadCatalog(); };
@@ -641,6 +674,7 @@ window.AppUIReady.then(() => {
             '</div>' +
           '</div>' +
           '<div class="cv-pager">' +
+            '<button type="button" class="cv-btn sm" id="mc-playback-connection">Playback connection</button>' +
             '<div class="mc-view-seg" role="group" aria-label="View mode">' +
               '<button type="button" class="cv-btn sm' + (state.view === "grid" ? " primary" : "") + '" data-view="grid" title="Thumbnail view">⊞ Thumb</button>' +
               '<button type="button" class="cv-btn sm' + (state.view === "list" ? " primary" : "") + '" data-view="list" title="Compact list view">☰ List</button>' +
@@ -667,6 +701,7 @@ window.AppUIReady.then(() => {
     };
     const clr = mainEl.querySelector("#mc-clear-fld");
     if (clr) clr.onclick = () => { state.folder = ""; state.page = 1; loadCatalog(); };
+    const connection=mainEl.querySelector('#mc-playback-connection');if(connection)connection.onclick=showPlaybackConnection;
     mainEl.querySelectorAll("[data-view]").forEach((b) => {
       b.onclick = () => setViewMode(b.getAttribute("data-view"));
     });
@@ -698,10 +733,10 @@ window.AppUIReady.then(() => {
           if (!added.length) { renderMain(); return; }
           inp.disabled = true;
           try {
-            const cur = await postJson(KB_API + "item_get", { section: item.section || state.section, source_id: item.source_id });
+            const cur = await postJson(RECORD_API + "item_get", { section: item.section || state.section, source_id: item.source_id });
             const ann = cur.annotations || {};
             const merged = Array.from(new Set([...(ann.tags || []), ...added]));
-            await postJson(KB_API + "annotate", {
+            await postJson(RECORD_API + "annotate", {
               source_id: item.source_id,
               tags: merged,
               note: ann.note || "",
@@ -732,9 +767,11 @@ window.AppUIReady.then(() => {
     mainEl.querySelectorAll("[data-idx]").forEach((el) => {
       el.onclick = () => selectAlbum(state.items[Number(el.getAttribute("data-idx"))]);
     });
+    features?.decorateCatalog();
   }
 
   async function selectAlbum(item, opts = {}) {
+    const epoch=++selectionEpoch;
     state.selected = item;
     if (opts.push !== false) syncUrl(true);
     if (state.mode === "catalog") renderMain();
@@ -742,21 +779,28 @@ window.AppUIReady.then(() => {
     if (!detailEl) return;
     detailEl.innerHTML = '<div class="cv-detail"><div class="cv-empty">Loading album details…</div></div>';
     try {
-      const res = await postJson(KB_API + "item_get", { section: item.section || state.section, source_id: item.source_id });
+      const res = await postJson(RECORD_API + "item_get", { section: item.section || state.section, source_id: item.source_id });
+      if(epoch!==selectionEpoch)return;
       const d = res.data || {};
       const ann = res.annotations || {};
       let curTags = Array.isArray(ann.tags) ? [...ann.tags] : [];
       let curNote = String(ann.note || "");
       let curRev = Number.isInteger(ann.revision) ? ann.revision : 0;
-      const vfsUrl = toDriveVfsUrl(d);
+      const vfsUrl = toDriveVfsUrl(d);if(vfsUrl)item.vfs_folder=vfsUrl;
       const artists = Array.isArray(d.artist) ? d.artist : (d.artist ? [d.artist] : []);
+      Object.assign(item,{title:d.title||item.title,artists,folder:d.folder||item.folder||'',work_ids:d.work_ids||[]});
       const body = String(d.bodyMarkdown || d.body || d.summary || "").trim();
       const titleText = d.title || item.title;
 
+      const fetchedAlbum = state._fetchedAlbum && state._fetchedAlbum.source_id === item.source_id ? state._fetchedAlbum.data : null;
+      const coverSrc = (d.cover && /^https?:\/\//i.test(String(d.cover).trim()))
+        ? String(d.cover).trim()
+        : (fetchedAlbum && fetchedAlbum.cover ? fetchedAlbum.cover : "");
+
       detailEl.innerHTML =
         '<div class="cv-detail">' +
-          (d.cover && /^https?:\/\//i.test(String(d.cover).trim())
-            ? '<a href="' + esc(String(d.cover).trim()) + '" target="_blank" rel="noopener" title="Open full cover image"><img class="mc-detail-cover" src="' + esc(String(d.cover).trim()) + '" alt=""></a>'
+          (coverSrc
+            ? '<a href="' + esc(coverSrc) + '" target="_blank" rel="noopener" title="Open full cover image"><img class="mc-detail-cover" src="' + esc(coverSrc) + '" alt=""></a>'
             : '') +
           '<h2>' + esc(titleText) + '</h2>' +
           '<div class="cv-chips">' +
@@ -765,6 +809,14 @@ window.AppUIReady.then(() => {
             (d.recording ? '<span class="cv-badge">' + esc(d.recording) + '</span>' : '') +
             artists.map((a) => '<button type="button" class="cv-badge mc-artist-btn" data-artist="' + esc(a) + '" title="Filter catalog by ' + esc(a) + '">👤 ' + esc(a) + '</button>').join("") +
           '</div>' +
+          (fetchedAlbum
+            ? '<div class="mc-fetched-info">' +
+                (fetchedAlbum.label || fetchedAlbum.year ? '<div class="cv-sec-lbl" style="margin-bottom:2px">' + esc(fetchedAlbum._provider || 'Discogs') + '</div><div style="font-size:12px;color:var(--text-muted)">' + (fetchedAlbum.label ? esc(fetchedAlbum.label) : '') + (fetchedAlbum.cat_no ? ' · ' + esc(fetchedAlbum.cat_no) : '') + (fetchedAlbum.year ? ' · ' + esc(fetchedAlbum.year) : '') + '</div>' : '') +
+                (fetchedAlbum.genres && fetchedAlbum.genres.length ? '<div class="cv-chips" style="margin-top:4px">' + fetchedAlbum.genres.map((g) => '<span class="cv-badge">' + esc(g) + '</span>').join("") + '</div>' : '') +
+                (fetchedAlbum.tracklist && fetchedAlbum.tracklist.length ? '<div class="cv-sec-lbl" style="margin-top:8px">Tracklist</div><div class="cv-box cv-mono" style="font-size:11px;max-height:120px;overflow-y:auto">' + fetchedAlbum.tracklist.map((t) => esc(t)).join('<br>') + '</div>' : '') +
+                '<div style="display:flex;gap:4px;flex-wrap:wrap;align-items:center;margin-top:6px"><span style="font-size:11px;color:var(--text-muted)">Re-fetch:</span><button type="button" class="cv-btn sm mc-fetch-btn" data-provider="discogs">Discogs</button><button type="button" class="cv-btn sm mc-fetch-btn" data-provider="musicbrainz">MusicBrainz</button></div>' +
+              '</div>'
+            : '<div style="display:flex;gap:4px;flex-wrap:wrap;align-items:center;margin:2px 0"><span style="font-size:11px;color:var(--text-muted)">🔍 Fetch:</span><button type="button" class="cv-btn sm mc-fetch-btn" data-provider="discogs">Discogs</button><button type="button" class="cv-btn sm mc-fetch-btn" data-provider="musicbrainz">MusicBrainz</button></div>') +
           (vfsUrl
             ? '<div style="display:flex;flex-direction:column;gap:6px">' +
                 '<button type="button" class="cv-btn primary" id="mc-play-here">▶ Play in Sidebar Player</button>' +
@@ -803,7 +855,38 @@ window.AppUIReady.then(() => {
           ((d.folder || (d.metadata && d.metadata.driveFolderName))
             ? '<div><div class="cv-sec-lbl">Drive Folder</div><div class="cv-box cv-mono" style="font-size:11px">' + esc(d.folder || (d.metadata && d.metadata.driveFolderName) || vfsUrl) + '</div></div>'
             : '') +
-          (body ? '<div><div class="cv-sec-lbl">Notes &amp; Metadata</div><div class="cv-box">' + esc(body) + '</div></div>' : '') +
+          (body ? '<div><div class="cv-sec-lbl">Notes &amp; Metadata</div><div class="cv-box" style="white-space:normal">' + renderMd(body) + '</div></div>' : '') +
+          (vfsUrl
+            ? '<div id="mc-files-section"><div class="cv-sec-lbl" style="display:flex;align-items:center;justify-content:space-between">📂 Files<button type="button" class="cv-btn sm" id="mc-files-load" style="padding:1px 7px;font-size:10px">Load</button></div><div id="mc-files-list" style="font-size:11.5px;color:var(--text-muted)"></div></div>'
+            : '') +
+          (vfsUrl ? (function() {
+            const genre = esc(item.section || "Classical");
+            const artist = esc((item.artists || [])[0] || "");
+            const album = esc(titleText || item.title || "");
+            return '<div id="mc-move-section">' +
+              '<div class="cv-sec-lbl" style="display:flex;align-items:center;justify-content:space-between">' +
+                '📦 Move Folder' +
+                '<button type="button" class="cv-btn sm" id="mc-move-toggle" style="padding:1px 7px;font-size:10px">▾</button>' +
+              '</div>' +
+              '<div id="mc-move-body" style="display:none">' +
+                '<div style="display:grid;grid-template-columns:80px 1fr;gap:4px 8px;align-items:center;font-size:11.5px;margin-bottom:6px">' +
+                  '<label style="color:var(--text-muted)">Genre</label>' +
+                  '<input class="cv-input" id="mc-mv-genre" value="' + genre + '" style="font-size:11.5px;padding:2px 6px">' +
+                  '<label style="color:var(--text-muted)">Artist Type</label>' +
+                  '<input class="cv-input" id="mc-mv-atype" value="" placeholder="e.g. Pianists" style="font-size:11.5px;padding:2px 6px">' +
+                  '<label style="color:var(--text-muted)">Artist</label>' +
+                  '<input class="cv-input" id="mc-mv-artist" value="' + artist + '" style="font-size:11.5px;padding:2px 6px">' +
+                  '<label style="color:var(--text-muted)">Album</label>' +
+                  '<input class="cv-input" id="mc-mv-album" value="' + album + '" style="font-size:11.5px;padding:2px 6px">' +
+                '</div>' +
+                '<div id="mc-mv-preview" style="font-size:11px;color:var(--text-muted);font-family:var(--font-mono,monospace);padding:4px 6px;background:var(--bg-secondary);border-radius:4px;margin-bottom:6px;word-break:break-all"></div>' +
+                '<div style="display:flex;align-items:center;gap:6px">' +
+                  '<button type="button" class="cv-btn primary" id="mc-mv-move">Move</button>' +
+                  '<span id="mc-mv-msg" style="font-size:11px;color:var(--text-muted)"></span>' +
+                '</div>' +
+              '</div>' +
+            '</div>';
+          })() : '') +
         '</div>';
 
       detailEl.querySelectorAll("[data-artist]").forEach((b) => {
@@ -820,7 +903,7 @@ window.AppUIReady.then(() => {
       const persistAnnotations = async (nextTags, nextNote) => {
         if (annMsg) annMsg.textContent = "Saving…";
         try {
-          const r = await postJson(KB_API + "annotate", {
+          const r = await postJson(RECORD_API + "annotate", {
             source_id: item.source_id,
             tags: nextTags,
             note: nextNote,
@@ -883,6 +966,118 @@ window.AppUIReady.then(() => {
       if (ph) ph.onclick = () => playInSidebar(vfsUrl);
       const of = detailEl.querySelector("#mc-open-folder");
       if (of) of.onclick = () => openDriveFolder(vfsUrl);
+
+      const filesLoadBtn = detailEl.querySelector("#mc-files-load");
+      const filesListEl = detailEl.querySelector("#mc-files-list");
+      if (filesLoadBtn && filesListEl && vfsUrl) {
+        const loadFiles = async () => {
+          filesLoadBtn.disabled = true;
+          filesListEl.textContent = "Loading…";
+          try {
+            const lr = await postJson("/v1/apps/file/vfs/list", { url: vfsUrl, limit: 200 });
+            const entries = lr.entries || lr.files || lr.items || [];
+            if (!entries.length) {
+              filesListEl.textContent = "No files found.";
+            } else {
+              filesListEl.innerHTML = entries.map((e) => {
+                const nm = e.name || e.filename || "";
+                const isDir = e.kind === "dir" || e.is_dir || e.type === "directory" || (e.mimeType || "").includes("folder");
+                const sz = (!isDir && e.size != null) ? (' <span style="color:var(--text-muted)">' + (e.size < 1024 ? e.size + ' B' : e.size < 1048576 ? Math.round(e.size/1024) + ' KB' : (e.size/1048576).toFixed(1) + ' MB') + '</span>') : '';
+                const icon = isDir ? '📁' : (/(\.flac|\.mp3|\.m4a|\.wav|\.ogg|\.opus|\.aif)$/i.test(nm) ? '🎵' : '📄');
+                return '<div style="display:flex;gap:5px;align-items:baseline;padding:2px 0;border-bottom:1px solid var(--border)">' +
+                  '<span>' + icon + '</span>' +
+                  '<span style="flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap" title="' + esc(nm) + '">' + esc(nm) + '</span>' +
+                  sz + '</div>';
+              }).join("");
+              filesLoadBtn.textContent = "↻";
+              filesLoadBtn.disabled = false;
+            }
+          } catch (err) {
+            filesListEl.textContent = "Error: " + (err.message || String(err));
+            filesLoadBtn.disabled = false;
+          }
+        };
+        filesLoadBtn.onclick = loadFiles;
+      }
+
+      const moveToggle = detailEl.querySelector("#mc-move-toggle");
+      const moveBody = detailEl.querySelector("#mc-move-body");
+      if (moveToggle && moveBody && vfsUrl) {
+        const mvGenre = detailEl.querySelector("#mc-mv-genre");
+        const mvAtype = detailEl.querySelector("#mc-mv-atype");
+        const mvArtist = detailEl.querySelector("#mc-mv-artist");
+        const mvAlbum = detailEl.querySelector("#mc-mv-album");
+        const mvPreview = detailEl.querySelector("#mc-mv-preview");
+        const mvMoveBtn = detailEl.querySelector("#mc-mv-move");
+        const mvMsg = detailEl.querySelector("#mc-mv-msg");
+
+        const buildPath = () => {
+          const parts = [mvGenre.value.trim(), mvAtype.value.trim(), mvArtist.value.trim(), mvAlbum.value.trim()].filter(Boolean);
+          return parts.join("/");
+        };
+        const updatePreview = () => { if (mvPreview) mvPreview.textContent = buildPath() || "(incomplete)"; };
+        const lookupArtistType = (name) => {
+          const data = _artistsData;
+          if (!data) return "";
+          const nl = name.trim().toLowerCase();
+          const match = (data.artists || []).find(a => a.name.toLowerCase() === nl);
+          return match ? (match.type || "") : "";
+        };
+        if (mvArtist) mvArtist.addEventListener("input", () => {
+          const t = lookupArtistType(mvArtist.value);
+          if (t && mvAtype && !mvAtype.value.trim()) mvAtype.value = t;
+          updatePreview();
+        });
+        if (mvArtist) mvArtist.addEventListener("change", () => {
+          const t = lookupArtistType(mvArtist.value);
+          if (t && mvAtype) mvAtype.value = t;
+          updatePreview();
+        });
+        [mvGenre, mvAtype, mvAlbum].forEach(inp => { if (inp) inp.addEventListener("input", updatePreview); });
+        // Auto-fill type on open if artist already matches
+        loadArtists().then(() => {
+          if (mvArtist && mvAtype && !mvAtype.value.trim()) {
+            const t = lookupArtistType(mvArtist.value);
+            if (t) { mvAtype.value = t; updatePreview(); }
+          }
+        });
+        updatePreview();
+
+        moveToggle.onclick = () => {
+          const open = moveBody.style.display !== "none";
+          moveBody.style.display = open ? "none" : "block";
+          moveToggle.textContent = open ? "▾" : "▴";
+        };
+
+        if (mvMoveBtn) mvMoveBtn.onclick = async () => {
+          const targetPath = buildPath();
+          if (!targetPath) { mvMsg.textContent = "Fill in all fields"; return; }
+          if (!confirm("Drive 폴더를 이동합니다:\n→ " + targetPath + "\n\n계속하시겠습니까?")) return;
+          mvMoveBtn.disabled = true;
+          mvMsg.textContent = "Moving…";
+          try {
+            const preview=await postJson(CATALOG_API+'move_folder_preview',{source_id:item.source_id,target_path:targetPath});
+            const pre=document.createElement('pre');pre.textContent=JSON.stringify(preview.plan,null,2);
+            if(!await AppUIDialog.confirmAsync(pre,{title:'Confirm folder creation and rename'})){mvMoveBtn.disabled=false;mvMsg.textContent='Move cancelled';return;}
+            const r=await postJson(CATALOG_API+'move_folder_apply',{source_id:item.source_id,target_path:targetPath,plan_hash:preview.plan_hash,confirm:true});
+            if (r.ok) {
+              mvMsg.style.color = "var(--accent)";
+              mvMsg.textContent = "✓ Moved to " + targetPath;
+              item.vfs_folder = r.vfs_folder;
+              const inList = state.items.find(x => x.source_id === item.source_id);
+              if (inList) inList.vfs_folder = r.vfs_folder;
+            } else {
+              mvMsg.style.color = "var(--error,red)";
+              mvMsg.textContent = "Error: " + (r.error || "failed");
+              mvMoveBtn.disabled = false;
+            }
+          } catch (err) {
+            mvMsg.style.color = "var(--error,red)";
+            mvMsg.textContent = "Error: " + (err.message || String(err));
+            mvMoveBtn.disabled = false;
+          }
+        };
+      }
 
       const enrichOut = detailEl.querySelector("#mc-enrich-out");
       const extBtn = detailEl.querySelector("#mc-extract-tracks");
@@ -958,6 +1153,33 @@ window.AppUIReady.then(() => {
         };
       }
 
+      detailEl.querySelectorAll(".mc-fetch-btn").forEach(function(btn) {
+        btn.onclick = async function() {
+          const provider = btn.dataset.provider || "discogs";
+          const origText = btn.textContent;
+          btn.disabled = true;
+          btn.textContent = "⏳…";
+          try {
+            const r = await postJson(CATALOG_API + "fetch_album_info", {
+              source_id: item.source_id, provider: provider, confirm: true,
+            });
+            if (r.ok) {
+              r._provider = provider.charAt(0).toUpperCase() + provider.slice(1);
+              state._fetchedAlbum = { source_id: item.source_id, data: r };
+              selectAlbum(item, { push: false });
+            } else {
+              btn.textContent = "✗ " + (r.error || "failed").slice(0, 30);
+              btn.disabled = false;
+              setTimeout(function() { btn.textContent = origText; }, 3000);
+            }
+          } catch (err) {
+            btn.textContent = "✗ " + err.message.slice(0, 30);
+            btn.disabled = false;
+            setTimeout(function() { btn.textContent = origText; }, 3000);
+          }
+        };
+      });
+
       const findBtn = detailEl.querySelector("#mc-find-drive");
       if (findBtn) {
         const normTxt = (s) => String(s || "").toLowerCase().replace(/[^a-z0-9가-힣]+/g, " ").trim();
@@ -1002,18 +1224,8 @@ window.AppUIReady.then(() => {
               const nm = String(f.name || "");
               return mt.includes("folder") && !/^(legacy_|local_|catalog_|url_|apple-|sony_|dg_|decca_|philips_|emi_)/i.test(nm);
             };
-            const firstWord = titleText.split(/[\s\-:,;()]+/).filter((w) => w.length >= 3)[0] || titleText.slice(0, 24);
-            const qTerm = titleText.length > 40 ? titleText.slice(0, 40) : titleText;
-            const sr = await postJson(GDRIVE_API + "search", { name: qTerm, page_size: 20 });
-            let files = (sr.files || sr.items || []).filter(isMusicFolder);
-            if (!files.length && firstWord && firstWord !== qTerm) {
-              const sr2 = await postJson(GDRIVE_API + "search", { name: firstWord, page_size: 25 });
-              files = (sr2.files || sr2.items || []).filter(isMusicFolder);
-            }
-            if (!files.length && artists[0]) {
-              const sr3 = await postJson(GDRIVE_API + "search", { name: artists[0], page_size: 20 });
-              files = (sr3.files || sr3.items || []).filter(isMusicFolder);
-            }
+            const search=await postJson(CATALOG_API+'drive_lookup',{source_id:item.source_id});
+            let files=(search.files||[]).filter(isMusicFolder);
             if (!files.length) {
               statusEl.textContent = "일치하는 Drive 폴더를 찾지 못했습니다. 왼쪽 Drive Tree에서 직접 탐색해 주세요.";
               return;
@@ -1027,29 +1239,22 @@ window.AppUIReady.then(() => {
               return { f, exact, overlap };
             }).sort((a, b) => (b.exact - a.exact) || (b.overlap - a.overlap));
 
-            const best = scored[0];
-            if (best && best.f.id && (scored.length === 1 || best.exact || best.overlap >= 0.75)) {
-              const fpath = "vfs://gdrive://" + best.f.id;
-              const fname = best.f.name || titleText;
-              try {
-                await saveLink(fpath, fname);
-                renderLinkedBox(fpath, fname, true);
-                return;
-              } catch (_) {}
-            }
-
             statusEl.textContent = "후보 폴더 " + scored.length + "개 발견 — 선택하면 자동 저장됩니다:";
-            hitsEl.innerHTML = scored.slice(0, 8).map(({ f }) => {
+            hitsEl.innerHTML = scored.map(({ f }, idx) => {
               const fname = f.name || f.title || "Folder";
               const fpath = f.id ? "vfs://gdrive://" + f.id : "";
               return (
-                '<div style="display:flex;align-items:center;justify-content:space-between;gap:5px;padding:6px 8px;border:1px solid var(--border);border-radius:7px;background:var(--bg-elevated)">' +
-                  '<span class="cv-mono" style="font-size:11.5px;flex:1" title="' + esc(fname) + '">📁 ' + esc(fname) + '</span>' +
-                  (fpath
-                    ? '<button type="button" class="cv-btn sm primary" data-hit-play="' + esc(fpath) + '" data-hit-name="' + esc(fname) + '" title="연결 저장 후 재생">▶</button>' +
-                      '<button type="button" class="cv-btn sm" data-hit-open="' + esc(fpath) + '" data-hit-name="' + esc(fname) + '" title="연결 저장 후 열기">📁</button>' +
-                      '<button type="button" class="cv-btn sm" data-hit-save="' + esc(fpath) + '" data-hit-name="' + esc(fname) + '" title="이 폴더로 연결 저장">📌</button>'
-                    : '') +
+                '<div data-hit-idx="' + idx + '" style="border:1px solid var(--border);border-radius:7px;background:var(--bg-elevated);overflow:hidden">' +
+                  '<div style="display:flex;align-items:center;gap:5px;padding:6px 8px">' +
+                    '<div class="cv-mono" style="flex:1;font-size:11.5px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap" title="' + esc(fname) + '">📁 ' + esc(fname) + '</div>' +
+                    (fpath
+                      ? '<button type="button" class="cv-btn sm" data-hit-expand="' + esc(fpath) + '" data-hit-idx="' + idx + '" title="파일 목록 펼치기">▾</button>' +
+                        '<button type="button" class="cv-btn sm primary" data-hit-play="' + esc(fpath) + '" data-hit-name="' + esc(fname) + '" title="연결 저장 후 재생">▶</button>' +
+                        '<button type="button" class="cv-btn sm" data-hit-open="' + esc(fpath) + '" data-hit-name="' + esc(fname) + '" title="연결 저장 후 열기">📁</button>' +
+                        '<button type="button" class="cv-btn sm" data-hit-save="' + esc(fpath) + '" data-hit-name="' + esc(fname) + '" title="이 폴더로 연결 저장">📌</button>'
+                      : '') +
+                  '</div>' +
+                  '<div data-files-for="' + idx + '" style="display:none;padding:0 8px 6px;font-size:11px;color:var(--text-muted)"></div>' +
                 '</div>'
               );
             }).join("");
@@ -1073,6 +1278,44 @@ window.AppUIReady.then(() => {
                 try { await saveLink(fp, fn); renderLinkedBox(fp, fn, false); } catch (_) {}
               };
             });
+            hitsEl.querySelectorAll("[data-hit-expand]").forEach((btn) => {
+              btn.onclick = async () => {
+                const fp = btn.getAttribute("data-hit-expand");
+                const idx = btn.getAttribute("data-hit-idx");
+                const filesDiv = hitsEl.querySelector('[data-files-for="' + idx + '"]');
+                if (!filesDiv) return;
+                if (filesDiv.style.display !== "none") { filesDiv.style.display = "none"; btn.textContent = "▾"; return; }
+                filesDiv.style.display = "block";
+                btn.textContent = "▴";
+                if (filesDiv.dataset.loaded) return;
+                filesDiv.textContent = "Loading…";
+                try {
+                  const fid = fp.replace(/^vfs:\/\/gdrive:\/\//, "");
+                  const [pathRes, lr] = await Promise.all([
+                    postJson(GDRIVE_API + "resolve_path", { file_id: fid }).catch(() => ({})),
+                    postJson("/v1/apps/file/vfs/list", { url: fp, limit: 200 }),
+                  ]);
+                  const fullPath = pathRes.path || pathRes.full_path || "";
+                  const entries = lr.entries || lr.files || lr.items || [];
+                  let html = "";
+                  if (fullPath) html += '<div style="font-size:10px;color:var(--text-muted);padding:2px 0 4px;word-break:break-all">📂 ' + esc(fullPath) + '</div>';
+                  if (!entries.length) { html += '<span>No files found.</span>'; }
+                  else {
+                    html += entries.map(e => {
+                      const nm = e.name || e.filename || "";
+                      const isDir = e.kind === "dir" || e.is_dir || e.type === "directory" || (e.mimeType || "").includes("folder");
+                      const sz = (!isDir && e.size != null) ? ' <span style="color:var(--text-muted)">' + (e.size < 1048576 ? Math.round(e.size/1024) + 'K' : (e.size/1048576).toFixed(1) + 'M') + '</span>' : '';
+                      const icon = isDir ? '📁' : (/(\.flac|\.mp3|\.m4a|\.wav|\.ogg|\.opus|\.aif)$/i.test(nm) ? '🎵' : '📄');
+                      return '<div style="display:flex;gap:4px;align-items:baseline;padding:1px 0;border-bottom:1px solid var(--border)">' +
+                        '<span>' + icon + '</span>' +
+                        '<span style="flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap" title="' + esc(nm) + '">' + esc(nm) + '</span>' + sz + '</div>';
+                    }).join("");
+                  }
+                  filesDiv.innerHTML = html;
+                  filesDiv.dataset.loaded = "1";
+                } catch (err) { filesDiv.textContent = "Error: " + (err.message || String(err)); }
+              };
+            });
           } catch (err) {
             statusEl.textContent = "Search error: " + (err.message || String(err));
           } finally {
@@ -1082,6 +1325,7 @@ window.AppUIReady.then(() => {
         findBtn.onclick = runDriveLookup;
         void runDriveLookup();
       }
+      if(features)await features.enhanceDetail(item,res);
     } catch (e) {
       detailEl.innerHTML = '<div class="cv-detail"><div class="cv-empty">Error: ' + esc(e.message) + '</div></div>';
     }
@@ -1091,14 +1335,17 @@ window.AppUIReady.then(() => {
     if (opts.push !== false) syncUrl(true);
     renderMain("Loading " + (state.folder || state.section) + "…");
     try {
+      const generation=++catalogGeneration;
+      const listQ=state.query||undefined;
       const res = await postJson(CATALOG_API + "list", {
         section: state.section,
         folder: state.folder || undefined,
         tag: state.tag || undefined,
-        query: state.query || undefined,
+        confirmed:state.confirmed??undefined,captured_year:state.capturedYear||undefined,collection:state.collection||undefined,query: listQ,artist:state.filterArtist||undefined,work_id:state.workId||undefined,sort:state.sort||undefined,search_mode:state.searchMode||undefined,needs_attention:state.needsAttention||undefined,
         page: state.page,
         page_size: state.pageSize,
       });
+      if(generation!==catalogGeneration)return;
       state.items = res.items || [];
       state.total = Number(res.total || 0);
       if (Array.isArray(res.tags)) { state.allTags = res.tags; renderTagBar(); }
@@ -1118,7 +1365,15 @@ window.AppUIReady.then(() => {
   }
 
   let _lastDupReport = null;
-
+  let _dupTab = "format";
+  let _dupFilter = "";
+  let _dupHashMode = "audio";
+  let _dupLimit = 100;
+  const DUP_URL_KEY = "mp-dup-url";
+  const DUP_MARK_KEY = "mp-dup-review-marks";
+  function dupRead(key, fallback) { try { return localStorage.getItem(key) || fallback; } catch (_) { return fallback; } }
+  function dupWrite(key, value) { try { localStorage.setItem(key, value); return true; } catch (_) { return false; } }
+  function dupMarks() { try { const rows = JSON.parse(dupRead(DUP_MARK_KEY, "[]")); return new Set(Array.isArray(rows) ? rows.filter(x => typeof x === "string").slice(-1000) : []); } catch (_) { return new Set(); } }
   function fmtBytes(b) {
     const n = Number(b || 0);
     if (n >= 1073741824) return (n / 1073741824).toFixed(2) + " GB";
@@ -1126,218 +1381,157 @@ window.AppUIReady.then(() => {
     if (n >= 1024) return (n / 1024).toFixed(0) + " KB";
     return n + " B";
   }
-
-  function renderDuplicatesMain(rep, tab = "format") {
-    if (!mainEl || !rep) return;
-    _lastDupReport = rep;
-    state.mode = "duplicates";
-    const s = rep.summary || {};
-    const fmtGroups = rep.same_album_diff_format || [];
-    const fldGroups = rep.exact_folders || [];
-    const fileGroups = rep.exact_files || [];
-
-    let body = "";
-    if (tab === "format") {
-      if (!fmtGroups.length) body = '<div class="cv-empty">같은 앨범의 다른 포맷(FLAC vs MP3 등) 중복이 없습니다.</div>';
-      else {
-        body = '<div class="mc-detail-list">' + fmtGroups.map((g) =>
-          '<div class="cv-box" style="display:flex;flex-direction:column;gap:8px">' +
-            '<div style="display:flex;align-items:center;justify-content:space-between;gap:8px">' +
-              '<strong>💿 ' + esc(g.normalized_title) + '</strong>' +
-              '<span class="cv-badge' + (g.has_lossless_and_lossy ? ' accent' : '') + '">' + (g.has_lossless_and_lossy ? 'FLAC vs MP3' : g.count + ' folders') + '</span>' +
-            '</div>' +
-            g.folders.map((f) =>
-              '<div style="display:flex;align-items:center;justify-content:space-between;gap:8px;padding:6px 8px;border:1px solid var(--border);border-radius:7px;background:var(--bg-elevated)">' +
-                '<div style="min-width:0;flex:1">' +
-                  '<div class="cv-mono" style="font-size:12px" title="' + esc(f.url) + '">' + esc(f.name) + '</div>' +
-                  '<div style="font-size:11px;color:var(--text-muted)">' + esc((f.formats || []).join(", ")) + ' · ' + f.file_count + ' files · ' + fmtBytes(f.total_bytes) + '</div>' +
-                '</div>' +
-                (f.keep_recommended ? '<span class="cv-badge accent">✓ Keep (Lossless)</span>' : (f.removable_candidate ? '<span class="cv-badge">⚠ Lossy</span>' : '')) +
-                '<button type="button" class="cv-btn sm primary" data-dup-play="' + esc(f.url) + '">▶</button>' +
-                '<button type="button" class="cv-btn sm" data-dup-open="' + esc(f.url) + '">📁</button>' +
-              '</div>'
-            ).join("") +
-          '</div>'
-        ).join("") + '</div>';
-      }
-    } else if (tab === "folders") {
-      if (!fldGroups.length) body = '<div class="cv-empty">완전 동일 폴더 중복이 없습니다.</div>';
-      else {
-        body = '<div class="mc-detail-list">' + fldGroups.map((g) =>
-          '<div class="cv-box" style="display:flex;flex-direction:column;gap:6px">' +
-            '<div style="display:flex;justify-content:space-between"><strong>📁 Identical Folder (' + g.count + ' copies · ' + g.file_count + ' files)</strong><span class="cv-badge accent">절약 가능: ' + fmtBytes(g.wasted_bytes) + '</span></div>' +
-            g.folders.map((f) =>
-              '<div style="display:flex;align-items:center;gap:8px;padding:5px 8px;border:1px solid var(--border);border-radius:7px;background:var(--bg-elevated)">' +
-                '<span class="cv-mono" style="flex:1;font-size:11.5px" title="' + esc(f.url) + '">' + esc(f.url) + '</span>' +
-                '<button type="button" class="cv-btn sm" data-dup-open="' + esc(f.url) + '">📁</button>' +
-              '</div>'
-            ).join("") +
-          '</div>'
-        ).join("") + '</div>';
-      }
-    } else {
-      if (!fileGroups.length) body = '<div class="cv-empty">완전 동일 파일(MD5) 중복이 없습니다.</div>';
-      else {
-        body = '<div class="mc-detail-list">' + fileGroups.map((g) =>
-          '<div class="cv-box" style="display:flex;flex-direction:column;gap:5px">' +
-            '<div style="display:flex;justify-content:space-between"><strong>📄 ' + esc(g.files[0]?.name || g.md5) + ' (' + g.count + ' copies)</strong><span class="cv-badge accent">절약 가능: ' + fmtBytes(g.wasted_bytes) + '</span></div>' +
-            g.files.map((f) =>
-              '<div style="display:flex;align-items:center;gap:8px;font-size:11.5px;padding:4px 8px;border:1px solid var(--border);border-radius:6px;background:var(--bg-elevated)">' +
-                '<span class="cv-mono" style="flex:1" title="' + esc(f.url) + '">' + esc(f.url) + '</span>' +
-                '<button type="button" class="cv-btn sm" data-dup-open="' + esc(f.folder_url) + '">📁</button>' +
-              '</div>'
-            ).join("") +
-          '</div>'
-        ).join("") + '</div>';
-      }
+  function dupParent(url) { return String(url || "").replace(/^vfs:\/\/gdrive:\/\//, "").split("/").slice(0, -1).join("/") || "My Drive"; }
+  async function dupOpenWeb(url, button) {
+    const popup = window.open("about:blank", "_blank");
+    if (popup) popup.opener = null;
+    try {
+      const r = await postJson(CATALOG_API + "drive_duplicates_open_folder", { url });
+      const target = new URL(r.url);
+      if (target.origin !== "https://drive.google.com" || !target.pathname.startsWith("/drive/")) throw new Error("Invalid Drive link");
+      if (!popup) throw new Error("Allow popups to open Google Drive");
+      popup.location.replace(target.href);
+    } catch (err) {
+      if (popup) popup.close();
+      button.textContent = "Open failed"; button.title = err.message;
+      const feedback = mainEl.querySelector("#mc-dup-feedback");
+      if (feedback) feedback.textContent = err.message;
     }
-
-    mainEl.innerHTML =
-      '<div class="cv-main">' +
-        '<div class="cv-topbar">' +
-          '<div style="min-width:0">' +
-            '<h1>🧹 Google Drive Duplicate Report</h1>' +
-            '<div class="cv-sub cv-mono">' + esc(rep.root_url || "") + ' · ' + (s.folders_scanned || 0) + ' folders / ' + (s.files_scanned || 0) + ' files' + (rep.truncated ? ' (capped)' : '') + '</div>' +
-          '</div>' +
-          '<div class="cv-pager">' +
-            '<div class="mc-view-seg">' +
-              '<button type="button" class="cv-btn sm' + (tab === "format" ? " primary" : "") + '" data-dtab="format">💿 FLAC/MP3 (' + (s.same_album_format_groups || 0) + ')</button>' +
-              '<button type="button" class="cv-btn sm' + (tab === "folders" ? " primary" : "") + '" data-dtab="folders">📁 동일 폴더 (' + (s.exact_folder_groups || 0) + ')</button>' +
-              '<button type="button" class="cv-btn sm' + (tab === "files" ? " primary" : "") + '" data-dtab="files">📄 동일 파일 (' + (s.exact_file_groups || 0) + ')</button>' +
-            '</div>' +
-            '<button type="button" class="cv-btn sm" id="mc-dup-back">🎼 Catalog</button>' +
-          '</div>' +
-        '</div>' +
-        body +
-      '</div>';
-
+  }
+  function dupFolderRow(f, marks) {
+    const marked = marks.has(f.url);
+    return '<div class="mc-dup-row" style="display:flex;flex-wrap:wrap;align-items:center;gap:8px;padding:8px;border:1px solid var(--border);border-radius:7px">' +
+      '<div style="flex:1;min-width:140px;overflow-wrap:anywhere"><div class="cv-sub">' + esc(dupParent(f.url)) + '</div><strong>' + esc(f.name || f.url) + '</strong>' +
+      '<div class="cv-sub">' + esc((f.formats || []).join(", ")) + ' · ' + (f.file_count || 0) + ' files · ' + fmtBytes(f.total_bytes) + '</div></div>' +
+      (f.keep_recommended ? '<span class="cv-badge accent" title="Recommendation uses folder-name quality hints, not measured audio">Keep recommended · quality ' + Number(f.quality_score || 0) + '</span>' : '') +
+      '<button class="cv-btn sm" type="button" data-dup-play="' + esc(f.url) + '" title="Play folder">Play</button>' +
+      '<button class="cv-btn sm" type="button" data-dup-open="' + esc(f.url) + '" title="Open in Google Drive">Open in Drive</button>' +
+      '<button class="cv-btn sm" type="button" data-dup-mark="' + esc(f.url) + '" aria-pressed="' + marked + '" title="Local review marker only; no files are deleted">' + (marked ? 'Unmark removal' : 'Mark for removal') + '</button></div>';
+  }
+  function renderDuplicatesMain(rep, tab = _dupTab) {
+    if (!mainEl || !rep) return;
+    _lastDupReport = rep; _dupTab = tab; state.mode = "duplicates";
+    const s = rep.summary || {}, marks = dupMarks();
+    const categories = {
+      format: ["Album copies", rep.same_album_diff_format || [], s.same_album_format_groups_total || 0],
+      folders: [rep.hash_mode === "full" ? "Exact folders" : "Exact audio folders", rep.exact_folders || [], s.exact_folders_total || 0],
+      files: ["Exact files", rep.exact_files || [], s.exact_files_total || 0],
+      unverified: ["Unverified name + size", rep.unverified_files || [], s.unverified_file_groups_total || 0]
+    };
+    const [label, groups, total] = categories[tab] || categories.format;
+    const cards = groups.map((g) => {
+      const title = g.normalized_title || g.name || g.folders?.[0]?.name || g.files?.[0]?.name || "Duplicate group";
+      const search = [title, ...(g.folders || g.files || []).map(f => f.name + " " + f.url)].join(" ").toLowerCase();
+      const rows = g.folders ? g.folders.map(f => dupFolderRow(f, marks)).join("") : (g.files || []).map(f => '<div style="padding:8px;overflow-wrap:anywhere">' + esc(f.url) + ' <button class="cv-btn sm" type="button" title="Open in Google Drive" data-dup-open="' + esc(f.folder_url) + '">Open parent in Drive</button></div>').join("");
+      return '<section class="cv-box" data-dup-search="' + esc(search) + '"><strong>' + esc(title) + '</strong><div class="cv-sub">' + Number(g.count || 0) + ' copies · ' + (tab === "unverified" ? 'Unconfirmed: matching name and size only; review manually' : fmtBytes(g.wasted_bytes) + ' potentially reclaimable') + '</div>' + rows + '</section>';
+    }).join("");
+    mainEl.innerHTML = '<div class="cv-main"><div class="cv-topbar" style="flex-wrap:wrap"><div style="min-width:0;overflow-wrap:anywhere"><h1>Google Drive Duplicate Report</h1><div class="cv-sub">' + esc(rep.root_url || "") + ' · ' + (s.folders_scanned || 0) + ' folders / ' + (s.files_scanned || 0) + ' files' + (rep.truncated ? ' · Scan incomplete' : '') + '</div></div><button type="button" class="cv-btn sm" id="mc-dup-back">Catalog</button></div>' +
+      '<p class="cv-sub">Review only. Removal marks stay in this browser; audio is never changed. Album and quality matches are estimates.</p>' +
+      '<div style="display:flex;gap:6px;flex-wrap:wrap">' + Object.entries(categories).map(([id, c]) => '<button class="cv-btn sm' + (id === tab ? ' primary' : '') + '" type="button" data-dtab="' + id + '">' + c[0] + ' (' + c[1].length + ' of ' + c[2] + ')</button>').join("") + '</div>' +
+      '<div style="display:flex;gap:8px;flex-wrap:wrap;margin:10px 0"><input class="cv-input" id="mc-dup-search" aria-label="Search duplicate groups" placeholder="Search album, name or path" style="flex:1;min-width:140px"><select class="cv-input" id="mc-dup-hash" aria-label="Folder comparison mode"><option value="audio">Audio only</option><option value="full">All files (strict)</option></select></div>' +
+      '<div id="mc-dup-feedback" role="status" class="cv-sub"></div><div class="mc-detail-list">' + (cards || '<div class="cv-empty">No matching groups in this category.</div>') + '</div><p class="cv-sub" id="mc-dup-search-count"></p>' +
+      (groups.length < total ? '<button type="button" class="cv-btn" id="mc-dup-more">Load more · showing ' + groups.length + ' of ' + total + '</button>' : '') + '</div>';
     mainEl.querySelector("#mc-dup-back").onclick = () => { state.mode = "catalog"; loadCatalog(); };
-    mainEl.querySelectorAll("[data-dtab]").forEach((b) => { b.onclick = () => renderDuplicatesMain(rep, b.getAttribute("data-dtab")); });
-    mainEl.querySelectorAll("[data-dup-play]").forEach((b) => { b.onclick = () => playInSidebar(b.getAttribute("data-dup-play")); });
-    mainEl.querySelectorAll("[data-dup-open]").forEach((b) => { b.onclick = () => openDriveFolder(b.getAttribute("data-dup-open")); });
+    mainEl.querySelectorAll("[data-dtab]").forEach(b => b.onclick = () => renderDuplicatesMain(rep, b.dataset.dtab));
+    mainEl.querySelectorAll("[data-dup-play]").forEach(b => b.onclick = () => playInSidebar(b.dataset.dupPlay));
+    mainEl.querySelectorAll("[data-dup-open]").forEach(b => b.onclick = () => void dupOpenWeb(b.dataset.dupOpen, b));
+    mainEl.querySelectorAll("[data-dup-mark]").forEach(b => b.onclick = () => {
+      const updated = dupMarks(), url = b.dataset.dupMark;
+      if (updated.has(url)) updated.delete(url); else updated.add(url);
+      if (!dupWrite(DUP_MARK_KEY, JSON.stringify([...updated].slice(-1000)))) { mainEl.querySelector("#mc-dup-feedback").textContent = "Browser storage unavailable; marker could not be saved."; return; }
+      b.setAttribute("aria-pressed", String(updated.has(url))); b.textContent = updated.has(url) ? "Unmark removal" : "Mark for removal";
+      mainEl.querySelector("#mc-dup-feedback").textContent = updated.size + " local review marks. No files changed.";
+    });
+    const search = mainEl.querySelector("#mc-dup-search"); search.value = _dupFilter;
+    const filter = () => {
+      _dupFilter = search.value; let count = 0;
+      mainEl.querySelectorAll("[data-dup-search]").forEach(card => { card.hidden = !card.dataset.dupSearch.includes(_dupFilter.trim().toLowerCase()); if (!card.hidden) count++; });
+      mainEl.querySelector("#mc-dup-search-count").textContent = count + " matching loaded groups (" + groups.length + " loaded of " + total + ")";
+    }; search.oninput = filter; filter();
+    const refresh = async (limit, mode) => {
+      const feedback = mainEl.querySelector("#mc-dup-feedback"); feedback.textContent = "Loading report…";
+      try { const next = await postJson(CATALOG_API + "drive_duplicates_report", { limit, hash_mode: mode }); _dupLimit = limit; _dupHashMode = mode; renderDuplicatesMain(next, tab); }
+      catch (err) { feedback.textContent = err.message; }
+    };
+    const mode = mainEl.querySelector("#mc-dup-hash"); mode.value = rep.hash_mode || _dupHashMode; mode.onchange = () => void refresh(_dupLimit, mode.value);
+    const more = mainEl.querySelector("#mc-dup-more");
+    if (more) { more.disabled = _dupLimit >= 10000; if (more.disabled) more.textContent = "Report limit reached (10,000 groups); narrow the scan root"; more.onclick = () => { more.disabled = true; void refresh(Math.min(10000, _dupLimit + 100), mode.value); }; }
   }
 
   function renderDuplicatesSidebar(host) {
     const col = document.createElement("div");
     col.style.cssText = "flex:1;min-height:0;height:100%;padding:10px;display:flex;flex-direction:column;gap:8px;box-sizing:border-box;overflow-y:auto";
-    col.innerHTML =
-      '<div style="display:flex;align-items:center;justify-content:space-between">' +
-        '<div class="cv-sec-lbl" style="margin:0">Drive Duplicate Scanner</div>' +
-        '<a href="/apps/platform/work_runner/" target="_blank" rel="noopener" style="font-size:10.5px;color:var(--accent);text-decoration:none">⚙ Work Runner ↗</a>' +
-      '</div>' +
-      '<input class="cv-input" id="mc-dup-url" type="text" value="vfs://gdrive://Music/Classical" placeholder="vfs://gdrive://Music/...">' +
-      '<div style="display:flex;gap:6px;align-items:center">' +
-        '<select class="cv-input" id="mc-dup-max" style="flex:1;padding:6px 8px">' +
-          '<option value="0" selected>∞ 무제한 (전체 스캔)</option>' +
-          '<option value="200">200 folders / iteration</option>' +
-          '<option value="500">500 folders / iteration</option>' +
-        '</select>' +
-        '<button type="button" class="cv-btn primary sm" id="mc-dup-scan">🔍 스캔</button>' +
-        '<button type="button" class="cv-btn sm" id="mc-dup-stop" style="display:none">⏹</button>' +
-      '</div>' +
-      '<div id="mc-dup-summary" class="cv-box" style="font-size:11.5px;color:var(--text-muted)">저장된 스캔 결과를 불러오는 중…</div>' +
-      '<div style="display:flex;gap:6px">' +
-        '<button type="button" class="cv-btn primary sm" id="mc-dup-resume" style="display:none;flex:1">▶ 다음 배치 이어서</button>' +
-        '<button type="button" class="cv-btn sm" id="mc-dup-open-rep" style="display:none;flex:1">📋 리포트 보기</button>' +
-      '</div>';
+    col.innerHTML = '<div class="cv-sec-lbl">Drive Duplicate Scanner</div><a href="/apps/platform/work_runner/" target="_blank" rel="noopener">Work Runner</a>' +
+      '<label for="mc-dup-url">Library folder (Google Drive VFS URL)</label><input class="cv-input" id="mc-dup-url" type="text" placeholder="Select a library folder or enter its VFS URL">' +
+      '<div style="display:flex;gap:6px;flex-wrap:wrap"><select class="cv-input" id="mc-dup-max" aria-label="Folders per scan"><option value="0">Unlimited folders</option><option value="200">200 folders per batch</option><option value="500">500 folders per batch</option></select><button type="button" class="cv-btn primary sm" id="mc-dup-scan">Scan</button><button type="button" class="cv-btn sm" id="mc-dup-stop" hidden>Stop</button></div>' +
+      '<div id="mc-dup-summary" role="status" class="cv-box" style="font-size:12px;overflow-wrap:anywhere">Loading saved report…</div><div style="display:flex;gap:6px;flex-wrap:wrap"><button type="button" class="cv-btn sm" id="mc-dup-resume" hidden>Resume scan</button><button type="button" class="cv-btn sm" id="mc-dup-open-rep" hidden>View report</button></div>';
     host.replaceChildren(col);
-
-    const sumEl = col.querySelector("#mc-dup-summary");
-    const openBtn = col.querySelector("#mc-dup-open-rep");
-    const resumeBtn = col.querySelector("#mc-dup-resume");
-    const scanBtn = col.querySelector("#mc-dup-scan");
-    const stopBtn = col.querySelector("#mc-dup-stop");
-
-    const showSummary = (rep) => {
-      if (!rep || !rep.summary) {
-        sumEl.textContent = "아직 스캔 기록이 없습니다. 위에서 폴더를 선택하고 🔍 스캔을 눌러주세요.";
-        openBtn.style.display = "none";
-        resumeBtn.style.display = "none";
-        return;
-      }
-      _lastDupReport = rep;
-      const s = rep.summary;
-      const rem = Number(rep.remaining_folders || s.remaining_folders || 0);
-      sumEl.innerHTML =
-        '<div><strong>' + esc(rep.root_url || "") + '</strong></div>' +
-        '<div>스캔: ' + (s.folders_scanned || 0) + ' 폴더 / ' + (s.files_scanned || 0) + ' 파일' +
-          (rem > 0 ? ' · <strong style="color:var(--accent)">남은 ' + rem + '개</strong>' : ' (완료 ✓)') + '</div>' +
-        '<div>💿 FLAC/MP3 중복: <strong>' + (s.same_album_format_groups || 0) + '</strong> 그룹</div>' +
-        '<div>📁 동일 폴더: <strong>' + (s.exact_folder_groups || 0) + '</strong> (' + fmtBytes(s.exact_folder_wasted_bytes) + ')</div>' +
-        '<div>📄 동일 파일: <strong>' + (s.exact_file_groups || 0) + '</strong> (' + fmtBytes(s.exact_file_wasted_bytes) + ')</div>';
-      openBtn.style.display = "block";
-      if (rem > 0) {
-        resumeBtn.style.display = "block";
-        resumeBtn.textContent = "▶ 이어서 (" + rem + "개 남음)";
-      } else {
-        resumeBtn.style.display = "none";
-      }
+    const sum = col.querySelector("#mc-dup-summary"), open = col.querySelector("#mc-dup-open-rep"), resume = col.querySelector("#mc-dup-resume"), scan = col.querySelector("#mc-dup-scan"), stop = col.querySelector("#mc-dup-stop"), input = col.querySelector("#mc-dup-url");
+    input.value = dupRead(DUP_URL_KEY, state.folderUrl || "");
+    input.onchange = () => dupWrite(DUP_URL_KEY, input.value.trim());
+    let timer = null, busy = false;
+    const requestReport = () => postJson(CATALOG_API + "drive_duplicates_report", { limit: _dupLimit, hash_mode: _dupHashMode });
+    const update = (text, html = false) => {
+      if ((html ? sum.innerHTML : sum.textContent) === text) return;
+      if (html) sum.innerHTML = text; else sum.textContent = text;
+      if (sum.animate && !window.matchMedia("(prefers-reduced-motion: reduce)").matches) sum.animate([{ opacity: 0.5 }, { opacity: 1 }], { duration: 300 });
     };
-
-    let pollTimer = null;
-    const stopPoll = () => { if (pollTimer) { clearInterval(pollTimer); pollTimer = null; } };
-    const setScanningUi = (on) => {
-      scanBtn.disabled = on;
-      resumeBtn.disabled = on;
-      scanBtn.textContent = on ? "스캔중…" : "🔍 스캔";
-      stopBtn.style.display = on ? "inline-block" : "none";
+    const scanningUi = on => { scan.disabled = on; resume.disabled = on; scan.textContent = on ? "Scanning…" : "Scan"; stop.hidden = !on; };
+    const summary = rep => {
+      if (!rep.summary) { update("No saved scan. Select a library folder and scan."); open.hidden = true; resume.hidden = true; return; }
+      _lastDupReport = rep; const s = rep.summary;
+      update('<strong>Total potentially reclaimable: ' + fmtBytes(s.total_reclaimable_bytes) + '</strong><div class="cv-sub">Overlap adjusted; review estimates before removal.</div><div>' + esc(rep.root_url || "") + '</div><div>' + (s.folders_scanned || 0) + ' folders / ' + (s.files_scanned || 0) + ' files</div><div>Album copies: ' + s.same_album_format_groups_total + ' groups (' + fmtBytes(s.format_wasted_bytes) + ')</div><div>Exact folders: ' + s.exact_folders_total + ' (' + fmtBytes(s.exact_folder_wasted_bytes) + ')</div><div>Exact files: ' + s.exact_files_total + ' (' + fmtBytes(s.exact_file_wasted_bytes) + ')</div><div>Unverified name + size: ' + s.unverified_file_groups_total + '</div>' + (rep.truncated ? '<div>Scan incomplete; resume to continue.</div>' : ''), true);
+      open.hidden = false; resume.hidden = !rep.remaining_folders;
     };
-    const pollStatus = () => {
-      stopPoll();
-      setScanningUi(true);
-      pollTimer = setInterval(async () => {
+    const progress = rep => {
+      const p = rep.progress || {}, elapsed = Math.max(1, Date.now()/1000 - Number(p.started_at || Date.now()/1000));
+      const done = Math.max(0, Number(p.folders_done || 0) - Number(p.initial_folders || 0)), rate = done / elapsed;
+      const eta = rate > 0 ? Math.ceil(Number(p.pending_count || 0) / rate) : null;
+      const root = p.root_url || rep.scan_root_url || "";
+      update((root !== input.value.trim() ? 'Different scan root: ' + root + '. ' : '') + 'Scanning ' + (p.folders_done || 0) + ' folders / ' + (p.files_done || 0) + ' files · ' + (p.pending_count || 0) + ' pending · ~' + rate.toFixed(1) + ' folders/sec · ' + (eta === null ? 'estimating remaining time' : 'est. ' + eta + ' sec for known queue (may grow)'));
+    };
+    const poll = () => {
+      if (timer) clearInterval(timer); scanningUi(true);
+      timer = setInterval(async () => {
+        if (!col.isConnected) { clearInterval(timer); return; }
+        if (busy) return; busy = true;
         try {
-          const rep = await postJson(CATALOG_API + "drive_duplicates_report", {});
-          const p = rep.progress || {};
-          if (p.running) {
-            const cap = p.max_folders > 0 ? " / +" + p.max_folders : " (∞)";
-            sumEl.textContent = "스캔 중… " + (p.folders_done || 0) + " 폴더" + cap + " · 남은 큐 " + (p.pending_count || 0) + " · " + (p.files_done || 0) + " 파일";
-          } else {
-            stopPoll();
-            setScanningUi(false);
-            if (p.error) {
-              sumEl.textContent = "스캔 오류: " + p.error;
-            } else {
-              showSummary(rep);
-              if (rep.summary) renderDuplicatesMain(rep, "format");
-            }
-          }
-        } catch (_) {}
-      }, 1500);
+          const rep = await requestReport();
+          if (rep.progress?.running) progress(rep);
+          else { clearInterval(timer); timer = null; scanningUi(false); if (rep.progress?.error) update('Scan error: ' + rep.progress.error); else { summary(rep); if (rep.summary && state.mode === 'duplicates') renderDuplicatesMain(rep, _dupTab); } }
+        } catch (err) { update('Status unavailable: ' + err.message); }
+        finally { busy = false; }
+      }, 3000);
     };
-
-    const startScan = async (resume) => {
-      setScanningUi(true);
-      sumEl.textContent = resume ? "다음 배치 이어서 스캔 시작 중…" : "백그라운드 스캔 시작 중…";
-      try {
-        await postJson(CATALOG_API + "drive_duplicates_scan", {
-          url: col.querySelector("#mc-dup-url").value.trim(),
-          max_folders: Number(col.querySelector("#mc-dup-max").value || 0),
-          resume: !!resume,
-          fresh: false,
-          background: true,
-        });
-        pollStatus();
-      } catch (err) {
-        sumEl.textContent = "스캔 오류: " + (err.message || String(err));
-        setScanningUi(false);
-      }
+    const start = async continuing => {
+      const url = continuing ? (_lastDupReport?.root_url || input.value.trim()) : input.value.trim();
+      if (!url) { update('Choose a library folder first.'); return; }
+      input.value = url; dupWrite(DUP_URL_KEY, url); scanningUi(true); update('Starting background scan…');
+      try { const r = await postJson(CATALOG_API + 'drive_duplicates_scan', { url, max_folders: Number(col.querySelector('#mc-dup-max').value), resume: continuing, background: true, fresh: false }); if (r.progress) progress(r); poll(); }
+      catch (err) { scanningUi(false); update('Scan error: ' + err.message); }
     };
-
-    openBtn.onclick = () => { if (_lastDupReport) renderDuplicatesMain(_lastDupReport, "format"); };
-    scanBtn.onclick = () => void startScan(false);
-    resumeBtn.onclick = () => void startScan(true);
-    stopBtn.onclick = async () => {
-      stopBtn.disabled = true;
-      try { await postJson(CATALOG_API + "drive_duplicates_stop", {}); } catch (_) {}
-      stopBtn.disabled = false;
-    };
-
-    postJson(CATALOG_API + "drive_duplicates_report", {}).then((rep) => {
-      showSummary(rep);
-      if (rep.progress && rep.progress.running) pollStatus();
-    }).catch(() => {});
+    scan.onclick = () => void start(false); resume.onclick = () => void start(true);
+    open.onclick = () => { if (_lastDupReport) renderDuplicatesMain(_lastDupReport, _dupTab); };
+    stop.onclick = async () => { stop.disabled = true; try { await postJson(CATALOG_API + 'drive_duplicates_stop', {}); update('Stop requested; waiting for checkpoint.'); } catch (err) { update(err.message); } finally { stop.disabled = false; } };
+    requestReport().then(rep => { summary(rep); if (rep.progress?.running) { progress(rep); poll(); } }).catch(err => update('Report unavailable: ' + err.message));
   }
+
+  // ---- Artists tab -------------------------------------------------------
+  let artistsTabEl = null;
+  let _artistsData = null; // {artists, by_type, types} — shared with Move section
+
+  async function loadArtists(refresh = false) {
+    if (_artistsData && !refresh) return _artistsData;
+    try {
+      const r = await postJson(CATALOG_API + "list_artists", { refresh });
+      if (r.ok) { _artistsData = r; return r; }
+    } catch (_) {}
+    return null;
+  }
+
+  function renderArtistsTab(host){if(host)features.renderArtists(host).catch(e=>AppUIDialog.show({title:'Artists',body:document.createTextNode(e.message)}));}
+  features=MusicLibraryFeatures.create({state,api:async(op,args={})=>{if(['batch_drive_suggestions','refresh_album_preview'].includes(op)){const result=await AppUIApi.runJob('personal/music_player',op,args,{timeout:600,label:'Music library '+op});if(!result.ok)throw new Error(result.error||'Music library job failed');return result;}return postJson(CATALOG_API+op,args);},openAlbum:selectAlbum,loadCatalog,renderMain,getMain:()=>mainEl,getDetail:()=>detailEl,showDetails:()=>ensureRightOpen('details'),play:playInSidebar,openFolder:openDriveFolder,driveUrl:toDriveVfsUrl});
+  window.addEventListener('pagehide',()=>features.close(),{once:true});
 
   app = AppUI.createApp({
     id: "personal-music-player",
@@ -1347,6 +1541,8 @@ window.AppUIReady.then(() => {
       tabs: [
         { id: "catalog", label: "🎼 Catalog", active: true, render: renderCatalogSidebar },
         { id: "tags", label: "🏷 Tags", render: renderTagsTab },
+        { id: 'works',label:'Works',render:host=>features.renderWorks(host).catch(e=>AppUIDialog.show({title:'Works',body:document.createTextNode(e.message)})) },
+        { id: "artists", label: "👤 Artists", render: renderArtistsTab },
         { id: "drive-tree", label: "📁 Drive", render: renderDriveTree },
         { id: "dupes", label: "🧹 Dupes", render: renderDuplicatesSidebar },
       ],
@@ -1359,7 +1555,7 @@ window.AppUIReady.then(() => {
         { id: "details", label: "📋 Details", render: (h) => { detailEl = h; h.innerHTML = '<div class="cv-detail"><div class="cv-empty">Select a catalog album to view metadata and play.</div></div>'; } },
       ],
     },
-    content: { render: (h) => { mainEl = h; applyRoute(readRoute()); } },
+    content: { render: (h) => { mainEl = h; queueMicrotask(()=>applyRoute(readRoute())); } },
     statusbar: {},
   });
 

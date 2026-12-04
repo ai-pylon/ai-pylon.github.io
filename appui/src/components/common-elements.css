@@ -1,5 +1,16 @@
 /* AppUI Common Elements — reusable classes for page content. */
 
+/* Comments (AppUIComments) */
+.appui-comments{display:flex;flex-direction:column;gap:0;border-top:1px solid var(--border);padding-top:10px;margin-top:4px}
+.appui-comments-title{font-size:var(--font-sm,13px);font-weight:600;margin:0 0 8px}
+.appui-comment{padding:7px 10px;border-radius:var(--radius-sm,4px)}
+.appui-comment:hover{background:var(--bg-hover)}
+.appui-comment-reply{border-left:3px solid var(--border-strong,rgba(127,127,127,0.45));margin-left:calc(var(--depth,1)*20px);padding-left:8px}
+.appui-comment-meta{display:flex;gap:8px;align-items:baseline;margin-bottom:2px}
+.appui-comment-author{font-size:var(--font-xs,12px);font-weight:600}
+.appui-comment-date{font-size:11px;color:var(--text-muted)}
+.appui-comment-text{font-size:var(--font-sm,13px);line-height:1.5;margin:0;color:var(--text-primary)}
+
 /* Sidebar list items */
 .appui-list-item{padding:6px 8px;cursor:pointer;border-radius:var(--radius-sm,4px);margin:2px 0}
 .appui-list-item:hover,.appui-list-item.active{background:var(--bg-hover)}

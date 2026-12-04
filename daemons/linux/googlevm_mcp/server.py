@@ -24,8 +24,13 @@ from .oauth_routes import OAuthRoutes
 from .audit import RecordedMCP, SessionMiddleware, SDK2
 from .runtime import Runtime
 
+
+def _named(base, *rest):
+    """``base/pylon-server/...``."""
+    return base.joinpath('pylon-server', *rest)
+
 VERSION = '1.7.0'
-SERVICE = 'ai-pylon2-googlevm-mcp'
+SERVICE = 'pylon_mcp'
 
 
 class OwnerVerifier(TokenVerifier):
@@ -58,7 +63,7 @@ def _build_app(config, root, provider):
     files = importlib.import_module('googlevm_mcp.host_caps.files' if unrestricted else 'caps.files')
     terminal = importlib.import_module('googlevm_mcp.host_caps.terminal' if unrestricted else 'caps.terminal')
     download = importlib.import_module('caps.download')
-    data_root = Path.home() / 'ai-pylon2/mcp-data'
+    data_root = _named(Path.home(), 'mcp-data')
 
     def data_path(path):
         if not isinstance(path, str) or '\\' in path or '\x00' in path or Path(path).is_absolute() or '..' in Path(path).parts or '.pylon' in Path(path).parts:
@@ -74,10 +79,12 @@ def _build_app(config, root, provider):
     records = Runtime(config.get('runtime_dir') or root / 'state/runtime', unrestricted)
     from .jobs import Jobs
     jobs = Jobs(records.directory / 'jobs')
+    try:jobs._start_next_youtube()
+    except Exception:__import__('logging').getLogger(__name__).warning('YouTube queue recovery is deferred until the next job request')
     instructions = (
-        'Execute on the Google VM as its Linux user. Save durable results under ~/ai-pylon2/mcp-data '
-        'using vm.data.write; local ai-pylon2 can browse/fetch them into a workspace. '
-        'Downloads use ~/Downloads/ai-pylon2. Windows drives require a separate connection. '
+        'Execute on the Google VM as its Linux user. Save durable results under ~/pylon-server/mcp-data '
+        'using vm.data.write; local pylon-server can browse/fetch them into a workspace. '
+        'Downloads use ~/Downloads/pylon-server. Windows drives require a separate connection. '
         'Tool calls and full MCP traffic are recorded automatically. Optionally use vm.session.open '
         'and pass session_id to group calls; chat text is saved only if explicitly supplied. '
         'Use tool_create/tool_modify for versioned Python run(arguments,ctx) functions and tool_run to execute. '
@@ -91,7 +98,7 @@ def _build_app(config, root, provider):
     transport = dict(json_response=True, stateless_http=True,
         transport_security=TransportSecuritySettings(allowed_hosts=[hostname, '127.0.0.1:*', 'localhost:*'],
                                                      allowed_origins=[provider.issuer]))
-    mcp = RecordedMCP('Google VM', records=records, instructions=instructions,
+    mcp = RecordedMCP('pylon_mcp', records=records, instructions=instructions,
         token_verifier=OwnerVerifier(provider),
         auth=AuthSettings(issuer_url=AnyHttpUrl(provider.issuer),
                           resource_server_url=AnyHttpUrl(provider.resource), required_scopes=[provider.scope],
@@ -104,11 +111,11 @@ def _build_app(config, root, provider):
     async def vm_status(session_id: str = '') -> dict:
         """Read VM home, downloader availability, and MCP version."""
         return {'ok': True, 'service': SERVICE, 'version': VERSION, 'home': str(Path.home()),
-                'download_root': str(Path.home() / 'Downloads/ai-pylon2'), 'data_root': str(data_root)}
+                'download_root': str(_named(Path.home() / 'Downloads')), 'data_root': str(data_root)}
 
     @mcp.tool(name='vm.data.list', annotations=read)
     async def list_data(path: str = '', session_id: str = '') -> dict:
-        """List durable MCP results, relative to ~/ai-pylon2/mcp-data."""
+        """List durable MCP results, relative to ~/pylon-server/mcp-data."""
         target = await asyncio.to_thread(data_path, path)
         result = await asyncio.to_thread(files.listing, {'path': target}, cap_ctx)
         if result.get('ok'):
@@ -123,7 +130,7 @@ def _build_app(config, root, provider):
 
     @mcp.tool(name='vm.data.write', annotations=write)
     async def write_data(path: str, content: str, confirm: bool = False, session_id: str = '') -> dict:
-        """Persist UTF-8 results for local ai-pylon2 to fetch. Unrestricted mode needs no confirmation or size cap."""
+        """Persist UTF-8 results for local pylon-server to fetch. Unrestricted mode needs no confirmation or size cap."""
         target = await asyncio.to_thread(data_path, path)
         if not unrestricted and confirm is not True:
             return {'ok': True, 'dry_run': True, 'path': target}
@@ -179,7 +186,7 @@ def _build_app(config, root, provider):
 
     @mcp.tool(name='youtube_capture', annotations=write)
     async def capture_youtube(url: str, backend: str = 'auto', max_comments: int = 100,
-                              confirm: bool = False, session_id: str = '') -> dict:
+                              confirm: bool = False, session_id: str = '', language: str = '', download_video: bool = False, max_video_bytes: int = 67108864) -> dict:
         """Fetch information for a YouTube URL shared in the prompt: title, description, channel, thumbnail, captions and comments where available. Saves durable data/youtube/<video_id>/ on this VM, fetchable by personal/web-youtube locally through VIS. Returns a background job ID; poll vm.job.get. backend=auto/http/browser; max_comments=0 means all for HTTP capture. Missing or blocked components are reported, never fabricated."""
         from .youtube import video_id
         from .audit import CURRENT_SESSION, principal
@@ -189,7 +196,7 @@ def _build_app(config, root, provider):
         if backend not in ('auto','http','browser') or max_comments < 0:
             raise ValueError('backend must be auto/http/browser and max_comments nonnegative')
         job = await asyncio.to_thread(jobs.submit, {'kind':'youtube','url':url,'backend':backend,
-            'max_comments':max_comments,'data_root':str(data_root),'runtime_dir':str(records.directory)}, principal(), CURRENT_SESSION.get())
+            'max_comments':max_comments,'language':language,'download_video':download_video,'max_video_bytes':max_video_bytes,'data_root':str(data_root),'runtime_dir':str(records.directory)}, principal(), CURRENT_SESSION.get())
         return dict(job,video_id=identifier,path='data/youtube/'+identifier+'/capture.json',local_app='personal/web-youtube')
 
     from .evolution import register

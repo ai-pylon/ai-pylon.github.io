@@ -15,9 +15,11 @@ import tempfile
 import threading
 import time
 import urllib.request
+import urllib.parse
 
 ROOT = Path(__file__).resolve().parents[3]
-sys.path.insert(0, str(ROOT))
+SOURCE = ROOT if (ROOT/'pylon-server/fwk').is_dir() else None
+sys.path.insert(0, str(ROOT/'pylon-server' if SOURCE else ROOT))
 from framework import bundler
 from framework.cdp_client import CDP, find_browser
 from framework.page_assets import minify_javascript
@@ -27,6 +29,24 @@ class Handler(http.server.SimpleHTTPRequestHandler):
     minify = False
     def log_message(self, *args):
         pass
+
+    def translate_path(self, path):
+        if SOURCE:
+            parts=Path(urllib.parse.unquote(urllib.parse.urlsplit(path).path).lstrip('/')).parts
+            blocked=SOURCE/'__blocked_fixture_path__'
+            if '..' in parts:return str(blocked)
+            base=None;tail=()
+            if parts[:2]==('framework','appui'):base=SOURCE/'pylon-client/appui';tail=parts[2:]
+            elif parts[:1]==('appui',):base=SOURCE/'pylon-client/appui';tail=parts[1:]
+            elif parts[:1]==('dependencies',):base=SOURCE/'pylon-client/dependencies';tail=parts[1:]
+            elif len(parts)>=4 and parts[0]=='apps' and parts[3]=='page':
+                base=SOURCE/'pylon-client/pages'/parts[1]/parts[2];tail=parts[4:]
+                bundled=SOURCE/'pylon-server/api'/parts[1]/parts[2]/'page'
+                if any((bundled/n).is_file() for n in ('index.htm','index.html')):base=bundled
+            if base is not None:
+                target=base.joinpath(*tail).resolve()
+                return str(target if target.is_relative_to(base.resolve()) else blocked)
+        return super().translate_path(path)
 
     def do_GET(self):
         pathname = self.path.split("?")[0]

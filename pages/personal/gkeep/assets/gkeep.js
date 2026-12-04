@@ -83,9 +83,15 @@
         ? '<a class="gk-link" target="_blank" rel="noopener" href="' + esc(attrs.link_url) + '">' +
           esc(attrs.link_title || attrs.link_url) + " ↗</a>"
         : "";
+      var allUrls = extractUrls(r.content || "");
+      if (attrs.link_url && !allUrls.includes(attrs.link_url)) allUrls.unshift(attrs.link_url);
+      var hasUrls = allUrls.length > 0;
       var bar = '<div class="gk-docbar">' +
         '<div class="gk-docttl">' + (attrs.pinned ? "📌 " : "") + esc(r.title || "(note)") + "</div>" +
+        '<div class="gk-docbar-actions">' +
+        (hasUrls ? '<button class="gk-link gk-process-btn" id="gk-process" title="Dispatch URLs to web-* apps (YouTube → web-youtube, other → web_archive)">Process it (' + allUrls.length + ')</button>' : "") +
         '<button class="gk-link" id="gk-copy" title="Copy note text">Copy</button>' +
+        '</div>' +
         "</div>";
       var body = '<div class="gk-note">' +
         (labels ? '<div class="gk-lbls">' + labels + "</div>" : "") +
@@ -101,6 +107,10 @@
             navigator.clipboard.writeText(r.content || "");
           setStatus("Copied note text");
         } catch (e) {}
+      });
+      var processBtn = document.getElementById("gk-process");
+      if (processBtn) processBtn.addEventListener("click", function () {
+        processNoteUrls(r.content || "", attrs.link_url || "", processBtn);
       });
     });
   }
@@ -130,6 +140,38 @@
         row.addEventListener("click", function () { openNote(row.getAttribute("data-path"), null); });
       });
     });
+  }
+
+  // ---- URL extraction + downloader dispatch ------------------------------------
+  function extractUrls(text) {
+    var seen = new Set(), urls = [], re = /https?:\/\/[^\s<>"')\]]+/g, m;
+    while ((m = re.exec(String(text || ""))) !== null) {
+      var u = m[0].replace(/[.,;:!?]+$/, "");
+      if (!seen.has(u)) { seen.add(u); urls.push(u); }
+    }
+    return urls;
+  }
+  async function processNoteUrls(content, linkUrl, btn) {
+    var urls = extractUrls(content);
+    if (linkUrl && !urls.includes(linkUrl)) urls.unshift(linkUrl);
+    if (!urls.length) { setStatus("No HTTP(S) URLs found in this note."); return; }
+    btn.disabled = true; btn.textContent = "Dispatching…";
+    setStatus("⏳ Routing " + urls.length + " URL(s) via downloader…");
+    try {
+      var r = await fetch("/v1/apps/platform/downloader/queue", {
+        method: "POST", credentials: "same-origin",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ urls: urls, confirm: true })
+      }).then(function (res) { return res.json(); });
+      if (r && r.ok) {
+        setStatus("✓ Queued " + (r.queued || 0) + "/" + urls.length + " URL(s) for capture");
+      } else {
+        setStatus("⚠ Dispatch failed: " + ((r && (r._error || r.error)) || "unknown"));
+      }
+    } catch (e) {
+      setStatus("⚠ Dispatch error: " + (e.message || e));
+    }
+    btn.disabled = false; btn.textContent = "Process it (" + urls.length + ")";
   }
 
   var _urlJobs = new Map();

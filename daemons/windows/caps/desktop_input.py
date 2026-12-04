@@ -307,7 +307,12 @@ def window_from_pid(args, ctx):
         return {"ok": False, "error": str(exc), "error_category": "unavailable"}
 
 
-METHODS = {"status": status, "type": type, "key": key, "mouse": mouse,
+def open_folder(args,ctx):
+    from . import _folder_window
+    try:return _folder_window.open_folder(args,ctx,foreground)
+    except Exception as exc:return {'ok':False,'error':str(exc),'error_category':'unavailable'}
+
+METHODS = {"open_folder":open_folder, "status": status, "type": type, "key": key, "mouse": mouse,
            "window_rect": window_rect, "foreground": foreground,
            "window_from_pid": window_from_pid}
 CAPABILITY = "cap:desktop.input"

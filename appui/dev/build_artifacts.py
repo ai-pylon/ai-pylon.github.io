@@ -11,9 +11,28 @@ from pathlib import Path
 import sys
 import re
 
-ROOT = Path(__file__).resolve().parents[3]
+WORKSPACE = Path(__file__).resolve().parents[3]
+SOURCE = (WORKSPACE/'pylon-server/fwk').is_dir()
+ROOT = WORKSPACE/'pylon-server' if SOURCE else WORKSPACE
+APPUI = Path(__file__).resolve().parents[1]
+OUTPUT_ROOT = APPUI.parent if SOURCE else ROOT
 sys.path.insert(0, str(ROOT))
 from framework.page_assets import build
+
+
+def mirror_path(raw):
+    parts=Path(raw).parts
+    if SOURCE and len(parts)>=5 and parts[0]=='apps' and parts[3]=='page':
+        return OUTPUT_ROOT/'pages'/parts[1]/parts[2]/Path(*parts[4:])
+    return OUTPUT_ROOT/raw
+
+
+def mirror_enabled(raw):
+    parts=Path(raw).parts
+    if len(parts)>=5 and parts[0]=='apps' and parts[3]=='page':
+        owner=OUTPUT_ROOT/'pages'/parts[1]/parts[2] if SOURCE else OUTPUT_ROOT.joinpath(*parts[:3])
+        return owner.is_dir()
+    return True
 
 
 def versioned_loader(appui):
@@ -38,7 +57,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--check", action="store_true", help="report drift without writing artifacts")
     args = parser.parse_args()
-    appui = ROOT / "framework/appui"
+    appui = APPUI
     manifest = appui / "artifacts.json"
     spec = json.loads(manifest.read_text(encoding="utf-8"))
     failures = []
@@ -48,19 +67,19 @@ def main():
             raise ValueError(f"Missing declaration: {output}")
         body, _ = result
         destinations = [appui / output]
-        destinations += [ROOT / mirror for mirror in spec.get("mirrors", {}).get(output, [])]
+        destinations += [mirror_path(mirror) for mirror in spec.get("mirrors", {}).get(output, []) if mirror_enabled(mirror)]
         for destination in destinations:
             destination = destination.resolve()
-            if not destination.is_relative_to(ROOT):
+            if not destination.is_relative_to(OUTPUT_ROOT):
                 raise ValueError(f"Artifact destination outside repository: {destination}")
             if destination.is_file() and destination.read_bytes() == body:
                 continue
             if args.check:
-                failures.append(str(destination.relative_to(ROOT)))
+                failures.append(str(destination.relative_to(OUTPUT_ROOT)))
             else:
                 destination.parent.mkdir(parents=True, exist_ok=True)
                 destination.write_bytes(body)
-                print(f"Built {destination.relative_to(ROOT)}")
+                print(f"Built {destination.relative_to(OUTPUT_ROOT)}")
     if failures:
         print("Artifact drift:\n" + "\n".join(failures), file=sys.stderr)
         return 1

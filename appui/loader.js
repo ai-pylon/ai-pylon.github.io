@@ -42,7 +42,7 @@ window.AppUIAssets = window.AppUIAssets || {};
 
   /* Bundle definitions — also read by the server-side bundler. */
   /* BUNDLES_START */
-  var _fwVersion = '785cc6ddb4ffba20';
+  var _fwVersion = '78dd7806dd56d743';
   var _bundleDefs = {
     'foundationCore': [
       '/appui/src/foundation/storage.js',
@@ -505,6 +505,9 @@ window.AppUIAssets = window.AppUIAssets || {};
     'article': [
       '/appui/src/components/article.js'
     ],
+    'comments': [
+      '/appui/src/components/comments.js'
+    ],
     'codemirror': [
       '/appui/lib/codemirror/codemirror.min.js',
       '/appui/lib/codemirror/addon-overlay.min.js',
@@ -719,6 +722,9 @@ window.AppUIAssets = window.AppUIAssets || {};
     "foundation"
   ],
   "article": [
+    "foundation"
+  ],
+  "comments": [
     "foundation"
   ],
   "foundation": [

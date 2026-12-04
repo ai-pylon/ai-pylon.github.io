@@ -58,10 +58,10 @@ class ServeModeTest(unittest.TestCase):
         self.assertEqual(env['X'], '1')
 
     def test_normalize_framework_url(self):
-        self.assertEqual(serve_mode.DEFAULT_CENTRAL_HOST, 'pylon-server.duckdns.org')
-        self.assertEqual(serve_mode.DEFAULT_CENTRAL_WS_URL, 'wss://pylon-server.duckdns.org/agent')
-        self.assertEqual(serve_mode.normalize_framework_url('pylon-server.duckdns.org'), 'wss://pylon-server.duckdns.org/agent')
-        self.assertEqual(serve_mode.normalize_framework_url('https://pylon-server.duckdns.org/'), 'wss://pylon-server.duckdns.org/agent')
+        self.assertEqual(serve_mode.DEFAULT_CENTRAL_HOST, 'ai-pylon.duckdns.org')
+        self.assertEqual(serve_mode.DEFAULT_CENTRAL_WS_URL, 'wss://ai-pylon.duckdns.org/agent')
+        self.assertEqual(serve_mode.normalize_framework_url('ai-pylon.duckdns.org'), 'wss://ai-pylon.duckdns.org/agent')
+        self.assertEqual(serve_mode.normalize_framework_url('https://ai-pylon.duckdns.org/'), 'wss://ai-pylon.duckdns.org/agent')
         self.assertEqual(serve_mode.normalize_framework_url('127.0.0.1:8910'), 'ws://127.0.0.1:8910/agent')
         self.assertEqual(serve_mode.normalize_framework_url('wss://h/x/agent'), 'wss://h/x/agent')
         with self.assertRaises(ValueError):

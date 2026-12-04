@@ -67,12 +67,12 @@ _STANDALONE_HTML = """<!doctype html>
   <section class="card" id="central-card">
     <h2>Central Server (Client Mode)</h2>
     <form class="form" id="central-form">
-      <label class="field">Central Server Host / URL<input id="f-server" name="central_server" required placeholder="pylon-server.duckdns.org"></label>
+      <label class="field">Central Server Host / URL<input id="f-server" name="central_server" required placeholder="ai-pylon.duckdns.org"></label>
       <label class="field">Endpoint ID (optional)<input id="f-endpoint" name="endpoint_id" placeholder="win-local"></label>
       <label class="field">Agent Token (optional, write-only)<input id="f-token" name="token" type="password" autocomplete="off" placeholder="leave blank to keep existing"></label>
       <button class="primary" type="submit">Save &amp; Reconnect</button>
     </form>
-    <div class="muted" id="central-msg">Enter a hostname (e.g. pylon-server.duckdns.org) or full wss://.../agent URL.</div>
+    <div class="muted" id="central-msg">Enter a hostname (e.g. ai-pylon.duckdns.org) or full wss://.../agent URL.</div>
   </section>
   <div class="grid">
     <section class="card"><h2>Daemon</h2><div class="kv" id="daemon-kv"></div></section>
@@ -104,7 +104,7 @@ async function load(){
     ]);
     document.getElementById('channel-kv').innerHTML=kv([
       ['Connected',ch.connected?'yes':'no'],['Framework',ch.framework_url||'—'],
-      ['Central Host',cb.central_origin||'https://pylon-server.duckdns.org'],
+      ['Central Host',cb.central_origin||'https://ai-pylon.duckdns.org'],
       ['Central Ver',(cb.gateway_version||'—')+(cb.stack_version?' / '+cb.stack_version:'')+(cb.build?' ('+cb.build+')':'')],
       ['Reconnects',ch.reconnects||0],['Last Error',ch.last_error||'—']
     ]);

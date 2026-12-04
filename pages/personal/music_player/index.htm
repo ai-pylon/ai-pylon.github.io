@@ -4,6 +4,7 @@
   <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="app-template" content="1.1.0">
   <title>Music Player — pylon-server</title>
   <script src="/appui/loader.js"></script><script>AppUIAssets.loadCss();</script>
+<link rel="stylesheet" href="assets/library_features.css?v=1">
 </head>
 <body data-auto-init="false" data-page-id="personal-music-player" data-page-title="Music Player">
   <nav id="app-menubar" class="ai-app-menu"></nav>
@@ -13,9 +14,10 @@
     <aside id="app-right" class="ai-app-right"></aside>
   </div>
   <footer id="app-statusbar" class="ai-app-status"></footer>
-  <script>window.APPUI_BUNDLES=window.APPUI_BUNDLES||{};['foundation','shell','tree','dialog'].forEach(b=>window.APPUI_BUNDLES[b]='/appui/bundle/'+b+'.js');window.AppUIReady=AppUIAssets.load('foundation','shell','tree','dialog');</script>
+  <script>window.APPUI_BUNDLES=window.APPUI_BUNDLES||{};['foundation','shell','tree','dialog'].forEach(b=>window.APPUI_BUNDLES[b]='/appui/bundle/'+b+'.js');window.AppUIReady=AppUIAssets.load('foundation','shell','tree','dialog','contextMenu','virtualScroll');</script>
   <script src="/appui/src/components/catalog-view.js?v=2"></script>
-  <script src="assets/music_sidebar.js?v=5"></script>
-  <script src="assets/app.js?v=6"></script>
+  <script src="assets/music_sidebar.js?v=13"></script>
+  <script src="assets/library_features.js?v=1"></script>
+  <script src="assets/app.js?v=19"></script>
 </body>
 </html>

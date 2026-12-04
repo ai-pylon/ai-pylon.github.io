@@ -31,3 +31,12 @@ Windows endpoint. The enrollment owner explicitly grants this capability;
 DriveManager additionally requires a host-local device pin. Only fixed
 bounded raster OCR and a local executable-availability probe are implemented.
 See apps/file/drive_manager/docs/DESKTOP_WORKER_STATUS.md for setup and tests.
+
+Windows packages report a source fingerprint and support the existing local
+`daemon_update.py` supervisor. Its opt-in session holds new calls, drains
+in-flight work, and exits without reconnecting when maintenance stops the child.
+Use reviewed immutable packages and retain the current source for rollback;
+the supervisor controls only its own passive child, never an unrelated running
+daemon. Native Windows OCR/update/rollback acceptance is recorded in Drive
+Manager's `docs/ACCEPTANCE_2026-11-30.md`; production enrollment and device pins
+remain separate owner choices.

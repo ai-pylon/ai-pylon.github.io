@@ -1,8 +1,12 @@
 /* Private endpoint discovery and SharedWorker/direct-SSE transport for EventBus. */
 window._AppUIEventBusTransport = {
   async connect(bus) {
-    bus._eventsBase = (typeof AppUIDaemonPorts !== 'undefined')
-      ? await AppUIDaemonPorts.urlAsync('apps/events') : '';
+    // Use the same resolved API origin/prefix as normal AppUI requests. The
+    // gateway and its child framework have different ports; direct child-port
+    // EventSource requests otherwise fail browser CORS and bypass the gateway.
+    bus._eventsBase = (typeof AppUIApi!=='undefined' && typeof AppUIApi.resolvePath==='function' && /^https?:$/.test(location.protocol))
+      ? new URL(AppUIApi.resolvePath('/v1/events'),location.href).href
+      : (typeof AppUIDaemonPorts!=='undefined' ? await AppUIDaemonPorts.urlAsync('apps/events') : '');
     // close() may have been called during the await above; do not open a
     // connection for an already-closed bus.
     if (bus._closed) return;

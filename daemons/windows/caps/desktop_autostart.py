@@ -3,8 +3,8 @@
 Endpoint-bound: toggles whether the ai-pylon2 stack (supervisor = framework +
 daemon) starts automatically when the user logs into Windows, via the standard
 per-user HKCU ...\\CurrentVersion\\Run registry value (no admin needed; the v1
-tray's "Autostart at Login" equivalent). The command it registers launches
-start.bat quietly from the repo root.
+tray's "Autostart at Login" equivalent). The command selects the durable installation run_server.cmd; legacy standalone
+launchers remain supported. It never prefers a generated runtime over that home.
 
 Methods:
   status()   -> {ok, enabled, command, repo_root}
@@ -33,31 +33,26 @@ _LAUNCHER = os.path.join("daemons", "windows", "run-server.cmd")
 
 
 def _repo_root():
-    """Repo root = the dir holding start.bat, found by walking up from this cap
-    file (daemons/windows/caps/ -> repo root is 3 up). Fall back to cwd."""
-    here = os.path.dirname(os.path.abspath(__file__))
-    p = here
-    for _ in range(6):
-        if os.path.isfile(os.path.join(p, "start.bat")) or os.path.isfile(os.path.join(p, _LAUNCHER)):
-            return p
-        parent = os.path.dirname(p)
-        if parent == p:
-            break
-        p = parent
+    """Prefer the durable installation entrypoint over generated runtime launchers."""
+    from pathlib import Path
+    parents = list(Path(__file__).resolve().parents)
+    for p in parents:
+        if any((p / name).is_file() for name in ('run_server.cmd', 'cli/run_server.cmd')) and (p / 'pylon-server' / 'install').is_dir():
+            return str(p)
+    for p in parents:
+        if (p / _LAUNCHER).is_file() or (p / 'start.bat').is_file():
+            return str(p)
     return os.getcwd()
 
 
 def _command():
-    """The autostart command: launch start.bat --quiet from the repo root in a
-    hidden window (cmd /c start "" /min). Quoted for paths with spaces."""
     root = _repo_root()
-    launcher = os.path.join(root, _LAUNCHER)
-    if os.path.isfile(launcher):        # pylon-server: the daemon in server mode
-        return 'cmd /c start "" /min "%s"' % launcher
-    bat = os.path.join(root, "start.bat")
-    # `start "" /min` launches minimized + detached so login isn't blocked; --quiet
-    # sends child output to data\_*.log instead of a console.
-    return 'cmd /c start "" /min "%s" --quiet' % bat
+    for relative in ('run_server.cmd', os.path.join('cli', 'run_server.cmd'), _LAUNCHER, 'start.bat'):
+        launcher = os.path.join(root, relative)
+        if os.path.isfile(launcher):
+            suffix = ' --quiet' if relative == 'start.bat' else ''
+            return 'cmd /c start "" /min "%s"%s' % (launcher, suffix)
+    raise FileNotFoundError('No installed server launcher; run workspace setup first')
 
 
 def _read():
@@ -76,15 +71,19 @@ def status(args, ctx):
     if not _WIN:
         return {"ok": False, "error": "autostart is Windows-only", "error_category": "unavailable"}
     cur = _read()
-    return {"ok": True, "enabled": cur is not None, "command": cur or _command(),
+    try:
+        command = cur or _command()
+    except OSError:
+        return {"ok": False, "enabled": cur is not None, "error": "Installed server launcher unavailable; run setup", "error_category": "unavailable"}
+    return {"ok": True, "enabled": cur is not None, "command": command,
             "repo_root": _repo_root()}
 
 
 def enable(args, ctx):
     if not _WIN:
         return {"ok": False, "error": "autostart is Windows-only", "error_category": "unavailable"}
-    cmd = _command()
     try:
+        cmd = _command()
         with winreg.CreateKey(winreg.HKEY_CURRENT_USER, _RUN_KEY) as k:
             winreg.SetValueEx(k, _VALUE_NAME, 0, winreg.REG_SZ, cmd)
     except OSError as exc:

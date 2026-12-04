@@ -65,11 +65,11 @@ def list_captures(data_root):
 
 def summary(bundle):
     meta=bundle.get('metadata',{})
-    return {'video_id':bundle['video_id'],'title':meta.get('title') or bundle['video_id'],'channel':meta.get('channel',''),
+    return {'video_id':bundle['video_id'],'title':meta.get('title') or bundle['video_id'],'channel':meta.get('channel',''),'viewCount':meta.get('viewCount'),'thumbnail':meta.get('image'),
         'url':bundle['url'],'updated':bundle.get('updated',''),'state':bundle.get('state','unknown'),
         'caption_tracks':len(bundle.get('captions',[])),'comment_count':len(bundle.get('comments',[])),
         'warnings':bundle.get('warnings',[]),'path':'data/youtube/'+bundle['video_id']+'/capture.json',
-        'sha256':hashlib.sha256(json.dumps(bundle,sort_keys=True,ensure_ascii=False).encode()).hexdigest()}
+        'video_file':bundle.get('video_file'),'video_bytes':bundle.get('video_bytes'),'comment_count_captured':len(bundle.get('comments',[])),'comment_count_total':meta.get('commentCount'),'sha256':hashlib.sha256(json.dumps(bundle,sort_keys=True,ensure_ascii=False).encode()).hexdigest()}
 
 
 def get_capture(data_root, identifier):
@@ -77,10 +77,12 @@ def get_capture(data_root, identifier):
     return json.loads((Path(data_root)/'youtube'/vid/'capture.json').read_text(encoding='utf-8'))
 
 
-def capture(url, data_root, backend='auto', max_comments=100):
+def capture(url, data_root, backend='auto', max_comments=100, language='', download_video=False, max_video_bytes=67108864):
     vid=video_id(url); canonical='https://www.youtube.com/watch?v='+vid
     if backend not in ('auto','http','browser'):raise ValueError('backend must be auto, http or browser')
     if max_comments<0:raise ValueError('max_comments must be nonnegative; zero means all')
+    if language and not re.fullmatch(r'[A-Za-z]{2,3}(?:[-_][A-Za-z0-9]+)*',language):raise ValueError('Invalid caption language')
+    if type(download_video) is not bool or not 1048576 <= int(max_video_bytes) <= 536870912:raise ValueError('Invalid video download budget')
     directory=Path(data_root)/'youtube'/vid;directory.mkdir(parents=True,exist_ok=True)
     # Serialize only captures of the same video across independent VM jobs.
     with (directory/'.capture.lock').open('a') as lock:
@@ -88,7 +90,7 @@ def capture(url, data_root, backend='auto', max_comments=100):
             import fcntl
             fcntl.flock(lock,fcntl.LOCK_EX)
         previous=get_capture(data_root,vid) if (directory/'capture.json').exists() else {}
-        bundle={'version':1,'video_id':vid,'url':canonical,'updated':now(),'state':'running','metadata':{},'captions':[], 'comments':[], 'warnings':[], 'components':{},'engine':backend,'options':{'max_comments':max_comments}}
+        bundle={'version':1,'video_id':vid,'url':canonical,'updated':now(),'state':'running','metadata':{},'captions':[], 'comments':[], 'warnings':[], 'components':{},'engine':backend,'options':{'max_comments':max_comments,'language':language,'download_video':download_video,'max_video_bytes':int(max_video_bytes)}}
         def save():
             bundle['updated']=now();atomic_json(directory/'capture.json',bundle)
         save()
@@ -98,7 +100,7 @@ def capture(url, data_root, backend='auto', max_comments=100):
             bundle['components']['metadata']='oembed';save()
         except Exception as exc:bundle['warnings'].append('Metadata: '+str(exc))
         if backend in ('auto','http'):
-            try: _http(bundle,max_comments)
+            try: _http(bundle,max_comments,directory)
             except Exception as exc:bundle['warnings'].append('HTTP extraction: '+str(exc))
             save()
         if backend=='browser' or (backend=='auto' and not bundle.get('captions')):
@@ -131,7 +133,7 @@ def capture(url, data_root, backend='auto', max_comments=100):
         return dict(summary(bundle),ok=bundle['state']!='failed',saved_to=str(directory),components=bundle['components'])
 
 
-def _http(bundle,max_comments):
+def _http(bundle,max_comments,directory=None):
     from yt_dlp import YoutubeDL
     class Logger:
         def debug(self,message):pass
@@ -140,11 +142,27 @@ def _http(bundle,max_comments):
     options={'quiet':True,'no_warnings':True,'logger':Logger(),'skip_download':True,'format':'best','noplaylist':True,'ignore_no_formats_error':True,
         'socket_timeout':20,'retries':1,'extractor_retries':1,'getcomments':True,
         'extractor_args':{'youtube':{'max_comments':[str(max_comments) if max_comments else 'all']}}}
-    import importlib.util
-    spec=importlib.util.find_spec('playwright')
-    node=Path(spec.origin).parent/'driver'/'node' if spec and spec.origin else None
-    if node and node.exists():options['js_runtimes']={'node':{'path':str(node)}}
-    with YoutubeDL(options) as ydl:info=ydl.extract_info(bundle['url'],download=False)
+    import os,shutil
+    deno=os.environ.get('PYLON_DENO') or shutil.which('deno') or str(Path.home()/'.local/bin/deno')
+    if Path(deno).is_file():options['js_runtimes']={'deno':{'path':deno}}
+    else:
+        import importlib.util
+        spec=importlib.util.find_spec('playwright')
+        node=Path(spec.origin).parent/'driver'/'node' if spec and spec.origin else None
+        if node and node.exists():options['js_runtimes']={'node':{'path':str(node)}}
+    requested=bundle.get('options',{}).get('download_video',False)
+    if requested:
+        maximum=bundle['options']['max_video_bytes']
+        def bounded(progress):
+            if int(progress.get('downloaded_bytes') or 0)>maximum:raise RuntimeError('Video exceeds the reviewed download budget')
+        options.update(skip_download=False,format='best[height<=360][ext=mp4]/best[height<=360]/best',max_filesize=maximum,outtmpl=str(Path(directory)/'video.%(ext)s'),progress_hooks=[bounded])
+    with YoutubeDL(options) as ydl:
+        info=ydl.extract_info(bundle['url'],download=requested)
+        if requested and info:
+            media=Path(ydl.prepare_filename(info))
+            if not media.is_file() or not 0<media.stat().st_size<=maximum:raise RuntimeError('Requested bounded video file was not saved')
+            bundle.update(video_file=media.name,video_bytes=media.stat().st_size,video_sha256=hashlib.sha256(media.read_bytes()).hexdigest())
+            bundle['components']['video']='downloaded'
     if not info:raise RuntimeError('YouTube returned no video information')
     bundle['metadata'].update({key:value for key,value in {
         'title':info.get('title'),'description':info.get('description'),'channel':info.get('channel') or info.get('uploader'),
@@ -154,7 +172,8 @@ def _http(bundle,max_comments):
     bundle['components']['metadata']='yt-dlp';bundle['components']['comments']='captured' if bundle['comments'] else 'none_returned'
     for automatic,key in [(False,'subtitles'),(True,'automatic_captions')]:
         for language,formats in (info.get(key) or {}).items():
-            if language.split('-')[0] not in ('ko','en') or language.endswith('-orig'):continue
+            selected=bundle.get('options',{}).get('language','')
+            if selected and language.split('-')[0] not in {selected.split('-')[0],'en'}:continue
             track=next((item for item in formats if item.get('ext')=='json3'),None)
             if not track or parse_qs(urlsplit(track['url']).query).get('tlang'):continue
             try:
@@ -162,7 +181,7 @@ def _http(bundle,max_comments):
                 segments=[{'startMs':e.get('tStartMs',0),'endMs':e.get('tStartMs',0)+e.get('dDurationMs',0),
                            'text':''.join(s.get('utf8','') for s in e.get('segs',[])).strip()} for e in raw.get('events',[]) if e.get('segs')]
                 segments=[s for s in segments if s['text']]
-                if segments:bundle['captions'].append({'language':language,'automatic':automatic,'segments':segments,'text':'\n'.join(s['text'] for s in segments)})
+                if segments:bundle['captions'].append({'language':language.removesuffix('-orig'),'automatic':automatic,'segments':segments,'text':'\n'.join(s['text'] for s in segments)})
             except Exception as exc:bundle['warnings'].append('Captions '+language+': '+str(exc))
 
 
