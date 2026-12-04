@@ -105,6 +105,25 @@
       ]
     },
     {
+      "id": "file/video",
+      "group": "file",
+      "name": "video",
+      "title": "Video tools",
+      "category": "file",
+      "description": "Shared local video details, thumbnails and timestamped screenshots; original media stays read only.",
+      "tags": [],
+      "workspace": {
+        "role": "utility"
+      },
+      "api": "/v1/apps/file/video",
+      "has_api": true,
+      "page": "/pages/file/video/",
+      "has_page": true,
+      "needs_apps": [
+        "platform/work_runner"
+      ]
+    },
+    {
       "id": "knowledge/vis",
       "group": "knowledge",
       "name": "vis",
@@ -192,14 +211,14 @@
         "platform/page_automation",
         "platform/credential",
         "system/notify",
-        "personal/googlevm",
+        "personal/google_vm",
         "personal/web_archive"
       ]
     },
     {
-      "id": "personal/googlevm",
+      "id": "personal/google_vm",
       "group": "personal",
-      "name": "googlevm",
+      "name": "google_vm",
       "title": "Google VM",
       "category": "personal/cloud",
       "description": "Manage Google Compute Engine instances through the official API.",
@@ -209,41 +228,15 @@
       "workspace": {
         "role": "infra"
       },
-      "api": "/v1/apps/personal/googlevm",
+      "api": "/v1/apps/personal/google_vm",
       "has_api": true,
-      "page": "/pages/personal/googlevm/",
+      "page": "/pages/personal/google_vm/",
       "has_page": true,
       "needs_apps": [
         "platform/auth_http",
         "platform/credential",
         "platform/auth_ssh",
         "system/terminal"
-      ]
-    },
-    {
-      "id": "personal/googlevm_mcp",
-      "group": "personal",
-      "name": "googlevm_mcp",
-      "title": "pylon_mcp",
-      "category": "personal/cloud",
-      "description": "Deploy and manage the authenticated MCP endpoint on Google VM: service controls, logs, OAuth connection details and VM tools.",
-      "tags": [
-        "google-vm"
-      ],
-      "workspace": {
-        "role": "provider"
-      },
-      "api": "/v1/apps/personal/googlevm_mcp",
-      "has_api": true,
-      "page": "/pages/personal/googlevm_mcp/",
-      "has_page": true,
-      "needs_apps": [
-        "platform/auth_ssh",
-        "platform/auth_http",
-        "platform/credential",
-        "personal/googlevm",
-        "platform/work_runner",
-        "file/vfs"
       ]
     },
     {
@@ -296,7 +289,8 @@
       "needs_apps": [
         "platform/downloader",
         "platform/auth_http",
-        "platform/work_runner"
+        "platform/work_runner",
+        "file/video"
       ]
     },
     {
@@ -459,7 +453,7 @@
       "page": "/pages/personal/web-youtube/",
       "has_page": true,
       "needs_apps": [
-        "personal/googlevm_mcp",
+        "personal/google_vm_mcp",
         "file/vfs",
         "platform/work_runner",
         "personal/web_archive",
@@ -729,7 +723,7 @@
       "name": "deploy",
       "title": "Deploy",
       "category": "platform/operations",
-      "description": "Brings pylon-server up on an endpoint. AppForge: a signed snapshot of only the aiweb foundation (main.py, pyproject.toml, framework/aiweb) is pushed to GitLab, AppForge builds and deploys it, then the framework, browser dependencies and apps are uploaded over HTTP and hot-plugged. Google VM: personal/googlevm starts the VM, the foundation is installed over SSH as a user service, then the same upload; the Linux daemon can take over as the bootstrap. Local (Windows): the daemon at login. The apps sent are the committed ones plus those the launchpad's deployment rules allow for the target.",
+      "description": "Brings pylon-server up on an endpoint. AppForge: a signed snapshot of only the aiweb foundation (main.py, pyproject.toml, framework/aiweb) is pushed to GitLab, AppForge builds and deploys it, then the framework, browser dependencies and apps are uploaded over HTTP and hot-plugged. Google VM: personal/google_vm starts the VM, the foundation is installed over SSH as a user service, then the same upload; the Linux daemon can take over as the bootstrap. Local (Windows): the daemon at login. The apps sent are the committed ones plus those the launchpad's deployment rules allow for the target.",
       "tags": [
         "work-admin"
       ],
@@ -743,7 +737,7 @@
       "needs_apps": [
         "platform/auth_http",
         "platform/auth_ssh",
-        "personal/googlevm",
+        "personal/google_vm",
         "system/resources",
         "file/vfs",
         "platform/credential",

@@ -528,6 +528,9 @@ def _render_launcher_html(base_path: str, api_origin: str) -> str:
       if (app.hosting === 'server' && app.page) {{
         return app.page.startsWith('http') ? app.page : (origin + app.page);
       }}
+      if (origin && origin !== DEFAULT_VM && /^http:\/\/(?:127\.0\.0\.1|localhost|\[::1\])(?::|$)/i.test(origin)) {{
+        return origin + '/apps/' + app.id + '/';
+      }}
       return BASE + app.page + '?server=' + encodeURIComponent(origin);
     }}
 
