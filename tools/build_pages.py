@@ -855,6 +855,24 @@ def _render_launcher_html(base_path: str, api_origin: str) -> str:
         }} catch (_) {{}}
       }}
 
+      // Merge private server app packs (pylon-apps-*) when authenticated or local
+      try {{
+        const tok = (getTokens()[origin] || '');
+        const isLocal = /^http:\/\/(?:127\.0\.0\.1|localhost|\[::1\])(?::|$)/i.test(origin);
+        if (tok || isLocal) {{
+          const hdrs = tok ? {{ 'Authorization': 'Bearer ' + tok }} : {{}};
+          const pkRes = await fetch(origin + '/catalogs/packs.json', {{ mode: 'cors', headers: hdrs }});
+          if (pkRes.ok) {{
+            const pk = await pkRes.json();
+            if (Array.isArray(pk.apps) && pk.apps.length) {{
+              const byId = new Map(apps.map(a => [a.id, a]));
+              for (const a of pk.apps) if (a && a.id) byId.set(a.id, a);
+              apps = [...byId.values()].sort((x, y) => String(x.id).localeCompare(String(y.id)));
+            }}
+          }}
+        }}
+      }} catch (_) {{}}
+
       serverState.set(origin, {{ origin, name, status, detail, catalogUrl, apps, enabledSet }});
       renderTree();
       tryRestoreSelection(origin, apps);
