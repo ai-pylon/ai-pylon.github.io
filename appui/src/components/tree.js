@@ -87,7 +87,9 @@ const AppUITree = (function() {
     const urlRoute = opts.urlRoute !== undefined
       ? !!opts.urlRoute
       : !!(container.closest && container.closest('#app-left, .ai-app-left'));
-    const urlParam = String(opts.urlParam || 'tree');
+    const _domParam = (container.dataset && container.dataset.urlParam)
+      || (container.id && /^[A-Za-z0-9_.-]+$/.test(container.id) ? container.id : '');
+    const urlParam = String(opts.urlParam || _domParam || 'tree');
     let _restoringRoute = false;
     let _didInitialRoute = false;
 

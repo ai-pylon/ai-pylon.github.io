@@ -531,14 +531,51 @@ def _render_launcher_html(base_path: str, api_origin: str) -> str:
       return BASE + app.page + '?server=' + encodeURIComponent(origin);
     }}
 
-    function selectApp(origin, app, pushHash) {{
+    function parseTreeRoute() {{
+      const qs = new URLSearchParams(location.search);
+      let server = normalizeOrigin(qs.get('server') || '');
+      let appId = (qs.get('tree') || '').trim();
+      if (!appId && location.hash && location.hash.length > 1) {{
+        // Backwards-compatible fallback for legacy #<encoded-origin>/<group>/<app> links
+        const raw = location.hash.slice(1);
+        const idx = raw.indexOf('/');
+        if (idx > 0) {{
+          const candOrigin = normalizeOrigin(decodeURIComponent(raw.slice(0, idx)));
+          if (candOrigin) {{
+            if (!server) server = candOrigin;
+            appId = raw.slice(idx + 1).trim();
+          }} else {{
+            appId = raw.replace(/^\/+/, '').trim();
+          }}
+        }}
+      }}
+      return {{ server, appId }};
+    }}
+
+    function syncTreeRouteUrl(origin, appId, replace) {{
+      const treeEl = document.getElementById('tree');
+      const param = (treeEl && (treeEl.dataset.urlParam || treeEl.id)) || 'tree';
+      const qs = new URLSearchParams(location.search);
+      if (origin && origin !== DEFAULT_VM) qs.set('server', origin);
+      else qs.delete('server');
+      if (appId) qs.set(param, appId);
+      else qs.delete(param);
+      const qstr = qs.toString();
+      const next = location.pathname + (qstr ? '?' + qstr : '');
+      const cur = location.pathname + location.search + location.hash;
+      if (next !== cur) {{
+        try {{ history[replace ? 'replaceState' : 'pushState'](null, '', next); }} catch (_) {{}}
+      }}
+    }}
+
+    function selectApp(origin, app, pushRoute) {{
       if (!origin || !app || !app.page) return;
       activeKey = origin + '::' + app.id;
       try {{
         localStorage.setItem(LAST_SEL_KEY, JSON.stringify({{ origin, id: app.id }}));
         localStorage.setItem(LEGACY_SERVER_KEY, origin);
       }} catch (_) {{}}
-      if (pushHash) history.replaceState(null, '', '#' + encodeURIComponent(origin) + '/' + app.id);
+      if (pushRoute) syncTreeRouteUrl(origin, app.id, false);
 
       const url = appUrlFor(origin, app);
       const st = serverState.get(origin);
@@ -825,14 +862,41 @@ def _render_launcher_html(base_path: str, api_origin: str) -> str:
 
     function tryRestoreSelection(origin, apps) {{
       if (activeKey) return;
+      const route = parseTreeRoute();
+      if (route.appId) {{
+        const targetOrigin = route.server || DEFAULT_VM;
+        if (origin === targetOrigin) {{
+          const hit = apps.find(a => a.id === route.appId && a.has_page);
+          if (hit) {{
+            selectApp(origin, hit, false);
+            syncTreeRouteUrl(origin, hit.id, true);
+            return;
+          }}
+        }}
+        return;
+      }}
       try {{
         const saved = JSON.parse(localStorage.getItem(LAST_SEL_KEY) || 'null');
         if (saved && saved.origin === origin) {{
           const found = apps.find(a => a.id === saved.id && a.has_page);
-          if (found) selectApp(origin, found, false);
+          if (found) {{
+            selectApp(origin, found, false);
+            syncTreeRouteUrl(origin, found.id, true);
+          }}
         }}
       }} catch (_) {{}}
     }}
+
+    window.addEventListener('popstate', () => {{
+      const route = parseTreeRoute();
+      if (!route.appId) return;
+      const targetOrigin = route.server || DEFAULT_VM;
+      const st = serverState.get(targetOrigin);
+      if (st && Array.isArray(st.apps)) {{
+        const hit = st.apps.find(a => a.id === route.appId && a.has_page);
+        if (hit) selectApp(targetOrigin, hit, false);
+      }}
+    }});
 
     function addServer(rawOrigin) {{
       const norm = normalizeOrigin(rawOrigin);
