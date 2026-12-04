@@ -531,6 +531,16 @@ def _render_launcher_html(base_path: str, api_origin: str) -> str:
       return BASE + app.page + '?server=' + encodeURIComponent(origin);
     }}
 
+    function openTabUrlFor(origin, app) {{
+      if (app.hosting === 'server' && app.page) {{
+        return app.page.startsWith('http') ? app.page : (origin + app.page);
+      }}
+      if (origin === DEFAULT_VM) {{
+        return BASE + app.page + '?server=' + encodeURIComponent(origin);
+      }}
+      return origin + '/apps/' + app.id + '/';
+    }}
+
     function parseTreeRoute() {{
       const qs = new URLSearchParams(location.search);
       let server = normalizeOrigin(qs.get('server') || '');
@@ -588,7 +598,7 @@ def _render_launcher_html(base_path: str, api_origin: str) -> str:
       document.getElementById('cur-id').textContent = app.id;
       document.getElementById('cur-desc').textContent = app.description || '';
       const openBtn = document.getElementById('btn-open');
-      openBtn.href = url;
+      openBtn.href = openTabUrlFor(origin, app);
       openBtn.style.display = 'inline-block';
       document.getElementById('btn-reload').style.display = 'inline-block';
       document.getElementById('welcome').style.display = 'none';
@@ -628,7 +638,7 @@ def _render_launcher_html(base_path: str, api_origin: str) -> str:
       const key = origin + '::' + app.id;
       const a = document.createElement('a');
       a.className = 'tree-node leaf' + (key === activeKey ? ' active' : '');
-      a.href = appUrlFor(origin, app);
+      a.href = openTabUrlFor(origin, app);
       a.dataset.key = key;
       a.title = '[' + origin + '] ' + app.id + (app.description ? ' — ' + app.description : '');
       const span = document.createElement('span');
