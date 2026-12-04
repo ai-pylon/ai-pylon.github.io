@@ -496,6 +496,7 @@ def _render_launcher_html(base_path: str, api_origin: str) -> str:
       try {{
         const u = new URL(s);
         if (u.protocol !== 'http:' && u.protocol !== 'https:') return '';
+        if (u.hostname.toLowerCase() === 'pylon-server.duckdns.org') return DEFAULT_VM;
         return u.origin;
       }} catch (_) {{
         return '';
