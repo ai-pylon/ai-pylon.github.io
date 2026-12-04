@@ -4,11 +4,12 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1">
   <meta name="app-template" content="1.1.0">
-  <title>Google VM MCP — pylon-server</title>
+  <title>Google VM â€” pylon-server</title>
   <script src="/appui/loader.js"></script>
   <script>AppUIAssets.loadCss();</script>
+  <link rel="stylesheet" href="assets/googlevm.css?v=2">
 </head>
-<body data-auto-init="false" data-page-id="personal-googlevm_mcp" data-page-title="Google VM MCP">
+<body data-auto-init="false" data-page-id="personal-google-vm" data-page-title="Google VM">
   <nav id="app-menubar" class="ai-app-menu" aria-label="Application menu"></nav>
   <div id="app-main" class="ai-app-main">
     <aside id="app-left" class="ai-app-left" aria-label="Left sidebar"></aside>
@@ -25,8 +26,8 @@
     ['foundation','shell'].forEach(function (b) {
       window.APPUI_BUNDLES[b] = '/appui/bundle/' + b + '.js';
     });
-    window.AppUIReady = AppUIAssets.load('foundation', 'shell', 'toolbar', 'previewEditors', 'dataTable', 'tree');
+    window.AppUIReady = AppUIAssets.load('foundation', 'shell', 'dataTable', 'previewEditors');
   </script>
-  <script src="assets/googlevm_mcp.js?v=4"></script>
+  <script src="assets/googlevm.js?v=5"></script>
 </body>
 </html>

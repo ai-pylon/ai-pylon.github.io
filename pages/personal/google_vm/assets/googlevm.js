@@ -4,7 +4,7 @@
   const pending = new Set();
   let inventory = [], overviewCards, permissionsSelect, showTab;
   async function api(op, args = {}) {
-    const response = await fetch('/v1/apps/personal/googlevm/' + op, {
+    const response = await fetch('/v1/apps/personal/google_vm/' + op, {
       method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(args)
     });
     const result = await response.json();
@@ -227,6 +227,129 @@
     return {selectRow(row){if(inventory.some(v=>v.name===row.name&&v.zone===row.zone)){vm.value=row.zone+'/'+row.name;vm.dispatchEvent(new Event('change'));}updateLinks();},
       reset(){reset();updateLinks();}};
   }
+  async function openMachineType(row) {
+    const mt = prompt('New machine type for stopped VM ' + row.name + ' (Free Tier = e2-micro):', row.machine_type || 'e2-micro');
+    if (!mt) return;
+    try {
+      const pre = await api('instance.set_machine_type', {project: row.project, zone: row.zone, name: row.name, machine_type: mt.trim()});
+      if (!confirm('Change ' + row.name + ' machine type to ' + pre.machine_type + '?')) return;
+      await api('instance.set_machine_type', {project: row.project, zone: row.zone, name: row.name, machine_type: mt.trim(), confirm: true});
+      status('Machine type updated to ' + mt.trim()); refresh();
+    } catch (e) { status(e.message); }
+  }
+  async function openResizeDisk(row) {
+    const gb = prompt('New boot disk size GB for ' + (row.disk_name || row.name) + ' (Always Free <= 30 GB):', String(row.disk_gb || 30));
+    if (!gb) return;
+    try {
+      const pre = await api('disk.resize', {project: row.project, zone: row.zone, disk: row.disk_name || row.name, size_gb: Number(gb)});
+      const warn = pre.free_tier_warning ? '\nWARNING: ' + pre.free_tier_warning : '';
+      if (!confirm('Resize disk ' + pre.disk + ' to ' + pre.size_gb + ' GB?' + warn)) return;
+      await api('disk.resize', {project: row.project, zone: row.zone, disk: row.disk_name || row.name, size_gb: Number(gb), confirm: true});
+      status('Disk resize started.'); refresh();
+    } catch (e) { status(e.message); }
+  }
+  async function openExternalIp(row) {
+    const action = prompt('External IP action for ' + row.name + ' (attach_ephemeral / detach / promote):', row.external_ip ? 'detach' : 'attach_ephemeral');
+    if (!action) return;
+    const args = {project: row.project, zone: row.zone, name: row.name, action: action.trim()};
+    if (action.trim() === 'promote') {
+      args.address = row.external_ip;
+      args.address_name = prompt('Static IP name:', row.name + '-ip') || '';
+      if (!args.address_name) return;
+    }
+    try {
+      await api('network.external_ip', args);
+      if (!confirm('Run ' + args.action + ' on ' + row.name + '?')) return;
+      await api('network.external_ip', {...args, confirm: true});
+      status('External IP ' + args.action + ' submitted.'); refresh();
+    } catch (e) { status(e.message); }
+  }
+  async function deleteVm(row) {
+    try {
+      await api('instance.delete', {project: row.project, zone: row.zone, name: row.name});
+      if (!confirm('PERMANENTLY DELETE VM ' + row.name + ' (' + row.zone + ')? This cannot be undone.')) return;
+      await api('instance.delete', {project: row.project, zone: row.zone, name: row.name, confirm: true});
+      status('Deleting ' + row.name + '…'); refresh();
+    } catch (e) { status(e.message); }
+  }
+  function createNetworkPanel(el) {
+    el.append(
+      node('h2', 'Instantiate Google VM (2026 Always Free ₩0/mo Preset)'),
+      node('p', 'Defaults follow 2026 GCP Always Free Tier: e2-micro, us-west1/us-central1/us-east1, 30 GB pd-standard, STANDARD network tier, ephemeral IPv4 + DuckDNS.')
+    );
+    const formHost = node('div'), bar = node('div'), out = node('pre');
+    bar.className = 'gvm-toolbar';
+    const cf = AppUIJsonForm.create({container: formHost, value: {
+      Name: 'pylon-free-01', Zone: 'us-central1-f', 'Machine Type': 'e2-micro',
+      'Disk GB': '30', 'Disk Type': 'pd-standard', 'Network Tier': 'STANDARD',
+      'External IP': 'ephemeral', Tags: 'pylon-server-googlevm-mcp-1a3029555b6b',
+    }});
+    const guardCb = document.createElement('input'); guardCb.type = 'checkbox'; guardCb.checked = true;
+    const guardLbl = node('label'); guardLbl.append(guardCb, ' Enforce ₩0 Always Free Tier guard (block paid configs)');
+    function readSpec() {
+      const v = cf.getValue();
+      return {
+        ...target(),
+        name: (v.Name || '').trim(),
+        zone: (v.Zone || 'us-central1-f').trim(),
+        machine_type: (v['Machine Type'] || 'e2-micro').trim(),
+        disk_size_gb: Number(v['Disk GB'] || 30),
+        disk_type: (v['Disk Type'] || 'pd-standard').trim(),
+        network_tier: (v['Network Tier'] || 'STANDARD').trim(),
+        external_ip: (v['External IP'] || 'ephemeral').trim(),
+        tags: (v.Tags || '').split(',').map(s => s.trim()).filter(Boolean),
+        free_tier_only: guardCb.checked,
+      };
+    }
+    const checkBtn = node('button', 'Validate Free Tier'); checkBtn.type = 'button';
+    checkBtn.onclick = async () => {
+      try {
+        const res = await api('preset.free_tier', readSpec());
+        out.textContent = (res.free_tier_ok ? '✓ ₩0 Always Free Tier compliant!' : '⚠ Cost warnings:\n- ' + res.warnings.join('\n- ')) + '\n\n' + JSON.stringify(res.rules, null, 2);
+      } catch (e) { out.textContent = 'Error: ' + e.message; }
+    };
+    const createBtn = node('button', 'Create VM'); createBtn.type = 'button';
+    createBtn.onclick = async () => {
+      try {
+        const spec = readSpec();
+        const pre = await api('instance.create', spec);
+        out.textContent = JSON.stringify(pre, null, 2);
+        if (!confirm('Create VM ' + spec.name + ' in ' + spec.zone + ' (' + spec.machine_type + ', ' + spec.disk_size_gb + 'GB ' + spec.disk_type + ', ' + spec.network_tier + ')?')) return;
+        const res = await api('instance.create', {...spec, confirm: true});
+        out.textContent = JSON.stringify(res, null, 2);
+        status('VM creation started: ' + spec.name);
+        refresh();
+      } catch (e) { out.textContent = 'Error: ' + e.message; status(e.message); }
+    };
+    bar.append(checkBtn, createBtn);
+    const addrHead = node('h2', 'Regional Static External IPs');
+    const addrBtn = node('button', 'List static IPs'); addrBtn.type = 'button';
+    const addrList = node('div');
+    addrBtn.onclick = async () => {
+      addrList.textContent = 'Loading…';
+      try {
+        const res = await api('network.addresses', target());
+        addrList.replaceChildren();
+        if (!res.addresses.length) { addrList.append(node('p', 'No reserved static IPs in ' + res.region + ' (₩0 IP reservation cost).')); return; }
+        for (const a of res.addresses) {
+          const row = node('div'); row.style.cssText = 'display:flex;gap:8px;align-items:center;margin:4px 0';
+          row.append(node('span', `${a.name}: ${a.address} [${a.status} · ${a.network_tier}]${a.idle_billed ? ' ⚠ IDLE BILLED' : ''}`));
+          if (a.status === 'RESERVED') {
+            const rel = node('button', 'Release IP'); rel.type = 'button';
+            rel.onclick = async () => {
+              if (!confirm('Release static IP ' + a.name + ' (' + a.address + ')?')) return;
+              await api('network.external_ip', {...target(), region: res.region, action: 'release', address_name: a.name, confirm: true});
+              status('Released ' + a.name); addrBtn.click();
+            };
+            row.append(rel);
+          }
+          addrList.append(row);
+        }
+      } catch (e) { addrList.textContent = 'Error: ' + e.message; }
+    };
+    el.append(formHost, guardLbl, bar, out, addrHead, addrBtn, addrList);
+  }
+
   // The reviewed plan can be exported and resumed on an independent Pylon controller.
   function migrationPanel(el) {
     const panel = node('section'), fields = node('div'), controls = node('div');
@@ -364,9 +487,99 @@
     });
     window.addEventListener('pagehide',()=>mf.destroy(),{once:true});
   }
+  function cloudServicesPanel(el) {
+    const head = node('div'); head.className = 'gvm-section-header';
+    head.append(node('h2', 'GCP Free Tier & Cloud Services'), node('p', 'Live audit of Compute VMs, Disks, Static IPs, Cloud Run, GCS Buckets, and Artifact Registry against 2026 Always Free limits.'));
+    const bar = node('div'); bar.className = 'gvm-toolbar';
+    const refreshBtn = node('button', 'Refresh Cloud Services'); refreshBtn.type = 'button';
+    bar.append(refreshBtn);
+    const notice = node('div'); notice.className = 'gvm-note'; notice.setAttribute('role', 'status');
+    const stats = node('div'); stats.className = 'gvm-stats';
+    const warnBox = node('div'); warnBox.className = 'gvm-guide';
+    const body = node('div');
+    el.append(head, bar, notice, stats, warnBox, body);
+
+    function renderSection(title, rows, cols) {
+      const wrap = node('div'); wrap.className = 'gvm-guide';
+      wrap.append(node('h3', title + ' (' + rows.length + ')'));
+      if (!rows.length) { wrap.append(node('p', 'None provisioned.')); return wrap; }
+      const tbl = document.createElement('table'); tbl.style.cssText = 'width:100%;border-collapse:collapse;font-size:13px';
+      const thead = document.createElement('thead'), trh = document.createElement('tr');
+      for (const [, label] of cols) {
+        const th = node('th', label); th.style.cssText = 'text-align:left;padding:6px 8px;border-bottom:1px solid var(--border,#333)'; trh.append(th);
+      }
+      thead.append(trh); tbl.append(thead);
+      const tbody = document.createElement('tbody');
+      for (const r of rows) {
+        const tr = document.createElement('tr');
+        for (const [key] of cols) {
+          const td = document.createElement('td'); td.style.cssText = 'padding:6px 8px;border-bottom:1px solid var(--border,#222)';
+          const v = r[key];
+          if (key === 'free_tier_ok') {
+            td.textContent = v ? '₩0 Free' : 'Paid/Check';
+            td.style.color = v ? '#16a34a' : '#d97706';
+            td.style.fontWeight = '600';
+          } else if (key === 'url' && v) {
+            const a = node('a', v); a.href = v; a.target = '_blank'; a.rel = 'noopener noreferrer'; td.append(a);
+          } else {
+            td.textContent = Array.isArray(v) ? v.join(', ') : (v == null ? '' : String(v));
+          }
+          tr.append(td);
+        }
+        tbody.append(tr);
+      }
+      tbl.append(tbody); wrap.append(tbl);
+      return wrap;
+    }
+
+    async function load() {
+      notice.textContent = 'Auditing GCP services...';
+      try {
+        const res = await api('cloud.services', {project: target().project});
+        if (disposed) return;
+        const s = res.summary || {};
+        const cards = [
+          ['Free Tier', res.free_tier_ok ? '₩0 OK' : (s.warning_count + ' Warning(s)')],
+          ['VMs', s.vm_count ?? 0],
+          ['Disks', (s.disk_gb_total ?? 0) + ' / 30 GB'],
+          ['Snapshots', (s.snapshot_gb_total ?? 0) + ' / 5 GB'],
+          ['Static IPs', s.static_ip_count ?? 0],
+          ['Cloud Run', s.cloud_run_count ?? 0],
+          ['GCS Buckets', s.gcs_bucket_count ?? 0],
+          ['Artifacts', (s.artifact_mb_total ?? 0) + ' / 512 MB'],
+        ];
+        stats.replaceChildren(...cards.map(([label, value]) => {
+          const c = node('div'); c.className = 'gvm-stat'; c.append(node('span', label), node('strong', String(value))); return c;
+        }));
+        warnBox.replaceChildren();
+        if (res.warnings?.length) {
+          warnBox.append(node('h3', 'Billing / Free-Tier Warnings'));
+          const ul = node('ul');
+          for (const w of res.warnings) ul.append(node('li', w));
+          warnBox.append(ul);
+        } else {
+          const okP = node('p', 'All active resources in ' + (res.project || 'project') + ' comply with 2026 GCP Always Free Tier limits.');
+          okP.style.color = '#16a34a'; okP.style.fontWeight = '600';
+          warnBox.append(okP);
+        }
+        body.replaceChildren(
+          renderSection('Persistent Disks (30 GB pd-standard free)', res.disks || [], [['name','Name'],['zone','Zone'],['size_gb','GB'],['type','Type'],['users','Attached VM'],['free_tier_ok','Free Tier']]),
+          renderSection('Compute Snapshots (5 GB free)', res.snapshots || [], [['name','Snapshot'],['storage_gb','GB'],['status','Status'],['free_tier_ok','Free Tier']]),
+          renderSection('Static External IPs', res.addresses || [], [['name','Name'],['region','Region'],['address','IP'],['network_tier','Tier'],['status','Status'],['free_tier_ok','Free Tier']]),
+          renderSection('Cloud Run Services (2M req/mo free, min=0)', res.cloud_run || [], [['name','Service'],['region','Region'],['min_instances','Min'],['max_instances','Max'],['memory','Memory'],['url','URL'],['free_tier_ok','Free Tier']]),
+          renderSection('Cloud Storage Buckets (5 GB us-central1 STANDARD free)', res.gcs_buckets || [], [['name','Bucket'],['location','Location'],['storage_class','Class'],['free_tier_ok','Free Tier']]),
+          renderSection('Artifact Registry (512 MB free)', res.artifact_repos || [], [['name','Repository'],['location','Location'],['format','Format'],['size_mb','MB'],['free_tier_ok','Free Tier']]),
+        );
+        const errKeys = Object.keys(res.errors || {});
+        notice.textContent = 'Project: ' + (res.project || '(default)') + (errKeys.length ? ' | Partial errors: ' + errKeys.join(', ') : ' | Audit complete.');
+      } catch (e) { notice.textContent = e.message; }
+    }
+    refreshBtn.addEventListener('click', load);
+    return {load};
+  }
   window.addEventListener('pagehide', () => { disposed = true; table?.destroy(); scriptTable?.destroy(); form?.destroy(); });
   window.AppUIReady.then(() => {
-    AppUI.createApp({id: 'personal-googlevm', title: 'Google VM', content: {render(el) {
+    AppUI.createApp({id: 'personal-google-vm', title: 'Google VM', content: {render(el) {
       const title = node('h2', 'Google Compute Engine');
       const help = node('p', 'Connect using Sign in with Google. Enable the Compute Engine API and grant your account permission to list, start, stop and reset instances. Leave Zone blank to list all zones.');
       const setup=node('div');setup.className='gvm-guide';
@@ -382,7 +595,7 @@
       el.classList.add('gvm-dashboard');
       const tabs=node('div');tabs.className='gvm-tabs';tabs.setAttribute('role','tablist');
       const panels={},tabButtons={};
-      for(const [id,label] of [['overview','Overview'],['permissions','Permissions'],['migration','Migration'],['services','Services & scripts']]){
+      for(const [id,label] of [['overview','Overview'],['cloud','Free Tier & Services'],['create','Create & Network'],['permissions','Permissions'],['migration','Migration'],['services','Services & scripts']]){
         const b=node('button',label);b.type='button';b.setAttribute('role','tab');b.id='gvm-tab-'+id;b.setAttribute('aria-controls','gvm-panel-'+id);
         const section=node('section');section.id='gvm-panel-'+id;section.setAttribute('role','tabpanel');section.setAttribute('aria-labelledby',b.id);
         b.addEventListener('click',()=>showTab(id));tabs.append(b);tabButtons[id]=b;panels[id]=section;
@@ -420,20 +633,36 @@
           status('VM cleanup done: ' + ((res.result && res.result.stdout) || 'ok').trim());
         } catch (e) { status(e.message); }
       });
+      button('+ Create VM (Free Tier)', () => showTab('create'));
       button('Permissions', () => showTab('permissions'));
       button('Export XLSX', () => table.exportXlsx({filename: 'google-vms'}));
       button('Export CSV', () => table.exportCsv({filename: 'google-vms'}));
-      const columns = ['name','status','zone','machine_type','internal_ip','external_ip'].map(id => ({id, label: id.replaceAll('_', ' '), sortable: true, filterable: true}));
+      const columns = ['name','status','zone','machine_type','disk_gb','network_tier','internal_ip','external_ip'].map(id => ({id, label: id.replaceAll('_', ' '), sortable: true, filterable: true}));
+      columns.push({id: 'free_tier_ok', label: 'Free Tier', render: row => {
+        const s = node('span', row.free_tier_ok ? '₩0 Free' : 'Paid/Check');
+        if (!row.free_tier_ok && row.free_tier_warnings?.length) s.title = row.free_tier_warnings.join(' ');
+        s.style.cssText = row.free_tier_ok ? 'color:#16a34a;font-weight:600' : 'color:#d97706;font-weight:600';
+        return s;
+      }});
       columns.push({id: 'console_url', label: 'Console', render: row => {
         const a = node('a', 'Open'); a.href = row.console_url; a.target = '_blank'; a.rel = 'noopener noreferrer'; return a;
       }, exportLink: row => row.console_url});
       columns.push({id: 'ssh', label: 'SSH', export: false, actions: row => [{label: 'SSH', disabled: row.status !== 'RUNNING', action: () => openSSH(row)}]});
       columns.push({id:'permissions',label:'Permissions',export:false,actions:row=>[{label:'Check access',action:()=>{showTab('permissions');permissionUI.selectRow(row);}}]});
-      columns.push({id: 'actions', label: 'Controls', export: false, actions: row => ['start','stop','reset'].map(action => ({
-        label: action, disabled: action === 'start' ? row.status !== 'TERMINATED' : row.status !== 'RUNNING',
-        action: () => control(row, action)
-      }))});
+      columns.push({id: 'actions', label: 'Controls', export: false, actions: row => [
+        ...['start','stop','reset'].map(action => ({
+          label: action, disabled: action === 'start' ? row.status !== 'TERMINATED' : row.status !== 'RUNNING',
+          action: () => control(row, action)
+        })),
+        {label: 'CPU', disabled: row.status !== 'TERMINATED', action: () => openMachineType(row)},
+        {label: 'Disk', action: () => openResizeDisk(row)},
+        {label: 'IP', action: () => openExternalIp(row)},
+        {label: 'Delete', action: () => deleteVm(row)},
+      ]});
       table = AppUIDataTable.create({container: host, columns, items: [], getId: row => row.project + '/' + row.zone + '/' + row.name, empty: 'Set your project and refresh to list VMs.'});
+      const cloudUI = cloudServicesPanel(panels.cloud);
+      tabButtons.cloud.addEventListener('click', () => cloudUI.load());
+      createNetworkPanel(panels.create);
       const permissionUI=permissionsPanel(panels.permissions);
       migrationPanel(panels.migration);
       panels.services.append(node('h2', 'Deployed scripts and capabilities'));
