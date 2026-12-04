@@ -1,6 +1,7 @@
 /* Account requests deliberately go directly to the gateway, never app ops or job logs. */
 window.AppUIReady.then(function(){
-  const base=location.pathname.split('/apps/')[0],gateway=base+'/_pylon/';
+  const isCrossOrigin=Boolean(window.PYLON_API_ORIGIN&&window.PYLON_API_ORIGIN!==location.origin);
+  const base=isCrossOrigin?'':location.pathname.split('/apps/')[0].split('/pages/')[0],gateway=base+'/_pylon/';
   const providers={google:{label:"Google",portal:"https://console.cloud.google.com/auth/clients",scope:"openid email profile",authHost:"accounts.google.com"},gitlab:{label:"GitLab",portal:"https://gitlab.com/-/user_settings/applications",scope:"read_user",authHost:"gitlab.com"}};
   let busy=false;
   function googleClient(raw,callback){
@@ -20,7 +21,7 @@ window.AppUIReady.then(function(){
   function field(form,name,label,type,auto){const l=el("label",label),input=el("input");input.name=name;input.type=type;input.required=true;input.autocomplete=auto;l.append(input);form.append(l);return input;}
   async function request(path,form){
     // Native fetch avoids retaining sensitive form fields in AppUI operation logs.
-    const opts={credentials:"same-origin",cache:"no-store",redirect:"error",headers:{Accept:"application/json"}};
+    const opts={credentials:isCrossOrigin?"include":"same-origin",cache:"no-store",redirect:"error",headers:{Accept:"application/json"}};
     if(form){opts.method="POST";opts.body=new URLSearchParams(new FormData(form));}
     const r=await fetch(gateway+path,opts);
     if(r.status===401)throw new Error("Your session expired. Sign in again to continue.");
@@ -30,8 +31,9 @@ window.AppUIReady.then(function(){
   }
   function mount(host){
     host.append(document.getElementById("accounts-template").content.cloneNode(true));
-    const q=id=>host.querySelector("#"+id),msg=q("account-message"),form=q("owner-form"),list=q("provider-list");
+    const q=id=>host.querySelector("#"+id),msg=q("account-message"),form=q("owner-form"),defForm=q("defaults-form"),list=q("provider-list");
     form.action=gateway+"account";
+    if(defForm)defForm.action=gateway+"accounts/defaults";
     const say=t=>{msg.textContent=t;};
     function clear(f){f.querySelectorAll('input[type="password"]').forEach(x=>x.value="");}
     async function act(f,action){
@@ -145,9 +147,18 @@ window.AppUIReady.then(function(){
     async function refresh(){
       const s=await request("accounts/status");q("owner-state").textContent=s.owner.configured?"Password configured":"Setup required";form.hidden=false;form.elements.admin_user.value=s.owner.username;
       q("current-field").hidden=!s.owner.configured;form.elements.current_password.required=s.owner.configured;form.elements.current_password.disabled=!s.owner.configured;
+      if(defForm&&s.defaults){
+        defForm.hidden=false;
+        defForm.elements.google_email.value=s.defaults.google_email||"";
+        q("defaults-state").textContent=(s.defaults.has_admin?"Hash saved":"No hash")+(s.defaults.google_email?" · Google set":"");
+        q("defaults-path").textContent=s.defaults.config_path?("Config file: "+s.defaults.config_path):"";
+      }
       list.replaceChildren(...Object.keys(providers).map(k=>renderProvider(k,s.providers[k],s)));
     }
-    form.onsubmit=e=>{e.preventDefault();act(form,async()=>{if(form.elements.new_password.value!==form.elements.confirm_password.value)throw new Error("The passwords do not match.");if(!await AppUIDialog.confirmAsync("Save your owner account and sign in again?"))return;const r=await request("account",form);location.assign(r.next);});};
+    if(defForm){
+      defForm.onsubmit=e=>{e.preventDefault();act(defForm,async()=>{const r=await request("accounts/defaults",defForm);say("Saved deploy defaults to config.json"+(r.synced_admin?" (including owner password hash).":"."));await refresh();});};
+    }
+    form.onsubmit=e=>{e.preventDefault();act(form,async()=>{if(form.elements.new_password.value!==form.elements.confirm_password.value)throw new Error("The passwords do not match.");if(!await AppUIDialog.confirmAsync("Save your owner account and sign in again?"))return;const r=await request("account",form);if(isCrossOrigin){say("Owner account saved. Sign out and sign in again with your new password.");}else{location.assign(r.next);}});};
     const result=new URLSearchParams(location.search).get("result");if(result==="connected"||result==="failed"){say(result==="connected"?"Account connected successfully.":"Account connection was not completed. Please try again.");history.replaceState(null,"",location.pathname);}
     refresh().catch(e=>say(e.message));
   }
