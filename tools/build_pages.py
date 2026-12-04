@@ -1195,6 +1195,7 @@ def _render_launcher_html(base_path: str, api_origin: str) -> str:
         const res = await fetch(origin + '/_pylon/auth/login', {{
           method: 'POST',
           mode: 'cors',
+          credentials: 'include',
           headers: {{ 'Content-Type': 'application/json' }},
           body: JSON.stringify(body),
         }});
