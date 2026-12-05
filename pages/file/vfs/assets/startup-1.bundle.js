@@ -41,9 +41,29 @@
     html += al || '<div class="mounts-empty">No aliases yet. Add one below — a named shorthand for ANY vfs url (a gitlab/gerrit repo in any namespace, a public repo, a deep gerrit path, a vis node, an ssh path).</div>';
     if (ml) {
       html += '<div class="mounts-sec-title">Legacy mounts (read-only)</div>' + ml +
-        '<div class="mounts-empty">Legacy mnt:// mounts are read-only. Re-create them as aliases (they list/read as before).</div>';
+        '<div class="mounts-empty">Legacy mnt:// mounts are read-only. Re-create them as aliases (they list/read as before).' +
+        ' <button class="sec" id="mnt-mirror">Mirror as aliases</button> <button class="sec" id="mnt-retire">Retire mirrored mounts</button></div>';
     }
     box.innerHTML = html;
+    var mirror = box.querySelector("#mnt-mirror"), retire = box.querySelector("#mnt-retire");
+    if (mirror) mirror.addEventListener("click", async function () {
+      var r = await api("alias_from_mounts", { confirm: true });
+      var d = r.data || {};
+      if (!d.ok) { app.setStatus("Mirror failed: " + (d.error || r.status)); return; }
+      app.setStatus((d.created || []).length + " alias(es) created, " + (d.skipped || []).length + " mount(s) skipped" +
+        ((d.skipped || []).length ? " (" + d.skipped.map(function (s) { return s.mount + ": " + s.reason; }).join("; ") + ")" : ""));
+      loadAliases(app, root);
+    });
+    if (retire) retire.addEventListener("click", async function () {
+      var p = (await api("retire_mirrored_mounts", {})).data || {};
+      var names = p.would_retire || [];
+      if (!names.length) { app.setStatus("No mount is mirrored by an alias of the same name yet - Mirror as aliases first."); return; }
+      if (!window.confirm("Remove " + names.length + " legacy mount(s) their aliases mirror?\n\n" + names.join(", ") +
+                          "\n\nThe aliases stay; nothing else is touched.")) return;
+      var d = (await api("retire_mirrored_mounts", { confirm: true })).data || {};
+      app.setStatus(d.ok ? (d.retired || []).length + " mount(s) retired: " + (d.retired || []).join(", ") : "Retire failed: " + (d.error || ""));
+      loadAliases(app, root);
+    });
 
     box.querySelectorAll("[data-alias]").forEach(function (el) {
       el.addEventListener("click", function (e) {
@@ -700,7 +720,10 @@ window.AppUIReady.then(function () {
     // out-of-band, so the shell never created a resize region → not adjustable).
     // A custom render reproduces exactly what mountDeclaredSidebars did
     // (AppUIChatPanel.mountProfile with the same profile + host hooks).
-    rightSidebar: { width: 360, render: function (el) { renderAssistant(app, el); } },
+    // + a Retrieval tab: the VRS sidebar over the file provider (vrs://files/...): Search (grep) / Ask / Answer (LLM from the matching passages)
+    rightSidebar: { width: 360, tabs: [
+      { id: "assistant", label: "\ud83e\udd16 Assistant", active: true, render: function (el) { renderAssistant(app, el); } },
+      { id: "retrieval", label: "\ud83d\udd0e Retrieval", render: function (el) { renderRetrieval(el); } } ] },
     content: { render: function (el) { contentEl = mountContent(el); } },
     statusbar: {},
   });
@@ -742,6 +765,21 @@ window.AppUIReady.then(function () {
   document.getElementById("app-content-body").innerHTML =
     '<div style="padding:18px">AppUI failed to load: ' + esc(e) + '</div>';
 });
+
+// The VRS sidebar (ai/vrs, gallery type "vrs") in a tab. The file provider (vrs://files/<root>) searches a folder tree by content, quotes the matching
+// passages and - in Answer mode - an LLM writes a cited answer from them. The folder being browsed is pre-ticked.
+function renderRetrieval(el) {
+  el.textContent = "Loading retrieval…";
+  if (!(window.AppUIAssets && window.AppUIAssets.load)) { el.textContent = "Retrieval unavailable."; return; }
+  window.AppUIAssets.load("feedback").then(function () {
+    return window.AppUIPanelApp.listSidebars().then(function (specs) {
+      var spec = (specs || []).filter(function (s) { return s.type === "vrs"; })[0];
+      if (!spec) throw new Error("no retrieval sidebar");
+      el.textContent = "";
+      return window.AppUIPanelApp.embedSidebar(spec, el, CUR ? { uris: ["vrs://files/" + String(CUR).replace(/^vfs:\/\//, "")] } : {});
+    });
+  }).catch(function () { el.textContent = "Retrieval failed to load."; });
+}
 
 // AI assistant = the MANIFEST chat_profile "file/vfs.assistant". Rendered INTO
 // the shell's rightSidebar region (so it's resizable + width-persistent) rather

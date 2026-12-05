@@ -223,7 +223,10 @@ window.AppUIReady.then(function () {
     // out-of-band, so the shell never created a resize region → not adjustable).
     // A custom render reproduces exactly what mountDeclaredSidebars did
     // (AppUIChatPanel.mountProfile with the same profile + host hooks).
-    rightSidebar: { width: 360, render: function (el) { renderAssistant(app, el); } },
+    // + a Retrieval tab: the VRS sidebar over the file provider (vrs://files/...): Search (grep) / Ask / Answer (LLM from the matching passages)
+    rightSidebar: { width: 360, tabs: [
+      { id: "assistant", label: "\ud83e\udd16 Assistant", active: true, render: function (el) { renderAssistant(app, el); } },
+      { id: "retrieval", label: "\ud83d\udd0e Retrieval", render: function (el) { renderRetrieval(el); } } ] },
     content: { render: function (el) { contentEl = mountContent(el); } },
     statusbar: {},
   });
@@ -265,6 +268,21 @@ window.AppUIReady.then(function () {
   document.getElementById("app-content-body").innerHTML =
     '<div style="padding:18px">AppUI failed to load: ' + esc(e) + '</div>';
 });
+
+// The VRS sidebar (ai/vrs, gallery type "vrs") in a tab. The file provider (vrs://files/<root>) searches a folder tree by content, quotes the matching
+// passages and - in Answer mode - an LLM writes a cited answer from them. The folder being browsed is pre-ticked.
+function renderRetrieval(el) {
+  el.textContent = "Loading retrieval…";
+  if (!(window.AppUIAssets && window.AppUIAssets.load)) { el.textContent = "Retrieval unavailable."; return; }
+  window.AppUIAssets.load("feedback").then(function () {
+    return window.AppUIPanelApp.listSidebars().then(function (specs) {
+      var spec = (specs || []).filter(function (s) { return s.type === "vrs"; })[0];
+      if (!spec) throw new Error("no retrieval sidebar");
+      el.textContent = "";
+      return window.AppUIPanelApp.embedSidebar(spec, el, CUR ? { uris: ["vrs://files/" + String(CUR).replace(/^vfs:\/\//, "")] } : {});
+    });
+  }).catch(function () { el.textContent = "Retrieval failed to load."; });
+}
 
 // AI assistant = the MANIFEST chat_profile "file/vfs.assistant". Rendered INTO
 // the shell's rightSidebar region (so it's resizable + width-persistent) rather

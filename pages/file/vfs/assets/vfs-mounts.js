@@ -41,9 +41,29 @@
     html += al || '<div class="mounts-empty">No aliases yet. Add one below — a named shorthand for ANY vfs url (a gitlab/gerrit repo in any namespace, a public repo, a deep gerrit path, a vis node, an ssh path).</div>';
     if (ml) {
       html += '<div class="mounts-sec-title">Legacy mounts (read-only)</div>' + ml +
-        '<div class="mounts-empty">Legacy mnt:// mounts are read-only. Re-create them as aliases (they list/read as before).</div>';
+        '<div class="mounts-empty">Legacy mnt:// mounts are read-only. Re-create them as aliases (they list/read as before).' +
+        ' <button class="sec" id="mnt-mirror">Mirror as aliases</button> <button class="sec" id="mnt-retire">Retire mirrored mounts</button></div>';
     }
     box.innerHTML = html;
+    var mirror = box.querySelector("#mnt-mirror"), retire = box.querySelector("#mnt-retire");
+    if (mirror) mirror.addEventListener("click", async function () {
+      var r = await api("alias_from_mounts", { confirm: true });
+      var d = r.data || {};
+      if (!d.ok) { app.setStatus("Mirror failed: " + (d.error || r.status)); return; }
+      app.setStatus((d.created || []).length + " alias(es) created, " + (d.skipped || []).length + " mount(s) skipped" +
+        ((d.skipped || []).length ? " (" + d.skipped.map(function (s) { return s.mount + ": " + s.reason; }).join("; ") + ")" : ""));
+      loadAliases(app, root);
+    });
+    if (retire) retire.addEventListener("click", async function () {
+      var p = (await api("retire_mirrored_mounts", {})).data || {};
+      var names = p.would_retire || [];
+      if (!names.length) { app.setStatus("No mount is mirrored by an alias of the same name yet - Mirror as aliases first."); return; }
+      if (!window.confirm("Remove " + names.length + " legacy mount(s) their aliases mirror?\n\n" + names.join(", ") +
+                          "\n\nThe aliases stay; nothing else is touched.")) return;
+      var d = (await api("retire_mirrored_mounts", { confirm: true })).data || {};
+      app.setStatus(d.ok ? (d.retired || []).length + " mount(s) retired: " + (d.retired || []).join(", ") : "Retire failed: " + (d.error || ""));
+      loadAliases(app, root);
+    });
 
     box.querySelectorAll("[data-alias]").forEach(function (el) {
       el.addEventListener("click", function (e) {
