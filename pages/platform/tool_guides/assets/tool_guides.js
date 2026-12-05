@@ -86,7 +86,7 @@
   function mountTree(host) {
     var box = node("div");
     host.appendChild(box);
-    tree = AppUITree.create({container: box, searchable: true, searchPlaceholder: "Filter guides…",
+    tree = AppUITree.create({container: box, route: false, searchable: true, searchPlaceholder: "Filter guides…", // app owns ?id=
       storageKey: "platform-tool_guides.tree",
       onSelect: function (n) { idOfPath(n.path).then(function (r) { showGuide(guideId(r, n.path)); }); },
       onExpand: function (n, done) {
