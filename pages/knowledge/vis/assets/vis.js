@@ -19,7 +19,7 @@
     });
   }
   function $(sel, root) { return (root || document).querySelector(sel); }
-  function providerOf(uri) { var m = /^vis:\/\/([^/]+)/.exec(uri || ""); return m ? m[1] : ""; }
+  function providerOf(uri) { return window.AppUIProviderUri.providerOf(uri); }   // vis://<p>://.. or the old vis://<p>/..
   function kindIcon(k) { return (window.AppUIVisExplorer && AppUIVisExplorer.kindIcon) ? AppUIVisExplorer.kindIcon(k) : "•"; }
 
   var S = { providers: [], byName: {}, cur: null, app: null };
@@ -78,6 +78,7 @@
     var box = $(".vt-tree", host);
     TREE_READY = AppUIAssets.load("tree").then(function () {
       TREE = AppUITree.create({
+        route: false, // the shell owns ?vis= navigation
         container: box,
         searchable: true,
         storageKey: "vis:tree",
@@ -106,7 +107,7 @@
   function renderRoots() {
     if (!TREE || !S.providers.length) return;
     TREE.setRoots(S.providers.map(function (p) {
-      return { name: p.label || p.name, path: p.root || ("vis://" + p.name), icon: p.icon || "🗂️",
+      return { name: p.label || p.name, path: p.root || window.AppUIProviderUri.format("vis", p.name, ""), icon: p.icon || "🗂️",
                hasChildren: true, data: { provider: p } };
     }));
   }
@@ -124,14 +125,20 @@
   }
 
   // ------------------------------------------------------- header card ----
+  // the Retrieval tab follows the provider being browsed (the VRS sidebar listens for this event)
+  function announceProvider(prov) {
+    if (!prov || !prov.name || !prov.vrs) return;          // a provider without a retrieval bridge selects nothing (the tab says so)
+    try { window.dispatchEvent(new CustomEvent("vrs:select", { detail: { uris: ["vrs://" + prov.vrs + "/all"] } })); } catch (e) { /* no sidebar */ }
+  }
   function renderHeader(prov) {
+    announceProvider(prov);
     var box = $("#vb-head"); if (!box) return;
     if (!prov) { box.innerHTML = ""; return; }
     var caps = [];
     if (prov.has_search) caps.push('<span class="vb-pill">🔍 search</span>');
     if (prov.has_neighbors) caps.push('<span class="vb-pill">🔗 neighbors</span>');
     if (prov.app_id) caps.push('<span class="vb-pill">provided by <b>' + esc(prov.app_id) + '</b></span>');
-    caps.push('<span class="vb-pill mono">' + esc(prov.root || ("vis://" + prov.name)) + '</span>');
+    caps.push('<span class="vb-pill mono">' + esc(prov.root || window.AppUIProviderUri.format("vis", prov.name, "")) + '</span>');
     box.innerHTML =
       '<div class="vb-hero">' +
         '<div class="vb-ic">' + esc(prov.icon || "🗂️") + '</div>' +
@@ -150,7 +157,7 @@
     var q = $("#vb-q");
     if (q && prov.has_search) {
       q.addEventListener("keydown", function (e) {
-        if (e.key === "Enter" && VX) VX.search(q.value, { under: prov.root || ("vis://" + prov.name) });
+        if (e.key === "Enter" && VX) VX.search(q.value, { under: prov.root || window.AppUIProviderUri.format("vis", prov.name, "") });
         else if (e.key === "Escape") { q.value = ""; if (VX) VX.search(""); }
       });
     }
@@ -215,7 +222,7 @@
     q.addEventListener("keydown", function (e) {
       if (e.key !== "Enter") return;
       var prov = S.curProv;
-      var under = prov ? (prov.root || ("vis://" + prov.name)) : undefined;
+      var under = prov ? (prov.root || window.AppUIProviderUri.format("vis", prov.name, "")) : undefined;
       var out = $("#vbn-trail", host);
       out.innerHTML = '<span style="color:var(--text-muted)">navigating…</span>';
       api("navigate", { query: q.value, under: under }).then(function (r) {
@@ -280,7 +287,7 @@
     var prov = S.curProv;
     var out = $("#vbn-conf-out", host);
     if (!prov) { out.textContent = "select a provider first (open one in the tree)."; return; }
-    var root = prov.root || ("vis://" + prov.name);
+    var root = prov.root || window.AppUIProviderUri.format("vis", prov.name, "");
     var deep = !!($("#vbn-deep", host) && $("#vbn-deep", host).checked);   // #15 walk-deeper
     var checks = [];
     out.innerHTML = '<span style="color:var(--text-muted)">walking…</span>';
@@ -328,7 +335,7 @@
   // concrete for the selected provider.
   function _showPreambleWin(out, prov) {
     try {
-      var root = prov.root || ("vis://" + prov.name);
+      var root = prov.root || window.AppUIProviderUri.format("vis", prov.name, "");
       api("expand", { uri: root }).then(function (r) {
         if (!r || !r.ok) return;
         var kids = r.children || [];
@@ -359,6 +366,48 @@
     }).catch(function () { host.textContent = "Assistant failed to load."; });
   }
 
+  // ------------------------------------------------------- retrieval ----
+  // The VRS sidebar (ai/vrs, gallery type "vrs") as a tab: SEARCH the providers' own search · ASK the provider's answer · ANSWER = an LLM writes a
+  // cited answer from the passages. Every VIS provider that opted in with a `vrs` block is a collection (vrs://<name>/all + its subtrees); the one
+  // being browsed is pre-ticked.
+  function renderRetrieval(host) {
+    host.textContent = "Loading retrieval…";
+    AppUIAssets.load("feedback").then(function () {
+      return window.AppUIPanelApp.listSidebars().then(function (specs) {
+        var spec = (specs || []).filter(function (s) { return s.type === "vrs"; })[0];
+        if (!spec) throw new Error("no retrieval sidebar");
+        host.textContent = "";
+        var cp = S.curProv, can = S.providers.filter(function (p) { return p.vrs; }).map(function (p) { return p.label || p.name; });
+        if (cp && !cp.vrs) {                                   // the browsed provider has no retrieval: say so, and which ones do
+          var note = document.createElement("div");
+          note.className = "vb-note"; note.style.cssText = "padding:8px 10px;margin:6px;border:1px solid var(--border,#ccc);border-radius:6px;font-size:12px";
+          note.textContent = (cp.label || cp.name) + " has no retrieval - use the Assistant to ask about it. Retrieval works for: " + (can.join(", ") || "(none)") + ".";
+          host.appendChild(note);
+        }
+        var box = document.createElement("div"); host.appendChild(box);
+        return window.AppUIPanelApp.embedSidebar(spec, box, cp && cp.vrs ? { uris: ["vrs://" + cp.vrs + "/all"] } : {});
+      });
+    }).catch(function () { host.textContent = "Retrieval failed to load."; });
+  }
+
+  // ------------------------------------------------------- layers -------
+  // The shared layer browser (AppUILayerBrowser, platform/layers): every layer's addresses; a picked VIS node opens
+  // here, a VFS / VRS one is offered to link into the workspace (its own buttons).
+  function renderLayers(host) {
+    host.textContent = "Loading layers…";
+    AppUIAssets.load("layerBrowser").then(function () {
+      host.textContent = "";
+      AppUILayerBrowser.create(host, { app_id: "knowledge/vis", layers: ["vis", "vrs", "vfs"], title: "Layers",
+        use_label: "Open here",
+        onSelect: function (sel) {
+          if (sel && sel.layer === "vis" && (sel.action === "use" || sel.action === "select") && VX && VX.open) {
+            // a layer ROOT is vis://<provider>:// - the explorer opens the provider's root as vis://<provider>
+            VX.open(/^vis:\/\/[^/]+:\/\/$/.test(sel.uri) ? sel.uri.replace(/:\/\/$/, "") : sel.uri);
+          }
+        } });
+    }).catch(function () { host.textContent = "Layers failed to load."; });
+  }
+
   // ------------------------------------------------------------- mount ----
   window.AppUIReady.then(function () {
     S.app = AppUI.createApp({
@@ -369,7 +418,9 @@
         { id: "providers", label: "Providers", active: true, render: renderTree },
         { id: "bench", label: "🧪 Bench", render: renderBench },
       ] },
-      rightSidebar: { width: 380, tabs: [ { id: "vis-ai", label: "🤖 Assistant", render: renderAssistant } ] },
+      rightSidebar: { width: 380, tabs: [ { id: "vis-ai", label: "🤖 Assistant", render: renderAssistant },
+        { id: "vis-retrieval", label: "🔎 Retrieval", render: renderRetrieval },
+        { id: "vis-layers", label: "🧭 Layers", render: renderLayers } ] },
       content: { render: renderContent },
       statusbar: {},
     });
