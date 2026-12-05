@@ -210,7 +210,6 @@ const AppUIFileExplorer = (() => {
               var _be = (node.data && node.data.backendRef) || null;
               var _id = (node.data && node.data.id) || (_f && _f.id) || null;
               onSelect(Object.assign({}, _f, { id: _id, backend: _be, backendRef: _be }));
-              _persistRoute(_routePathForNode(node));
             } else if (onFolderSelect && node.hasChildren) {
               onFolderSelect(node);
             }

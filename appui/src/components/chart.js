@@ -347,8 +347,6 @@ const AppUIChart = (() => {
     const labels = [];                     // every x-anchored label (highlights + annotations): placed together below
     if (hl.length) {
       // shaded time ranges (e.g. the part of a timeline the global filters exclude)
-      const e0 = (layers[0].encoding || chart.encoding || {}).x || {};
-      const tv = v => e0.type === 'temporal' && typeof v === 'number' ? new Date(v) : v;
       layout.shapes = hl.map(h => ({type: 'rect', xref: 'x', yref: 'paper', x0: tv(h.from), x1: tv(h.to), y0: 0, y1: 1,
         fillcolor: h.color || 'rgba(150,150,150,.28)', line: {width: 0}, layer: 'below'}));
       hl.filter(h => h.label).forEach(h => labels.push({x: tv(h.from), note: {xref: 'x', yref: 'paper', x: tv(h.from), y: 1, text: h.label,
