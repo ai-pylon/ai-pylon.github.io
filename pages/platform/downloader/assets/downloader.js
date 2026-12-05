@@ -117,6 +117,11 @@ async function doFetch(el){
   if(!r.ok){ log.textContent = "✗ "+(r.error||r._error||"download failed"); return; }
   var lines = [(r.skipped?"✓ already downloaded (deduped by "+(r.deduped_by||"url")+")":"✓ downloaded")];
   lines.push("saved: "+(r.saved_to||""));
+  (r.extra_files||[]).forEach(function(p){ lines.push("   + "+p); });
+  var subs = (r.metadata||{}).subtitles;
+  if(subs && subs.length) lines.push("subtitles: "+subs.map(function(s){ return s.error ? (s.lang||"?")+" ✗ "+s.error : (s.lang||"")+(s.default?" (default)":""); }).join(", "));
+  else if((r.metadata||{}).subtitles_note) lines.push("subtitles: "+r.metadata.subtitles_note);
+  (r.extra_errors||[]).forEach(function(e){ lines.push("✗ "+e); });
   if(r.bytes) lines.push("size: "+fmtBytes(r.bytes));
   if(r.sha256) lines.push("sha256: "+r.sha256);
   if(r.content_duplicate_of) lines.push("content duplicate of: "+r.content_duplicate_of.join(", "));
