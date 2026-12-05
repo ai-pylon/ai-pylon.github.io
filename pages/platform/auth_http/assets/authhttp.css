@@ -46,3 +46,4 @@
           padding: 10px; color: var(--text-secondary); margin: 0; }
 .ah-probe-out.err { color: #d92d3a; }
 .ah-probe-out:empty { display: none; }
+.ah-tt { border-collapse: collapse; margin-top: 6px; font-size: 12px; } .ah-tt th, .ah-tt td { padding: 3px 10px 3px 0; text-align: left; border-bottom: 1px solid var(--border, #ddd); }

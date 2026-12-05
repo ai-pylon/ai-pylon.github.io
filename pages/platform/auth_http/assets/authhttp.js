@@ -106,6 +106,24 @@ async function doProbe(root) {
     (r.credential ? " · as " + r.credential : "") + "\n" + body.slice(0, 1200);
 }
 
+async function loadThrottle(root) {
+  var box = root.querySelector("#ah-throttle");
+  var r = await callOp("perf", {});
+  if (r.error || !r.ok) { box.textContent = r.error || "unavailable"; return; }
+  var s = r.stats || {}, t = r.throttle || {}, hosts = Object.keys(t);
+  var head = "429 replies: " + (s.throttled_429 || 0) + " · refused locally during a cooldown: " + (s.cooldown_refused || 0) +
+    " · coalesced GETs: " + (s.coalesced || 0) + " · paced hosts: " + esc(((r.pacing || {}).hosts || []).join(", "));
+  box.className = "";
+  box.innerHTML = '<div class="ah-sub">' + head + "</div>" + (hosts.length ? '<table class="ah-tt"><tr><th>Host</th><th>State</th>' +
+    "<th>Interval</th><th>429 streak</th><th>Budget</th></tr>" + hosts.map(function (h) {
+      var e = t[h], b = e.budget || null, blocked = e.cooldown_s > 0;
+      return "<tr><td>" + esc(h) + '</td><td style="color:' + (blocked ? HEALTH.red : HEALTH.green) + '">' +
+        (blocked ? "⛔ paused " + Math.ceil(e.cooldown_s) + " s" : "ok") + "</td><td>" + esc(e.interval_s) + " s</td><td>" +
+        esc(e.streak) + "</td><td>" + (b ? esc((b.remaining != null ? b.remaining + (b.limit ? "/" + b.limit : "") + " left" : "") +
+        (b.used != null ? " " + Math.round(b.used * 100) + "% used" : "") + " (" + Math.round(b.age_s) + " s ago)") : "—") + "</td></tr>";
+    }).join("") + "</table>" : '<div class="ah-empty">No host paced or throttled yet.</div>');
+}
+
 function mountContent(el) {
   el.classList.add("ah-content");
   el.innerHTML =
@@ -121,6 +139,8 @@ function mountContent(el) {
     '<div id="ah-rows"><div class="ah-empty">loading…</div></div>' +
     '<div id="ah-result" class="ah-result"></div>' +
     '<div id="ah-products" class="ah-products"></div>' +
+    '<div class="ah-probe"><div class="ah-ph">Throttle (per host: pacing, 429 cooldowns, the host\'s own budget)</div>' +
+      '<div id="ah-throttle" class="ah-empty">loading…</div></div>' +
     '<div class="ah-probe">' +
       '<div class="ah-ph">Ad-hoc credential-injected fetch (the client never holds the secret)</div>' +
       '<div class="ah-probe-row">' +
@@ -144,10 +164,11 @@ window.AppUIReady.then(function () {
   });
   function wire() {
     if (!contentEl) { setTimeout(wire, 20); return; }
-    contentEl.querySelector("#ah-reload").addEventListener("click", function () { loadStatus(contentEl); loadProducts(contentEl); });
+    contentEl.querySelector("#ah-reload").addEventListener("click", function () { loadStatus(contentEl); loadProducts(contentEl); loadThrottle(contentEl); });
     contentEl.querySelector("#ah-probe-go").addEventListener("click", function () { doProbe(contentEl); });
     contentEl.querySelector("#ah-url-in").addEventListener("keydown", function (e) { if (e.key === "Enter") doProbe(contentEl); });
-    loadStatus(contentEl); loadProducts(contentEl);
+    loadStatus(contentEl); loadProducts(contentEl); loadThrottle(contentEl);
+    setInterval(function () { if (document.visibilityState === "visible") loadThrottle(contentEl); }, 10000);
     app.setStatus("HTTP connection dashboard");
   }
   wire();
