@@ -4,6 +4,7 @@ __pycache__/
 *.log
 _site/
 dist/
+!dependencies/*/dist/
 .venv/
 .DS_Store
 Thumbs.db
