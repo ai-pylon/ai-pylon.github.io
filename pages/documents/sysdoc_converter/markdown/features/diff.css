@@ -1,0 +1,198 @@
+/* Comparison tool for the SysDoc Markdown editor. */
+.dv-toolbar {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 8px 16px;
+}
+
+.dv-toolbar button {
+  padding: 4px 12px;
+  background: var(--bg-elevated, #1e1e2e);
+  color: var(--text-primary, #e0e0e0);
+  border: 1px solid var(--border, #333);
+  border-radius: 4px;
+  font: inherit;
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.dv-toolbar button:hover {
+  background: var(--bg-hover, #2a2a3e);
+}
+
+.dv-toolbar button.active {
+  background: var(--accent, #4a9eff);
+  color: #fff;
+  border-color: var(--accent, #4a9eff);
+}
+
+.dv-stats {
+  margin-left: auto;
+  font-size: 11px;
+  color: var(--text-muted, #888);
+  display: flex;
+  gap: 12px;
+}
+
+.dv-stats .added { color: #4caf50; }
+.dv-stats .removed { color: #f44336; }
+.dv-stats .changed { color: #ffab40; }
+
+.dv-container {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  overflow: hidden;
+}
+
+.dv-input-panels {
+  display: flex;
+  gap: 1px;
+  flex: 1;
+  min-height: 0;
+  background: var(--border, #333);
+}
+
+.dv-input-panel {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  background: var(--bg-primary, #0d0d1a);
+}
+
+.dv-input-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 6px 12px;
+  font-size: 11px;
+  color: var(--text-muted, #888);
+  background: var(--bg-elevated, #1e1e2e);
+  border-bottom: 1px solid var(--border, #333);
+}
+
+.dv-input-header label {
+  font-weight: 600;
+}
+
+.dv-input-header input[type="file"] {
+  display: none;
+}
+
+.dv-input-header .dv-upload-btn {
+  padding: 2px 8px;
+  font-size: 10px;
+  background: var(--bg-primary, #0d0d1a);
+  color: var(--text-primary, #e0e0e0);
+  border: 1px solid var(--border, #333);
+  border-radius: 3px;
+  cursor: pointer;
+}
+
+.dv-textarea {
+  flex: 1;
+  width: 100%;
+  resize: none;
+  background: var(--bg-primary, #0d0d1a);
+  color: var(--text-primary, #e0e0e0);
+  border: none;
+  padding: 12px;
+  font: 12px/1.5 'Cascadia Code', 'Consolas', monospace;
+  outline: none;
+}
+
+.dv-textarea::placeholder {
+  color: var(--text-muted, #666);
+}
+
+/* Diff output */
+.dv-output {
+  flex: 1;
+  overflow: auto;
+  min-height: 0;
+  font: 12px/1.6 'Cascadia Code', 'Consolas', monospace;
+}
+
+.dv-side-by-side {
+  display: flex;
+  gap: 0;
+  height: 100%;
+}
+
+.dv-side-left, .dv-side-right {
+  flex: 1;
+  overflow-y: auto;
+  border-right: 1px solid var(--border, #333);
+}
+
+.dv-side-right {
+  border-right: none;
+}
+
+.dv-line {
+  display: flex;
+  min-height: 20px;
+  padding: 0 8px;
+  white-space: pre-wrap;
+  word-break: break-all;
+}
+
+.dv-line-num {
+  width: 40px;
+  min-width: 40px;
+  text-align: right;
+  padding-right: 8px;
+  color: var(--text-muted, #555);
+  user-select: none;
+  border-right: 1px solid var(--border, #333);
+  margin-right: 8px;
+}
+
+.dv-line-content {
+  flex: 1;
+}
+
+.dv-line.added {
+  background: rgba(76, 175, 80, 0.15);
+}
+
+.dv-line.removed {
+  background: rgba(244, 67, 54, 0.15);
+}
+
+.dv-line.changed {
+  background: rgba(255, 171, 64, 0.12);
+}
+
+.dv-line.empty {
+  background: rgba(100, 100, 100, 0.05);
+}
+
+/* Unified view */
+.dv-unified {
+  overflow-y: auto;
+  height: 100%;
+  padding: 8px;
+}
+
+.dv-unified .dv-line.added .dv-line-content::before {
+  content: '+ ';
+  color: #4caf50;
+}
+
+.dv-unified .dv-line.removed .dv-line-content::before {
+  content: '- ';
+  color: #f44336;
+}
+
+.dv-unified .dv-line:not(.added):not(.removed) .dv-line-content::before {
+  content: '  ';
+}
+
+/* Drop zone */
+.dv-input-panel.dragover {
+  background: rgba(74, 158, 255, 0.1);
+  outline: 2px dashed var(--accent, #4a9eff);
+  outline-offset: -4px;
+}

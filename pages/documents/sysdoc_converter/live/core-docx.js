@@ -1,0 +1,15 @@
+window.SDE=window.SDE||{};
+SDE._loadNativeDocxEditor=(...args)=>SDE.DocxLoad._loadNativeDocxEditor(...args);
+SDE._bindNativeDocxEditorEvents=(...args)=>SDE.DocxEvents._bindNativeDocxEditorEvents(...args);
+SDE._docxRunHref=(...args)=>SDE.DocxLinks._docxRunHref(...args);
+SDE._dismissDocxRunContextMenu=(...args)=>SDE.DocxLinks._dismissDocxRunContextMenu(...args);
+SDE._focusDocxRun=(...args)=>SDE.DocxLinks._focusDocxRun(...args);
+SDE._updateDocxPreviewLink=(...args)=>SDE.DocxLinks._updateDocxPreviewLink(...args);
+SDE._setDocxRunLink=(...args)=>SDE.DocxLinks._setDocxRunLink(...args);
+SDE._showDocxRunContextMenu=(...args)=>SDE.DocxLinks._showDocxRunContextMenu(...args);
+SDE._renderLiveDocxConverterPages=(...args)=>SDE.DocxRender._renderLiveDocxConverterPages(...args);
+SDE._renderNativeDocxEditor=(...args)=>SDE.DocxRender._renderNativeDocxEditor(...args);
+SDE._queueDocxRunUpdate=(...args)=>SDE.DocxEdits._queueDocxRunUpdate(...args);
+SDE._flushDocxEdits=(...args)=>SDE.DocxEdits._flushDocxEdits(...args);
+SDE._updateDocxPreviewRun=(...args)=>SDE.DocxEdits._updateDocxPreviewRun(...args);
+SDE._openDocxReplace=(...args)=>SDE.DocxEdits._openDocxReplace(...args);

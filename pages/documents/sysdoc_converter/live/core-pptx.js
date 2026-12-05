@@ -1,0 +1,20 @@
+/* Native PPTX facade; preceding fragments also support standalone concatenation. */
+window.SDE = window.SDE || {};
+SDE._loadNativePptxEditor = (...args) => SDE.PptxLoad._loadNativePptxEditor(...args);
+SDE._renderNativePptxEditor = (...args) => SDE.PptxRender._renderNativePptxEditor(...args);
+SDE._bindNativePptxRuns = (...args) => SDE.PptxRuns._bindNativePptxRuns(...args);
+SDE._caretOffsetInPptxRun = (...args) => SDE.PptxRuns._caretOffsetInPptxRun(...args);
+SDE._refreshPptxSlidePreview = (...args) => SDE.PptxPreview._refreshPptxSlidePreview(...args);
+SDE._schedulePptxPreview = (...args) => SDE.PptxPreview._schedulePptxPreview(...args);
+SDE._focusPptxRun = (...args) => SDE.PptxStructure._focusPptxRun(...args);
+SDE._applyPptxStructure = (...args) => SDE.PptxStructure._applyPptxStructure(...args);
+SDE._enqueuePptx = (...args) => SDE.PptxStructure._enqueuePptx(...args);
+SDE._applyPptxSlideOp = (...args) => SDE.PptxStructure._applyPptxSlideOp(...args);
+SDE._reloadNativePptx = (...args) => SDE.PptxStructure._reloadNativePptx(...args);
+SDE._showPptxSlideMenu = (...args) => SDE.PptxStructure._showPptxSlideMenu(...args);
+SDE._bindPptxSlideTools = (...args) => SDE.PptxStructure._bindPptxSlideTools(...args);
+SDE._confirmPptxSlideDelete = (...args) => SDE.PptxStructure._confirmPptxSlideDelete(...args);
+SDE._openPptxLayoutPicker = (...args) => SDE.PptxStructure._openPptxLayoutPicker(...args);
+SDE._syncPptxRenderModelRun = (...args) => SDE.PptxEdits._syncPptxRenderModelRun(...args);
+SDE._queuePptxRunUpdate = (...args) => SDE.PptxEdits._queuePptxRunUpdate(...args);
+SDE._flushPptxEdits = (...args) => SDE.PptxEdits._flushPptxEdits(...args);

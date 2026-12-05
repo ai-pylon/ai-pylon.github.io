@@ -1,0 +1,328 @@
+/* SysDoc Viewer — page-content styles. The AppUI shell owns the menubar,
+   sidebars, and status bar; these rules style only what the page renders into
+   the content region, the left-sidebar thumbnail rail, and the Details panel. */
+
+button, input, select { font: inherit; }
+/* The content-top holds no visible controls now — only a thin progress bar.
+   All commands live in the menu bar / dialogs, so the document gets the space. */
+#viewer-top { padding: 0; }
+.viewer-state { display: none !important; }   /* hidden state holders, never shown */
+button:disabled { opacity: .5; cursor: not-allowed; }
+
+#progress { width: 100%; height: 3px; margin: 0; border: 0; background: var(--bg-secondary, #e6ebf3); accent-color: #2563eb; appearance: none; }
+#progress[hidden] { display: none; }
+#progress::-webkit-progress-bar { background: var(--bg-secondary, #e6ebf3); }
+#progress::-webkit-progress-value { background: #2563eb; transition: width .2s ease; }
+#progress::-moz-progress-bar { background: #2563eb; }
+
+.doc-hint { font-size: 12px; color: var(--text-secondary, #64748b); }
+
+/* Visually-hidden but screen-reader-available (slide announcements). */
+.sr-only { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0,0,0,0); white-space: nowrap; border: 0; }
+
+/* Converted document surface — fills the content pane (no toolbar above it). */
+/* The content body is a flex column so #output fills all remaining space below
+   the (currently empty) #viewer-top, instead of a fragile 100vh-minus-chrome
+   calc that left a gap at the bottom. */
+#app-content-body { display: flex; flex-direction: column; min-height: 0; }
+#viewer-top { flex: 0 0 auto; }
+#output { flex: 1 1 auto; min-height: 0; background: var(--bg-primary, #fff); border: 1px solid var(--border-color, #d9e0ea); border-radius: 8px; overflow: auto; scrollbar-gutter: stable; margin: 10px 14px 14px; }
+#output .doc-surface { display: block; width: 100%; background: #fff; }
+/* The converted doc's own CSS is scoped under #doc-surface; contain layout so
+   its positioned/absolute elements can't escape into the viewer chrome. */
+#output .doc-surface { position: relative; contain: layout style; }
+#output pre { white-space: pre-wrap; overflow-wrap: anywhere; padding: 24px; margin: 0; font: 13px/1.65 ui-monospace, monospace; }
+.empty { padding: 70px 24px; text-align: center; color: var(--text-secondary, #64748b); } .empty h2 { font-size: 20px; }
+
+/* Find dialog buttons */
+.find-dialog button { border: 1px solid var(--border-color, #bac8dc); padding: 6px 11px; border-radius: 5px; background: var(--bg-primary, #fff); color: inherit; cursor: pointer; }
+
+/* One-by-one (single-slide) view: the pane shows exactly one centered slide,
+   with no scrollbar (navigation is by wheel/keys, not scrolling). */
+#output.single-view { display: flex; align-items: center; justify-content: center; overflow: hidden; }
+#output.single-view .doc-surface { margin: auto; }
+/* Split view: two slides side by side, centered, no scrollbar. */
+#output.split-view { display: flex; align-items: center; justify-content: center; overflow: hidden; }
+#output.split-view .doc-surface { margin: auto; }
+
+/* Sidebar toggles in the status bar's right slot (bottom-right corner) */
+.ai-app-sidebar-toggle { border: 1px solid transparent; background: none; color: inherit; cursor: pointer; font-size: 13px; line-height: 1; padding: 2px 6px; border-radius: 4px; opacity: .65; }
+.ai-app-sidebar-toggle:hover { opacity: 1; background: var(--bg-hover, rgba(127,127,127,.15)); }
+.ai-app-sidebar-toggle[aria-pressed="true"] { opacity: 1; color: #2563eb; }
+
+/* WORD (continuous) docs: the left sidebar is CHAPTER NAVIGATION only — hide the
+   Slides (page/thumbnail previews) tab, since a flowing document has no slides.
+   Scoped to body.sysdoc-word-doc (set in open.js for docx/doc/rtf); presentations
+   + PDFs keep the Slides tab. data-tab-id is the shell's stable tab identity. */
+body.sysdoc-word-doc .ai-app-sidebar-tab[data-tab-id="slides"] { display: none !important; }
+
+/* Heading-based chapter outline (Word continuous docs). Text-only entries,
+   indented by heading level; the active chapter is highlighted. */
+.outline-headings { list-style: none; margin: 0; padding: 4px 0; }
+.outline-item.outline-h { display: block; width: 100%; text-align: left; border: 0;
+  background: none; color: var(--text-primary, #1c1d1f); cursor: pointer;
+  font-size: 12.5px; line-height: 1.4; padding: 4px 8px; border-radius: 4px;
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.outline-item.outline-h:hover { background: var(--bg-hover, rgba(127,127,127,.12)); }
+.outline-item.outline-h.is-current { background: rgba(37,99,235,.14); color: #2563eb; font-weight: 600; }
+.outline-item.outline-h[data-level="1"] { font-weight: 600; }
+/* Chapter outline: a dedicated toolbar HEADER + a separately-scrolling list, so
+   the toolbar never floats over content. The outline host (#outline) is a flex
+   column filling the sidebar tab. */
+#outline { display: flex; flex-direction: column; height: 100%; min-height: 0; }
+.outline-toolbar { flex: 0 0 auto; display: flex; gap: 2px; padding: 5px 6px; border-bottom: 1px solid var(--border-color, #e2e8f0); background: var(--bg-primary, #fff); }
+.outline-tool-btn { border: 1px solid var(--border-color, #e2e8f0); background: none; color: var(--text-secondary, #64748b); cursor: pointer; font-size: 11px; line-height: 1; padding: 3px 7px; border-radius: 4px; }
+.outline-tool-btn:hover { background: var(--bg-hover, rgba(127,127,127,.12)); color: var(--text-primary, #1c1d1f); }
+.outline-tree-wrap { flex: 1 1 auto; min-height: 0; overflow-y: auto; overflow-x: hidden; contain: layout style; }
+/* Each outline row contains its own layout so adding/removing hundreds of rows
+   (expand-all / show-to-level on a 2000-heading spec) doesn't invalidate the
+   whole page's layout — critically, it stops the browser from re-laying-out the
+   huge content-visibility document in the content pane on every outline rebuild
+   (that cross-tree reflow was the real "clicking L3 freezes" cost, not the row
+   count). contain-intrinsic-size lets off-screen rows skip layout entirely. */
+/* #4: `auto 28px` — the `auto` keyword makes the browser REMEMBER each row's
+   real rendered height after first layout, so the only estimate that matters is
+   the one used BEFORE a row has ever been on-screen. 28px is the measured
+   single-line row height here (13px font × 1.6 line + 4px vertical padding ≈
+   25-28px); a rare wrapped two-line heading is taller, but `auto` corrects it on
+   first scroll-in, so the initial estimate only affects the very first paint of
+   never-seen rows. Measured: no visible scrollbar jump at this value. */
+/* STABLE SCROLLBAR (sidebar jitter fix): outline rows are SINGLE-LINE (nowrap +
+   ellipsis on .outline-item), so every row is the SAME height. Pin that height
+   EXACTLY and give content-visibility the matching intrinsic-size — no `auto`,
+   so the browser never re-measures a row on first scroll-in and the outline's
+   total scroll height (and its scrollbar thumb) stays FIXED as you scroll. The
+   earlier `auto 28px` let each row's real height be measured lazily, so the
+   estimated total height kept getting corrected → the scrollbar "kept changing"
+   and never aligned. A fixed 26px row = estimate always equals reality. */
+.outline-tree .outline-row { content-visibility: auto; contain-intrinsic-size: 0 26px; }
+.outline-tree { list-style: none; margin: 0; padding: 4px 0; }
+.outline-row { display: flex; align-items: stretch; gap: 2px; height: 26px; box-sizing: border-box; overflow: hidden; }
+.outline-row > .outline-item.outline-h { flex: 1 1 auto; min-width: 0; padding-left: 2px;
+  height: 26px; line-height: 26px; padding-top: 0; padding-bottom: 0; }
+.outline-toggle { flex: 0 0 auto; width: 16px; height: 26px; border: 0; background: none; color: var(--text-secondary, #94a3b8); cursor: pointer; font-size: 10px; line-height: 26px; padding: 0; border-radius: 3px; text-align: center; }
+.outline-toggle:hover { background: var(--bg-hover, rgba(127,127,127,.15)); color: var(--text-primary, #1c1d1f); }
+.outline-toggle.is-leaf { cursor: default; visibility: hidden; }
+.ai-app-single-toggle { border: 1px solid transparent; background: none; color: inherit; cursor: pointer; font-size: 13px; line-height: 1; padding: 2px 6px; border-radius: 4px; opacity: .65; }
+.ai-app-single-toggle:hover { opacity: 1; background: var(--bg-hover, rgba(127,127,127,.15)); }
+.ai-app-single-toggle[aria-pressed="true"] { opacity: 1; color: #2563eb; }
+/* View-mode (scroll/single) + fullscreen toggles in the status bar */
+.ai-app-mode-toggle, .ai-app-fs-toggle { border: 1px solid transparent; background: none; color: inherit; cursor: pointer; font-size: 13px; line-height: 1; padding: 2px 6px; border-radius: 4px; opacity: .6; }
+.ai-app-mode-toggle:hover, .ai-app-fs-toggle:hover { opacity: 1; background: var(--bg-hover, rgba(127,127,127,.15)); }
+.ai-app-mode-toggle[aria-pressed="true"] { opacity: 1; color: #2563eb; background: var(--bg-hover, rgba(37,99,235,.12)); }
+
+/* Fullscreen reading pane */
+#output:fullscreen { width: 100vw; height: 100vh; margin: 0; border: 0; border-radius: 0; background: var(--bg-primary, #fff); }
+#output:fullscreen.single-view { display: flex; align-items: center; justify-content: center; }
+
+/* Thumbnail rail (left sidebar) */
+#thumbs { padding: 10px; display: flex; flex-direction: column; gap: 10px; height: 100%; overflow-y: auto; overflow-x: hidden; }
+.thumb { position: relative; display: block; flex: 0 0 auto; width: 100%; height: var(--thumb-h, 101px); padding: 0; border: 1px solid var(--border-color, #cdd7e5); border-radius: 6px; background: #fff; cursor: pointer; overflow: hidden; content-visibility: auto; contain-intrinsic-size: auto var(--thumb-h, 101px); }
+.thumb:hover { border-color: #2563eb; }
+.thumb.is-current { border-color: #2563eb; box-shadow: 0 0 0 2px #2563eb; }
+.thumb.is-hidden { opacity: .4; }
+/* Slides hidden in the source deck (show="0"): dim + a corner "hidden" badge,
+   distinct from the user's per-slide show/hide toggle. */
+.thumb.is-pptx-hidden { opacity: .55; }
+.thumb.is-pptx-hidden::after { content: "hidden"; position: absolute; left: 4px; top: 4px; z-index: 2; font-size: 9px; line-height: 1; padding: 2px 5px; border-radius: 8px; background: rgba(180,60,60,.85); color: #fff; letter-spacing: .02em; pointer-events: none; }
+.thumb-preview { position: absolute; inset: 0; pointer-events: none; overflow: hidden; }
+.thumb-preview .thumb-img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; background: #fff; display: block; }
+/* Placeholder shimmer while a thumbnail's PNG snapshot is being generated. */
+.thumb-preview.is-loading { background: linear-gradient(100deg, #eef2f8 30%, #f6f9fd 50%, #eef2f8 70%); background-size: 200% 100%; animation: thumb-shimmer 1.1s linear infinite; }
+@keyframes thumb-shimmer { from { background-position: 200% 0; } to { background-position: -200% 0; } }
+@media (prefers-reduced-motion: reduce) {
+  .thumb-preview.is-loading { animation: none; background: #eef2f8; }
+}
+.thumb-num { position: absolute; left: 4px; bottom: 4px; font-size: 11px; padding: 1px 6px; border-radius: 8px; background: rgba(0,0,0,.6); color: #fff; }
+.thumb-toggle { position: absolute; top: 4px; right: 4px; margin: 0; cursor: pointer; }
+/* Thumbnail badges: comments / notes indicators as labeled pills (like the
+   "hidden" badge). Bottom-left corner, stacked; distinct colors. */
+.thumb-badges { position: absolute; right: 4px; bottom: 4px; z-index: 3; display: flex; gap: 3px; pointer-events: auto; max-width: calc(100% - 40px); flex-wrap: wrap; justify-content: flex-end; }
+.thumb-badge { font-size: 9px; line-height: 1; padding: 2px 5px; border-radius: 8px; color: #fff; letter-spacing: .02em; cursor: pointer; white-space: nowrap; }
+.thumb-badge-comment { background: rgba(37,99,235,.9); }   /* blue — comments */
+.thumb-badge-note { background: rgba(22,140,90,.9); }      /* green — notes */
+.thumb-badge:hover { filter: brightness(1.12); }
+
+/* Comments panel (right sidebar tab) */
+.comments { padding: 12px 14px; font-size: 13px; height: 100%; overflow-y: auto; }
+.comments .doc-hint { margin: 0; }
+.comments-head { font-size: 12px; text-transform: uppercase; letter-spacing: .04em; color: var(--text-secondary, #64748b); margin-bottom: 10px; }
+.comment-item { border-left: 3px solid #2563eb; padding: 4px 0 8px 10px; margin-bottom: 12px; }
+.comment-meta { display: flex; justify-content: space-between; gap: 8px; align-items: baseline; margin-bottom: 3px; }
+.comment-author { font-weight: 600; }
+.comment-date { font-size: 11px; color: var(--text-secondary, #94a3b8); }
+.comment-body { white-space: pre-wrap; overflow-wrap: anywhere; line-height: 1.45; }
+.comment-reply { margin-top: 8px; margin-left: 12px; padding-left: 8px; border-left: 2px solid var(--border-color, #d9e0ea); }
+/* Comments toolbar (deck-wide toggle) + clickable jump affordances */
+.comments-toolbar { display: flex; margin-bottom: 10px; }
+.comments-mode-toggle { font: inherit; font-size: 12px; padding: 3px 10px; border: 1px solid var(--border-color, #bac8dc); border-radius: 999px; background: none; color: inherit; cursor: pointer; }
+.comments-mode-toggle:hover { background: var(--bg-secondary, #eef2f8); }
+.comment-item.is-clickable { }
+.comment-jump { font: inherit; font-size: 11px; padding: 1px 8px; margin-right: auto; border: 0; border-radius: 999px; background: rgba(37, 99, 235, .12); color: #2563eb; cursor: pointer; }
+.comment-jump:hover { background: rgba(37, 99, 235, .22); }
+
+/* Details panel (right sidebar) */
+.details { padding: 12px 14px; font-size: 13px; }
+.details dl { display: grid; grid-template-columns: auto 1fr; gap: 4px 12px; margin: 0 0 12px; }
+.details dt { color: var(--text-secondary, #64748b); } .details dd { margin: 0; overflow-wrap: anywhere; }
+.details h4 { margin: 8px 0 4px; font-size: 12px; text-transform: uppercase; letter-spacing: .04em; color: var(--text-secondary, #64748b); }
+/* Output-formats capability list */
+.formats-list { list-style: none; margin: 0 0 12px; padding: 0; }
+.formats-list .doc-hint { padding: 0; }
+.format-item { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; padding: 3px 0; border-bottom: 1px solid var(--border-color, #eef2f8); }
+.format-item:last-child { border-bottom: 0; }
+.format-name { font-family: ui-monospace, monospace; font-size: 12px; }
+.format-item.is-unavailable .format-name { color: var(--text-secondary, #94a3b8); text-decoration: line-through; }
+.format-meta { font-size: 11px; color: var(--text-secondary, #64748b); text-align: right; overflow-wrap: anywhere; }
+.format-item.is-unavailable .format-meta { color: #b45309; }
+.details #warnings { margin: 0; padding-left: 18px; border-left: 3px solid #d97706; }
+.details #warnings li { margin: 2px 0; }
+
+/* Outline panel (left sidebar tab) */
+.outline { padding: 8px; height: 100%; overflow-y: auto; font-size: 13px; }
+.outline .doc-hint { padding: 8px; }
+.outline-list { list-style: none; margin: 0; padding: 0; }
+.outline-item { display: flex; gap: 8px; width: 100%; text-align: left; align-items: baseline; padding: 6px 8px; border: 0; border-radius: 5px; background: none; cursor: pointer; color: inherit; content-visibility: auto; contain-intrinsic-size: auto 32px; }
+.outline-item:hover { background: var(--bg-secondary, #eef2f8); }
+.outline-item.is-current { background: rgba(37,99,235,.12); box-shadow: inset 2px 0 0 #2563eb; }
+.outline-item.is-hidden { opacity: .45; }
+.outline-num { flex: 0 0 auto; min-width: 18px; color: var(--text-secondary, #64748b); font-variant-numeric: tabular-nums; }
+.outline-text { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.outline-marks { flex: 0 0 auto; display: inline-flex; gap: 2px; align-items: center; }
+.outline-mark { font-size: 10px; line-height: 1; }
+.outline-mark-hidden { font-weight: 700; font-size: 9px; color: #fff; background: #b45309; border-radius: 3px; padding: 1px 3px; }
+
+/* Notes panel (right sidebar tab) */
+.notes { padding: 12px 14px; font-size: 13px; height: 100%; overflow-y: auto; }
+.notes .doc-hint { margin: 0; }
+.notes-head { font-size: 12px; text-transform: uppercase; letter-spacing: .04em; color: var(--text-secondary, #64748b); margin-bottom: 6px; }
+.notes-body { white-space: pre-wrap; overflow-wrap: anywhere; line-height: 1.5; }
+
+
+/* -- Save-to-file-storage modal (centered dialog, not a bottom area) -- */
+.share-overlay {
+  position: fixed; inset: 0; z-index: 1000;
+  display: flex; align-items: center; justify-content: center;
+  background: rgba(0,0,0,.38);
+}
+.share-dialog {
+  width: min(460px, 92vw); background: var(--surface, #fff);
+  color: var(--text-primary, #1c1d1f);
+  border: 1px solid var(--border, #d9dce1); border-radius: 10px;
+  padding: 18px 20px; box-shadow: 0 14px 44px rgba(0,0,0,.28);
+}
+.share-dialog h3 { margin: 0 0 8px; font-size: 16px; }
+.share-dialog label { display: block; }
+.share-dialog input[type=text] {
+  border: 1px solid var(--border, #d4d9e0); border-radius: 5px; font: inherit; color: inherit;
+  background: var(--surface, #fff);
+}
+.share-disclosure { margin: 0 0 10px; font-size: 13px; color: var(--text-secondary, #64748b); }
+.share-actions { margin-top: 14px; display: flex; justify-content: flex-end; gap: 10px; }
+.share-actions button { padding: 6px 14px; border: 1px solid var(--border, #d4d9e0);
+  border-radius: 6px; background: var(--surface, #fff); color: inherit; cursor: pointer; }
+.share-actions button:hover { background: var(--hover, #eef2f8); }
+.share-result { margin: 10px 0 0; font-size: 12px; color: var(--text-secondary, #64748b); min-height: 1em; }
+
+/* -- Right-sidebar "Report" (rendering gap) tab -- */
+.report-tab { display: flex; flex-direction: column; gap: 6px; padding: 4px 2px; }
+.report-ctx { font-size: 12px; color: var(--text-secondary, #64748b); margin: 0 0 4px; line-height: 1.4; }
+.report-lbl { font-size: 11px; text-transform: uppercase; letter-spacing: .03em;
+  color: var(--text-secondary, #64748b); margin-top: 6px; }
+.report-tab input[type=text], .report-tab textarea, .report-tab select {
+  width: 100%; padding: 6px 8px; font: inherit; font-size: 13px; color: inherit;
+  border: 1px solid var(--border, #d4d9e0); border-radius: 5px; background: var(--surface, #fff);
+  box-sizing: border-box; resize: vertical;
+}
+.report-send { margin-top: 10px; padding: 7px 12px; font-size: 13px; cursor: pointer;
+  border: 1px solid var(--accent, #1257b8); border-radius: 6px;
+  background: var(--accent, #1257b8); color: #fff; }
+.report-send:hover { filter: brightness(1.05); }
+.report-send:disabled { opacity: .5; cursor: not-allowed; }
+.report-result { font-size: 12px; color: var(--text-secondary, #64748b); min-height: 1em; margin: 8px 0 0; }
+
+
+/* -- Menubar user-account indicator (right side) -- */
+.ai-app-user {
+  margin-left: auto;                 /* push to the right end of the flex menubar */
+  display: inline-flex; align-items: center; gap: 6px;
+  background: transparent; border: 1px solid transparent; border-radius: 16px;
+  padding: 3px 10px; margin-right: 6px; font: inherit; font-size: 13px;
+  color: var(--text-primary, #1c1d1f); cursor: pointer;
+}
+.ai-app-user:hover { background: var(--hover, #eef2f8); border-color: var(--border, #d9dce1); }
+.ai-app-user-icon { font-size: 14px; color: var(--accent, #1257b8); }
+.ai-app-user-name { font-weight: 600; }
+
+/* -- Files tab: section headers for session vs file_storage -- */
+.files-section-hdr {
+  font-size: 11px; text-transform: uppercase; letter-spacing: .04em;
+  color: var(--text-secondary, #64748b); padding: 8px 8px 4px; margin-top: 4px;
+}
+
+
+/* -- Report tab: simplified (comment + metadata + object pick) -- */
+.report-meta { margin: 8px 0; }
+.report-meta-val { font-size: 12px; color: var(--text-primary, #1c1d1f);
+  background: var(--bg-secondary, #f4f6f9); border: 1px solid var(--border, #eceef1);
+  border-radius: 5px; padding: 6px 8px; margin-top: 2px; word-break: break-word; }
+.report-pick { margin-top: 8px; padding: 6px 10px; font-size: 12px; cursor: pointer;
+  border: 1px solid var(--border, #d4d9e0); border-radius: 6px;
+  background: var(--surface, #fff); color: inherit; }
+.report-pick:hover { background: var(--hover, #eef2f8); }
+.report-pick.is-active { border-color: #e23; color: #e23; }
+.report-picked { margin-top: 6px; font-size: 12px; color: var(--text-secondary, #64748b);
+  background: #fff5f5; border: 1px solid #f3c6c6; border-radius: 5px; padding: 6px 8px; }
+.report-picked[hidden] { display: none; }
+/* object-pick: text-view selection mode */
+.pick-text-active { cursor: text; outline: 2px dashed #e23; outline-offset: 2px; }
+
+/* Viewer empty state + drag-drop affordance */
+#output .empty { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 10px; min-height: 60vh; text-align: center; color: var(--text-muted,#64748b); }
+#output .empty h2 { margin: 0; color: var(--text-primary,#1e293b); font-weight: 600; }
+#output .empty p { margin: 0; }
+.viewer-open-btn { margin-top: 8px; padding: 9px 18px; font-size: 14px; font-weight: 600; color: #fff; background: var(--accent-color,#2563eb); border: 0; border-radius: 6px; cursor: pointer; }
+.viewer-open-btn:hover { filter: brightness(1.08); }
+.viewer-drop-hint { font-size: 12px; opacity: .8; }
+/* Drag-over feedback: a dashed overlay so dropping a file is discoverable */
+body.drag-over::after { content: "Drop to open"; position: fixed; inset: 10px; z-index: 9999; display: flex; align-items: center; justify-content: center; font-size: 18px; font-weight: 600; color: var(--accent-color,#2563eb); background: rgba(37,99,235,.08); border: 3px dashed var(--accent-color,#2563eb); border-radius: 12px; pointer-events: none; }
+
+/* --- "Slides + Text" split layout (viewMode = 'sidetext') ---------------- */
+/* The content host is a flex column (viewer-top, then #output). When the text
+   pane is active we lay #output and #viewer-sidetext side-by-side in a row that
+   fills the remaining height. viewer-top stays full-width on top. */
+.with-sidetext { display: flex !important; flex-direction: row !important; flex-wrap: wrap; align-items: stretch; }
+.with-sidetext > #viewer-top { flex: 0 0 100% !important; }
+.with-sidetext > #output { flex: 1 1 58% !important; min-width: 0 !important; width: auto !important; }
+.with-sidetext > #viewer-sidetext { flex: 1 1 40% !important; min-width: 260px; }
+
+/* #viewer-split: a page-owned wrapper around #output + the text pane. Fills the
+   content region; a plain block by default (so #output fills it), a flex row when
+   the Slides+Text mode is active (the shell can't reset classes on MY element). */
+#viewer-split { display: flex; flex-direction: column; flex: 1 1 auto; min-height: 0; }
+#viewer-split > #output { flex: 1 1 auto; min-height: 0; }
+#viewer-split.with-sidetext { flex-direction: row; align-items: stretch; }
+#viewer-split.with-sidetext > #output { flex: 1 1 58%; min-width: 0; }
+#viewer-split.with-sidetext > #viewer-sidetext { flex: 1 1 40%; min-width: 260px; }
+
+#viewer-sidetext {
+  display: flex; flex-direction: column; min-height: 0; overflow: hidden;
+  border-left: 1px solid var(--border-color, #e2e8f0);
+  background: var(--bg-primary, #fff);
+}
+#viewer-sidetext[hidden] { display: none !important; }  /* the attr must win over display:flex */
+.sidetext-bar {
+  display: flex; align-items: center; gap: 8px; padding: 6px 10px;
+  border-bottom: 1px solid var(--border-color, #e2e8f0);
+  font-size: 12px; flex: 0 0 auto;
+}
+.sidetext-lbl { display: inline-flex; align-items: center; gap: 6px; color: var(--text-muted, #64748b); }
+.sidetext-sel { padding: 3px 6px; border: 1px solid var(--border-color, #cbd5e1); border-radius: 4px;
+  background: var(--bg-primary, #fff); color: var(--text-primary, #1e293b); font: inherit; }
+.sidetext-btn { margin-left: auto; padding: 4px 12px; border: 1px solid var(--border-color, #cbd5e1);
+  border-radius: 5px; background: var(--accent-color, #2563eb); color: #fff; font-weight: 600; cursor: pointer; }
+.sidetext-btn:hover { filter: brightness(1.05); }
+.sidetext-body { flex: 1 1 auto; overflow: auto; min-height: 0; }
+.sidetext-pre { margin: 0; padding: 12px; white-space: pre-wrap; word-break: break-word;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 12.5px; line-height: 1.5;
+  color: var(--text-primary, #1e293b); }

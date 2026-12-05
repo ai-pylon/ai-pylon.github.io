@@ -1,0 +1,56 @@
+/* The NDS Writer's source/preview split, adapted for whole Markdown documents. */
+#app-content-body { display:flex; flex-direction:column; min-height:0; height:100%; }
+.md-controls { padding:9px 12px; border-bottom:1px solid var(--border,#ddd); flex:none; display:flex; align-items:center; gap:12px; }
+.md-document-line { display:flex; align-items:center; gap:10px; white-space:nowrap; }
+#md-binding { color:var(--text-muted,#666); font-size:12px; }
+#md-path { flex:1; min-width:180px; padding:6px 8px; }
+#md-output { white-space:nowrap; }
+.md-row { display:flex; gap:8px; margin-top:8px; align-items:center; flex-wrap:wrap; }
+.md-row input { flex:1; min-width:220px; padding:7px; }
+.md-row select { max-width:320px; padding:7px; }
+.md-row button { padding:7px 12px; }
+.nds-workspace { display:flex; flex:1; min-height:0; overflow:hidden; }
+.nds-editor, #nds-editor-area { min-width:0; height:100%; overflow:hidden; }
+.nds-editor { flex:1; }
+#nds-editor-area .CodeMirror { height:100%; font-size:13px; }
+/* Content-area split: Markdown editor | live preview (PlantUML-style). */
+.md-split { display:flex; flex:1; min-height:0; overflow:hidden; }
+.md-editor-pane { flex:1 1 50%; min-width:0; height:100%; display:flex; }
+.md-split-resize { flex:0 0 6px; cursor:col-resize; background:var(--border,#ddd); }
+.md-split-resize:hover { background:var(--shell-accent,#1257b8); }
+.md-preview-pane { flex:1 1 50%; min-width:0; }
+.md-preview-panel { display:flex; flex-direction:column; min-height:0; height:100%; padding:0 !important; background:var(--bg-subtle,#eee); }
+.md-preview-toolbar { display:flex; align-items:center; gap:8px; padding:8px; border-bottom:1px solid var(--border,#ddd); flex:none; }
+.md-preview-toolbar select, .md-preview-toolbar button { padding:5px 7px; }
+#md-preview-status { color:var(--text-muted,#666); font-size:11px; }
+#md-preview { flex:1; min-height:0; width:100%; border:0; background:white; }
+.md-outline-item { display:block; width:100%; text-align:left; border:0; background:transparent; padding:8px 10px; cursor:pointer; }
+.md-outline-item:hover { background:#e8f0ff; }
+@media(max-width:900px) { .md-controls { align-items:stretch; flex-direction:column; } .md-document-line { white-space:normal; } }
+.md-tool-dialog { width:min(1100px,92vw); max-height:88vh; border:1px solid #aaa; border-radius:8px; padding:18px; }
+.md-tool-dialog::backdrop { background:#0007; }
+.md-tool-body { display:flex; flex-wrap:wrap; gap:10px; min-height:160px; margin-top:16px; }
+.md-tool-body > label { display:flex; flex-direction:column; gap:4px; }
+.md-tool-body button { align-self:flex-start; padding:8px; }
+.md-tool-body:has(.dv-container) { height:65vh; flex-direction:column; flex-wrap:nowrap; }
+.md-tool-body #sidebar-graph { width:100%; }
+.md-sources { padding:8px; border-bottom:1px solid #bbb; max-height:45vh; overflow:auto; }
+.md-template-dialog form { display:grid; gap:14px; min-width:min(520px,80vw); }
+.md-template-dialog label { display:grid; gap:5px; }
+.md-template-dialog input, .md-template-dialog select { padding:8px; }
+.md-dialog-title, .md-dialog-actions { display:flex; align-items:center; justify-content:space-between; gap:8px; }
+.md-dialog-actions { justify-content:flex-end; }
+
+/* Live word/line count in the document line (persistent authoring metric) */
+.md-wordcount { color: var(--text-muted,#666); font-size: 12px; margin-left: auto; font-variant-numeric: tabular-nums; }
+
+/* Active section in the outline — where the cursor currently is */
+.md-outline-item.is-active { background: #e8f0ff; box-shadow: inset 3px 0 0 var(--accent-color,#2563eb); font-weight: 600; }
+
+/* Outline filter box + no-match message */
+.md-outline-filter { padding: 6px 8px; position: sticky; top: 0; background: var(--surface-color,#fff); z-index: 1; }
+.md-outline-filter input { width: 100%; box-sizing: border-box; padding: 5px 8px; border: 1px solid var(--border-color,#ccc); border-radius: 4px; font-size: 13px; }
+.md-outline-empty { padding: 10px; color: var(--text-muted,#888); font-size: 12px; font-style: italic; }
+
+#nds-chapters-list .tree-row.active { background:#e8f0ff;box-shadow:inset 3px 0 0 var(--accent-color,#2563eb);font-weight:600; }
+#nds-chapters-list .tree-row { padding-top:6px;padding-bottom:6px;font-size:13px; }
