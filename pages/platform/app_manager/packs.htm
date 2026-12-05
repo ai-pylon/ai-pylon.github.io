@@ -1,0 +1,91 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>App Packs — AI Pylon</title>
+  <script src="/appui/loader.js"></script>
+  <script>AppUIAssets.loadCss();</script>
+  <link rel="stylesheet" href="assets/app_manager.css">
+</head>
+<body data-auto-init="false" data-page-id="platform-app_manager-packs" data-page-title="App Packs">
+  <div class="am-wrap">
+    <header class="am-head">
+      <div>
+        <h1>App Packs</h1>
+        <div id="am-sub" class="am-muted">Loading server packs and app list...</div>
+      </div>
+      <div class="am-actions">
+        <a class="am-btn sec" href="./">All apps</a>
+        <button id="btn-refresh" class="am-btn sec" type="button">Refresh</button>
+        <button id="btn-reassemble" class="am-btn" type="button">Reassemble &amp; Reload</button>
+      </div>
+    </header>
+
+    <div id="am-notice" class="am-notice" style="display:none"></div>
+
+    <section class="am-card">
+      <h2>App Packs (<code>pylon-apps-*</code>)</h2>
+      <form id="pack-add-form" class="am-row">
+        <input id="pack-path" type="text" placeholder="Pack folder path (e.g. ../pylon-apps-work or G:/My Drive/pylon-apps-personal)" required>
+        <button type="submit" class="am-btn">+ Add Pack</button>
+      </form>
+      <table class="am-table">
+        <thead>
+          <tr><th>Pack</th><th>Path</th><th>Apps</th><th>Status</th><th>Actions</th></tr>
+        </thead>
+        <tbody id="packs-body"></tbody>
+      </table>
+    </section>
+
+    <section class="am-card">
+      <h2>Create New App in Pack</h2>
+      <form id="app-create-form" class="am-grid-form">
+        <select id="new-pack" required></select>
+        <select id="new-kind" required>
+          <option value="full">Full (api + page)</option>
+          <option value="page-only">Page-only</option>
+          <option value="api-only">API-only</option>
+        </select>
+        <input id="new-group" type="text" value="personal" placeholder="group (e.g. personal)" required>
+        <input id="new-name" type="text" placeholder="app_name (e.g. my_notes)" required>
+        <input id="new-title" type="text" placeholder="Title (optional)">
+        <input id="new-desc" type="text" placeholder="Description (optional)">
+        <button type="submit" class="am-btn">+ Create App</button>
+      </form>
+    </section>
+
+    <section class="am-card">
+      <div class="am-row" style="justify-content:space-between;margin-bottom:10px">
+        <h2 style="margin:0">Server Apps (<span id="apps-count">0</span>) <span class="am-muted" style="font-weight:400;font-size:0.78rem">— click any row to inspect manifest.json</span></h2>
+        <input id="app-filter" type="search" placeholder="Filter by id, title, or pack..." style="max-width:280px">
+      </div>
+      <table class="am-table">
+        <thead>
+          <tr><th>App ID</th><th>Title</th><th>Pack</th><th>Hosting</th><th>Kind</th></tr>
+        </thead>
+        <tbody id="apps-body"></tbody>
+      </table>
+    </section>
+  </div>
+
+  <dialog id="manifest-dlg" class="am-dlg">
+    <div class="am-dlg-head">
+      <div>
+        <strong id="dlg-title">manifest.json</strong>
+        <div id="dlg-path" class="am-muted" style="font-size:0.76rem"></div>
+      </div>
+      <div class="am-actions">
+        <button id="dlg-copy" type="button" class="am-btn sec sm">Copy JSON</button>
+        <button id="dlg-close" type="button" class="am-btn sm">Close</button>
+      </div>
+    </div>
+    <pre id="dlg-body" class="am-pre"></pre>
+  </dialog>
+
+  <script>
+    window.AppUIReady = AppUIAssets.load('foundation');
+  </script>
+  <script src="assets/packs.js"></script>
+</body>
+</html>
