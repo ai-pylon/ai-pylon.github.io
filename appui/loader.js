@@ -125,6 +125,7 @@ window.AppUIAssets = window.AppUIAssets || {};
       '/appui/src/shell/responsive.js',
       '/appui/src/shell/app-layout.js',
       '/appui/src/shell/app-commands.js',
+      '/appui/src/shell/runtime/declared-sidebars.js',
       '/appui/src/shell/app.js',
       '/appui/src/index.js',
       '/appui/src/shell/runtime/prompt-banner-view.js',

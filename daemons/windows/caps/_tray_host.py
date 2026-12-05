@@ -66,25 +66,21 @@ def _kill_other_tray_hosts(fw=None):
         pass
     # (2) sweep: any other python process whose command line runs _tray_host.py.
     try:
-        import subprocess
-        out = subprocess.run(
-            ["wmic", "process", "where",
-             "name='python.exe' or name='pythonw.exe'",
-             "get", "ProcessId,CommandLine", "/format:csv"],
-            capture_output=True, text=True, timeout=8,
-            creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0)).stdout
-        for line in out.splitlines():
-            if "_tray_host.py" not in line:
+        import psutil
+        norm_fw = fw.rstrip("/") if fw else ""
+        for proc in psutil.process_iter(["pid", "name", "cmdline"]):
+            pid = proc.info.get("pid")
+            if not pid or pid == me:
                 continue
-            # pylon-server: only hosts of THIS install (same framework URL argument);
-            # another install's tray on the same desktop is never touched.
-            if fw and fw.rstrip("/") not in [t.strip('"').rstrip("/") for t in line.replace(",", " ").split()]:
+            name = (proc.info.get("name") or "").lower()
+            if name not in ("python.exe", "pythonw.exe"):
                 continue
-            for tok in line.replace(",", " ").split():
-                if tok.isdigit():
-                    pid = int(tok)
-                    if pid != me:
-                        _terminate(pid)
+            cmd = proc.info.get("cmdline") or []
+            if not any("_tray_host.py" in str(a) for a in cmd):
+                continue
+            if norm_fw and norm_fw not in [str(a).strip('"').rstrip("/") for a in cmd]:
+                continue
+            _terminate(pid)
     except Exception:  # noqa: BLE001
         pass
     # record our own PID as the current singleton.
@@ -447,7 +443,9 @@ class TrayHost:
         data_dir = (os.environ.get("PYLON2_DATA_DIR") or "").strip()
         candidates = []
         if data_dir:
+            candidates.append(os.path.join(data_dir, "framework", "daemons", ".local-api-token"))
             candidates.append(os.path.join(data_dir, "host-config", "daemons", ".local-api-token"))
+        candidates.append(os.path.join(os.path.expanduser("~"), "ai-pylon", "data", "framework", "daemons", ".local-api-token"))
         candidates.append(os.path.join(os.path.expanduser("~"), "ai-pylon", "data", "host-config", "daemons", ".local-api-token"))
         tok = ""
         for p in candidates:
@@ -649,6 +647,7 @@ class TrayHost:
 
     # --- TCP control server (daemon → host) --------------------------------
     def _serve(self):
+        _attach_default_desktop()
         srv = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
         srv.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
         srv.bind(("127.0.0.1", 0))
@@ -713,7 +712,9 @@ class TrayHost:
         headers = {"Content-Type": "application/json"}
         data_dir = os.environ.get("PYLON2_DATA_DIR") or ""
         if data_dir:
-            tok_path = os.path.join(data_dir, "host-config", "daemons", ".local-api-token")
+            tok_path = os.path.join(data_dir, "framework", "daemons", ".local-api-token")
+            if not os.path.isfile(tok_path):
+                tok_path = os.path.join(data_dir, "host-config", "daemons", ".local-api-token")
             try:
                 tok = open(tok_path, encoding="utf-8").read().strip()
                 if tok:
@@ -755,8 +756,11 @@ class TrayHost:
         if not is_client:
             threading.Thread(target=self._self_populate_menu, name="tray-menu-populate",
                              daemon=True).start()
+        def _setup(icon):
+            _attach_default_desktop()
+            icon.visible = True
         try:
-            self._icon.run()                  # main thread
+            self._icon.run(setup=_setup)      # main thread
         finally:
             self._stop_pane()
         for f in (_PORT_FILE, _PID_FILE):
@@ -766,7 +770,30 @@ class TrayHost:
                 pass
 
 
+def _attach_default_desktop():
+    """Ensure the UI thread is bound to WinSta0\\Default even when spawned from an isolated desktop."""
+    if os.name != "nt":
+        return
+    try:
+        import ctypes
+        from ctypes import wintypes as _w
+        user32 = ctypes.windll.user32
+        user32.OpenDesktopW.argtypes = [_w.LPCWSTR, _w.DWORD, _w.BOOL, _w.DWORD]
+        user32.OpenDesktopW.restype = _w.HANDLE
+        user32.SetThreadDesktop.argtypes = [_w.HANDLE]
+        user32.SetThreadDesktop.restype = _w.BOOL
+        user32.CloseDesktop.argtypes = [_w.HANDLE]
+        # DESKTOP_READOBJECTS | CREATEWINDOW | CREATEMENU | HOOKCONTROL | WRITEOBJECTS | SWITCHDESKTOP
+        hdesk = user32.OpenDesktopW("Default", 0, False, 0x01FF)
+        if hdesk:
+            user32.SetThreadDesktop(hdesk)
+            user32.CloseDesktop(hdesk)
+    except Exception:  # noqa: BLE001
+        pass
+
+
 def main():
+    _attach_default_desktop()
     fw = sys.argv[1] if len(sys.argv) > 1 else "http://127.0.0.1:8900"
     _kill_other_tray_hosts(fw)    # singleton per install: never leave ghost tray icons
     TrayHost(fw).run()

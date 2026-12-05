@@ -383,5 +383,27 @@ def _run(tk, fw, *, managed=False, hidden=False):
     return 0
 
 
+def _attach_default_desktop():
+    """Ensure tkinter binds to WinSta0\\Default even when spawned from an isolated desktop."""
+    if os.name != "nt":
+        return
+    try:
+        import ctypes
+        from ctypes import wintypes as _w
+        user32 = ctypes.windll.user32
+        user32.OpenDesktopW.argtypes = [_w.LPCWSTR, _w.DWORD, _w.BOOL, _w.DWORD]
+        user32.OpenDesktopW.restype = _w.HANDLE
+        user32.SetThreadDesktop.argtypes = [_w.HANDLE]
+        user32.SetThreadDesktop.restype = _w.BOOL
+        user32.CloseDesktop.argtypes = [_w.HANDLE]
+        hdesk = user32.OpenDesktopW("Default", 0, False, 0x01FF)
+        if hdesk:
+            user32.SetThreadDesktop(hdesk)
+            user32.CloseDesktop(hdesk)
+    except Exception:  # noqa: BLE001
+        pass
+
+
 if __name__ == "__main__":
+    _attach_default_desktop()
     sys.exit(main())

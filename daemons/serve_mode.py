@@ -112,16 +112,26 @@ def _data_root():
     return REPO / 'data'
 
 
+def _daemon_state_path(filename):
+    canonical = _data_root() / 'framework' / 'daemons' / filename
+    if canonical.is_file():
+        return canonical
+    legacy = _data_root() / 'host-config' / 'daemons' / filename
+    if legacy.is_file():
+        return legacy
+    return canonical
+
+
 def client_config_path():
-    return _data_root() / 'host-config' / 'daemons' / 'client.json'
+    return _daemon_state_path('client.json')
 
 
 def client_token_path():
-    return _data_root() / 'host-config' / 'daemons' / '.client-agent-token'
+    return _daemon_state_path('.client-agent-token')
 
 
 def local_api_token_path():
-    return _data_root() / 'host-config' / 'daemons' / '.local-api-token'
+    return _daemon_state_path('.local-api-token')
 
 
 def ensure_local_api_token():

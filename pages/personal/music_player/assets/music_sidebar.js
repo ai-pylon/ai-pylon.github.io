@@ -322,10 +322,10 @@
     let scanEpoch=0;
     const scanStatus=document.createElement('div');scanStatus.setAttribute('role','status');scanStatus.dataset.musicScan='';
     const cancelScan=mkBtn('Cancel scan',()=>{scanEpoch++;scanStatus.textContent='Scan cancelled; queue unchanged.';cancelScan.hidden=true;});cancelScan.hidden=true;
-    async function scanFolder(vfsUrl,{append=false}={}){
+    async function scanFolder(vfsUrl,{append=false,excludeSourceAlternates=false}={}){
       if(remoteMode){nowSub.textContent='Open the full player to scan folders.';return false;}
-      const own=++scanEpoch,dirs=[{url:vfsUrl,depth:0}],seen=new Set(),tracks=[],omissions=[];let checked=0;
-      cancelScan.hidden=false;
+      const own=++scanEpoch,dirs=[{url:vfsUrl,depth:0}],seen=new Set(),tracks=[],omissions=[],unsupportedFormats=new Set();let checked=0;
+      cancelScan.hidden=false;scanStatus.textContent='Scanning folders...';
       try{
         while(dirs.length&&tracks.length<MAX_QUEUE&&checked<200){
           if(destroyed||own!==scanEpoch)return false;
@@ -338,7 +338,8 @@
             const childFolders=[];
             for(const row of entries){
               if(row.kind==='track'){if(tracks.length<MAX_QUEUE)tracks.push(row);else omissions.push('Track limit reached');}
-              else if(row.kind==='dir'){if(folder.depth<12)childFolders.push({url:row.url,depth:folder.depth+1});else omissions.push('Depth limit: '+row.name);}
+              else if(row.kind==='file'){const match=/\.(ape|wma|asf|wv|dsf|dff)$/i.exec(row.name);if(match)unsupportedFormats.add(match[1].toUpperCase());}
+              else if(row.kind==='dir'){if(excludeSourceAlternates&&/^(?:alternate(?:-|$)|extras-from-repeat-import$)/i.test(row.name)){omissions.push('Alternate source folder left out: '+row.name);continue;}if(folder.depth<12)childFolders.push({url:row.url,depth:folder.depth+1});else omissions.push('Depth limit: '+row.name);}
             }
             dirs.push(...childFolders.reverse());
             if(r.ambiguous)omissions.push(r.ambiguous+' ambiguous entries');
@@ -348,7 +349,8 @@
           }while(offset!=null&&tracks.length<MAX_QUEUE);
         }
         if(dirs.length)omissions.push('Folder or track limit reached; '+dirs.length+' folders left');
-        if(!tracks.length){scanStatus.textContent='No playable tracks found.';return false;}
+        if(unsupportedFormats.size)omissions.push('Unsupported source formats: '+Array.from(unsupportedFormats).sort().join(', '));
+        if(!tracks.length){scanStatus.textContent='No browser-playable tracks found.'+(unsupportedFormats.size?' Unsupported source formats: '+Array.from(unsupportedFormats).sort().join(', ')+'.':'');return false;}
         if(own!==scanEpoch||destroyed)return false;cancelScan.hidden=true;
         scanStatus.textContent='Scan complete. Opening queue…';
         if(append){const room=MAX_QUEUE-queue.length;if(tracks.length>room)omissions.push('Queue limit reached');queue.push(...tracks.slice(0,room).map(cleanTrack).filter(Boolean));saveState();renderQueue();broadcastState();}
@@ -786,34 +788,9 @@
         nowTitle.textContent = vfsUrl.split("/").filter(Boolean).at(-1) || "Loading folder…";
         nowSub.textContent = "Scanning Google Drive folder…";
         broadcastState();
-        try {
-          const r = await api("browse", { url: vfsUrl, fresh: true });
-          const entries = r.entries || [];
-          let tracks = entries.filter((e) => e.kind === "track");
-          if (!tracks.length) {
-            const dirs = entries.filter((e) => e.kind === "dir").slice(0, 12);
-            if (dirs.length) {
-              nowSub.textContent = "Scanning " + dirs.length + " disc folder(s)…";
-              for (const d of dirs) {
-                try {
-                  const sub = await api("browse", { url: d.url, fresh: true });
-                  const subTracks = (sub.entries || []).filter((e) => e.kind === "track");
-                  for (const st of subTracks) {
-                    tracks.push(Object.assign({}, st, { name: "[" + d.name + "] " + st.name }));
-                  }
-                } catch (_) {}
-              }
-            }
-          }
-          if (!tracks.length) {
-            nowSub.textContent = "No playable audio files in this folder.";
-            return false;
-          }
-          return await controller.playTracks(tracks, 0);
-        } catch (e) {
-          nowSub.textContent = e.message;
-          return false;
-        }
+        const played=await scanFolder(vfsUrl,{excludeSourceAlternates:true});
+        if(!played)nowSub.textContent=scanStatus.textContent;
+        return played;
       },
     };
     window.MusicPlayerSidebar._active = controller;

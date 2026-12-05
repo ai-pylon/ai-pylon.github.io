@@ -131,6 +131,21 @@ const AppUIShell = (function() {
         // not delay first paint or page-owned onReady work.
         _finishInit(generation);
         _loadPipeline(_config.pipeline, generation);
+        if (window.AppUIShellDeclaredSidebars) _trackCleanup(AppUIShellDeclaredSidebars.mount({
+            config: _config, elements: _els, isCurrent: () => generation === _initGeneration,
+            getController: position => _sidebarTabs[position]?.controller,
+            setController(position, controller) {
+                _sidebarTabs[position] = {controller, tabs: controller.getTabs(), activate: tab => controller.switchTo(tab.id), active: () => controller.getActiveId()};
+                window.AppUIShellCommands.registerPaneController(position, controller);
+            },
+            ensureRegion(position, width) {
+                if (_config[position + 'Sidebar']) return;
+                const value = Number(width), minimum = position === 'left' ? 150 : 200, maximum = position === 'left' ? 500 : 600;
+                _config[position + 'Sidebar'] = {width: Number.isFinite(value) ? Math.min(maximum, Math.max(minimum, value)) : 280};
+                _regions[position].mount(_config[position + 'Sidebar']);
+                _buildResponsiveRail(_els.main); _injectViewMenu(); _bindCommandShortcuts(); _refreshPipelineMenu(generation);
+            },
+        }));
     }
 
     function _buildShell() {
@@ -321,7 +336,7 @@ const AppUIShell = (function() {
     function _injectViewMenu() {
         if (!_config.menu) _config.menu = {};
         const viewItems = window.AppUIShellCommands.buildViewMenuItems(_config);
-        _config.menu.View = [...viewItems, ...(_config.menu.View || [])];
+        _config.menu.View = [...viewItems, ...(_config.menu.View || []).filter(item => !viewItems.some(v => v.id && v.id === item.id))];
         window.AppUIShellCommands.buildViewCommands({
             config: _config, toggleLeftSidebar, toggleRightSidebar,
         }).forEach(command => {

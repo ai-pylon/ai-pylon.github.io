@@ -19,12 +19,12 @@ Terminal `run` returns separate stdout/stderr and a real exit code, limits outpu
 From the repo root:
 
 ```powershell
-py -3 dev/apps/personal/googlevm/deploy_linux.py --host <saved-ssh-alias> --endpoint <unique-linux-endpoint-id>
+py -3 dev/apps/personal/google_vm/deploy_linux.py --host <saved-ssh-alias> --endpoint <unique-linux-endpoint-id>
 ```
 
 This verifies the uploaded archive checksum, installs into `~/.local/share/ai-pylon2/linux-daemon`, creates an isolated venv, and enables `ai-pylon2-linux.service` in the user's systemd instance. It enables linger so the service starts at boot without an SSH login. Debian hosts missing venv need passwordless sudo to install `python3-venv`; the daemon itself remains unprivileged and has `NoNewPrivileges=true`. Deployment uses the shared auth_ssh app and generic work_runner jobs, not another SSH stack.
 
-Deployment also installs `ai-pylon2-download.service`, an independent anonymous HTTP downloader listening on TCP 8080. Its public firewall rule is managed separately by `personal/googlevm.download.publish`. See [DOWNLOADER.md](DOWNLOADER.md) for GET/POST examples, saved-file paths and operating limits.
+Deployment also installs `ai-pylon2-download.service`, an independent anonymous HTTP downloader listening on TCP 8080. Its public firewall rule is managed separately by `personal/google_vm.download.publish`. See [DOWNLOADER.md](DOWNLOADER.md) for GET/POST examples, saved-file paths and operating limits.
 
 Environment:
 
@@ -46,7 +46,7 @@ For a directly reachable framework, set a trusted private `ws://` URL or authent
 
 The remote listener binds only `127.0.0.1:18900`. A Windows Task Scheduler logon task runs the bridge with `pythonw.exe`, restarts on failure and allows only one task instance; a guard prevents duplicate manual launches. Runtime config and rotating logs live under `data/daemons/ssh_bridges/`. The daemon reconnects independently if its tunnel temporarily disappears. The Windows framework and bridge must be running to reach this endpoint. If the VM's public IP changes, update its saved SSH alias through Google VM's SSH action.
 
-Install or repair the Windows bridge task with `dev/apps/personal/googlevm/install_bridge.ps1 -HostAlias <saved-alias> -EndpointId <linux-endpoint-id>`. To stop its autostart, disable the `ai-pylon2-googlevm-bridge` task in Task Scheduler (or use `Disable-ScheduledTask`).
+Install or repair the Windows bridge task with `dev/apps/personal/google_vm/install_bridge.ps1 -HostAlias <saved-alias> -EndpointId <linux-endpoint-id>`. To stop its autostart, disable the `ai-pylon2-googlevm-bridge` task in Task Scheduler (or use `Disable-ScheduledTask`).
 
 ## Operate and verify
 
@@ -57,7 +57,7 @@ systemctl --user restart ai-pylon2-linux
 systemctl --user disable --now ai-pylon2-linux
 ```
 
-The framework's `/v1/endpoints` and `/v1/endpoints/caps` show registration and methods. Google VM exposes `daemon.status`, confirm-gated `daemon.run`, and read-only `daemon.files` as HTTP, in-process and AI tools. Its page has **Daemon status**. Defaults are recorded in `data/apps/personal/googlevm/daemon.json`. All operations target the configured Linux endpoint explicitly; existing Terminal SSH links continue to work independently.
+The framework's `/v1/endpoints` and `/v1/endpoints/caps` show registration and methods. Google VM exposes `daemon.status`, confirm-gated `daemon.run`, and read-only `daemon.files` as HTTP, in-process and AI tools. Its page has **Daemon status**. Defaults are recorded in `data/apps/personal/google_vm/daemon.json`. All operations target the configured Linux endpoint explicitly; existing Terminal SSH links continue to work independently.
 
 Hermetic tests live in `dev/daemons/linux/test_linux.py`. Run them on Linux with `PYLON_TEST_DAEMON=<deployed-path> <venv>/bin/python <test-path> -v`; PTY/process tests are skipped on Windows.
 

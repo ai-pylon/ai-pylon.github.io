@@ -142,6 +142,7 @@ window.AppUIShellSidebarRenderer = (() => {
 
     // Expose to shell for programmatic tab activation
     setTabs({
+      controller: tabHost,
       tabs,
       activate: tab => tabHost.switchTo(tab.id),
       active: () => tabHost.getActiveId(),

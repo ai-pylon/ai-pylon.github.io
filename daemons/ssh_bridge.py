@@ -57,7 +57,12 @@ def ensure(config):
     if parsed.scheme != 'http' or parsed.hostname not in ('127.0.0.1','localhost','::1') or parsed.username or parsed.password:
         raise ValueError('Bridge controller must be the local loopback gateway')
     import serve_mode
-    token_path = Path(config['data_dir']) / 'host-config/daemons/.local-api-token' if config.get('data_dir') else serve_mode.local_api_token_path()
+    if config.get('data_dir'):
+        token_path = Path(config['data_dir']) / 'framework/daemons/.local-api-token'
+        if not token_path.is_file():
+            token_path = Path(config['data_dir']) / 'host-config/daemons/.local-api-token'
+    else:
+        token_path = serve_mode.local_api_token_path()
     token = token_path.read_text(encoding='utf-8').strip()
     if not token: raise ValueError('Local controller credential unavailable')
     headers['Authorization'] = 'Bearer ' + token

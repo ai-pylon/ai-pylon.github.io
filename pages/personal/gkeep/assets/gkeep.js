@@ -201,7 +201,7 @@
       polling = true;
       try {
         for (const row of pendingJobs) {
-          const response = await AppUIApi.request('/v1/apps/personal/googlevm/download.status', {job_id:row.job_id});
+          const response = await AppUIApi.request('/v1/apps/personal/google_vm/download.status', {job_id:row.job_id});
           if (closed) return;
           if (response.ok && response.job) {
             Object.assign(row, {status:response.job.status, bytes:response.job.bytes, path:response.job.path || response.job.filename || '', error:response.job.error || ''});

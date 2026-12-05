@@ -65,7 +65,14 @@ def default_config_dir() -> Path:
     env_dir = os.environ.get("PYLON_SERVER_CONN_DIR", "").strip()
     if env_dir:
         return Path(env_dir).expanduser()
-    return default_data_dir() / "host-config" / "apps" / "system" / "server_conn"
+    data_dir = default_data_dir()
+    canonical = data_dir / "apps" / "system" / "server_conn"
+    legacy = data_dir / "host-config" / "apps" / "system" / "server_conn"
+    if (canonical / "host-config.json").is_file() or (canonical / "config.json").is_file():
+        return canonical
+    if (legacy / "config.json").is_file() or (legacy / ".duckdns-token").is_file():
+        return legacy
+    return canonical
 
 
 def _default_config(server_host: str = "127.0.0.1", server_port: int = 8910) -> dict[str, Any]:
@@ -564,7 +571,7 @@ class ServerConnRuntime:
     def __init__(self, config_dir: Path | None = None, server_host: str = "", server_port: int = 0):
         self._lock = threading.RLock()
         self.config_dir = Path(config_dir) if config_dir else default_config_dir()
-        self.config_path = self.config_dir / "config.json"
+        self.config_path = self.config_dir / ("config.json" if (self.config_dir / "config.json").is_file() and not (self.config_dir / "host-config.json").is_file() else "host-config.json")
         self.token_path = self.config_dir / ".duckdns-token"
 
         self.runtime_host = (server_host or os.environ.get("PYLON2_SERVER_HOST") or "127.0.0.1").strip()

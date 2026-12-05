@@ -1,8 +1,9 @@
 'use strict';
 /* Private AppUIPanelApp controller; load through the feedback bundle. */
 window._AppUIPanelEmbedding = {create: function ({_defs, mountInto, ensureSidebarAssets}) {
-  async function embedSidebar(spec, host, config) {
+  async function embedSidebar(spec, host, config, options) {
     await ensureSidebarAssets(spec);
+    if (options?.isCurrent && !options.isCurrent()) return function dispose() {};
     const mergedConfig = Object.assign({}, spec && spec.config, config);
     // 1) PREFERRED: a panel-app def registered for this type → mount it DIRECTLY
     //    (no shell renderer, no shell-bundle load). This is what makes embedding

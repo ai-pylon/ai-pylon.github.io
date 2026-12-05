@@ -68,12 +68,12 @@ systemctl --user disable --now ai-pylon2-download
 
 The service starts at VM boot as `frontjang` under systemd. Google Cloud firewall rule `ai-pylon-download-1a3029555b6b` permits TCP 8080 only on the VM carrying its matching target tag. The Linux daemon, SSH return tunnel and Windows framework remain separate from the public HTTP service.
 
-For another VM, deployment tooling installs the service with the Linux daemon. `personal/googlevm.download.publish` (confirm-gated) creates the scoped firewall rule and preserves existing VM tags. Its dry run shows the planned rule and public URL.
+For another VM, deployment tooling installs the service with the Linux daemon. `personal/google_vm.download.publish` (confirm-gated) creates the scoped firewall rule and preserves existing VM tags. Its dry run shows the planned rule and public URL.
 
 ## Through ai-pylon2
 
 The app also offers `download.submit` and `download.status` as HTTP/in-process/AI operations using `cap:linux.download`, and a local GET/POST gateway:
 
-`http://127.0.0.1:8900/apps/personal/googlevm/download/?url=...`
+`http://127.0.0.1:8900/apps/personal/google_vm/download/?url=...`
 
 The op form requires `confirm:true` when submitting. The direct public VM endpoint requires no sign-in or confirmation field.

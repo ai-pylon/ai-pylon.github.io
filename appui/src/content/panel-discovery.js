@@ -1,10 +1,10 @@
 /* Private AppUIPanelApp controller; load through the feedback bundle. */
 window._AppUIPanelDiscovery = (function () {
   'use strict';
-  async function listSidebars(baseUrl) {
+  async function listSidebars(baseUrl, options) {
     const url = (baseUrl || '') + '/v1/sidebars';
     try {
-      const r = await AppUIApi.requestResponse(url, undefined, {credentials: 'same-origin', timeout: null});
+      const r = await AppUIApi.requestResponse(url, undefined, {credentials: 'same-origin', timeout: null, ...options});
       const j = r.data;
       return (j && j.sidebars) || [];
     } catch (_e) { return []; }

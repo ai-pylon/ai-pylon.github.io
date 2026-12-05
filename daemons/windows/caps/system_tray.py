@@ -93,6 +93,31 @@ class _TrayController:
                 si = None
                 creationflags = 0
                 if os.name == "nt":
+                    try:
+                        import win32process, win32con
+                        wsi = win32process.STARTUPINFO()
+                        wsi.lpDesktop = "winsta0\\default"
+                        wsi.dwFlags = win32con.STARTF_USESHOWWINDOW
+                        wsi.wShowWindow = 0
+                        cmdline = subprocess.list2cmdline(args)
+                        flags = (0x00000008 | 0x00000200 | getattr(subprocess, "CREATE_NO_WINDOW", 0))
+                        try:
+                            os.remove(_port_file())
+                        except OSError:
+                            pass
+                        hproc, hthread, pid, _tid = win32process.CreateProcess(
+                            None, cmdline, None, None, False, flags, None, None, wsi)
+                        import win32api
+                        win32api.CloseHandle(hthread)
+                        class _Win32Proc:
+                            def __init__(self, h, p): self._h, self.pid = h, p
+                            def poll(self):
+                                code = win32process.GetExitCodeProcess(self._h)
+                                return None if code == 259 else code
+                        self._proc = _Win32Proc(hproc, pid)
+                        return True
+                    except Exception:  # noqa: BLE001
+                        pass
                     si = subprocess.STARTUPINFO()
                     si.dwFlags |= subprocess.STARTF_USESHOWWINDOW
                     si.wShowWindow = 0

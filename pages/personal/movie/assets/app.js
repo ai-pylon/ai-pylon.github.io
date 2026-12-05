@@ -969,6 +969,10 @@ window.AppUIReady.then(() => {
     const copy=detailEl.querySelector('#mv-copy-folder-path');
     if(copy)copy.onclick=async()=>{try{const result=await AppUICore.copyText(copy.dataset.path);if(result===false)throw new Error('Copy failed');copy.textContent='Copied';}catch(_){copy.textContent='Select the path above to copy';}};
     if(local&&local.video_files?.length){const pair=document.createElement('button');pair.type='button';pair.className='mv-btn';pair.id='mv-pair-subtitles';pair.textContent='Pair subtitles';pair.disabled=rec?.folder?.available===false;pair.onclick=()=>{void openSubtitlePairs(it,sid,local);};detailEl.querySelector('.mv-action-row').append(pair);}
+    if(local&&local.video_files?.length&&rec?.folder?.available!==false){
+      const frames=document.createElement('button');frames.type='button';frames.className='mv-btn';frames.textContent='Video frames';
+      frames.onclick=()=>{const body=document.createElement('div'),choose=document.createElement('select'),host=document.createElement('div');choose.setAttribute('aria-label','Video file');for(const name of local.video_files){const o=document.createElement('option');o.value=name;o.textContent=name;choose.append(o);}body.append(choose,host);let dispose;const mount=()=>{dispose?.();dispose=VideoTools.mount(host,{app:'personal/movie',args:{path:local.path.replace(/[\\/]$/,'')+'/'+choose.value}});};choose.onchange=mount;AppUIDialog.show({title:'Video frames',body,buttons:[{text:'Close'}],onClose:()=>dispose?.()});mount();};detailEl.querySelector('.mv-action-row').append(frames);
+    }
     const metadata=document.createElement("button");metadata.type="button";metadata.className="mv-btn";metadata.id="mv-fetch-metadata";metadata.textContent="Fetch metadata";metadata.onclick=()=>openMetadata(it,sid,rec);detailEl.querySelector(".mv-action-row").append(metadata);
     detailEl.querySelectorAll("[data-action]").forEach((btn) => {
       btn.onclick = async () => {
