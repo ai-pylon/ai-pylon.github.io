@@ -1,0 +1,12 @@
+.fed-page { display: flex; flex-direction: column; gap: 12px; padding: 12px 16px; }
+.fed-message { margin: 0; font-size: 0.9em; }
+.fed-message[data-error="true"] { color: var(--ai-danger, #c0392b); }
+.fed-panel { border: 1px solid var(--ai-border, #d0d4da); border-radius: 6px; padding: 10px 12px; }
+.fed-panel h2 { margin: 0 0 8px; font-size: 1em; }
+.fed-note { margin: 6px 0 0; font-size: 0.85em; opacity: 0.75; }
+.fed-table { max-height: 340px; overflow: auto; }
+.fed-snippet { font-size: 0.85em; opacity: 0.85; }
+.fed-badge { display: inline-block; padding: 0 6px; border-radius: 8px; font-size: 0.8em;
+  background: var(--ai-surface-2, #eef1f4); }
+.fed-badge[data-on="true"] { background: var(--ai-success-bg, #dff3e4); }
+.fed-badge[data-on="false"] { background: var(--ai-danger-bg, #fbe3e1); }
