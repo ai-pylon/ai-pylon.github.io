@@ -1,0 +1,24 @@
+.kb-content{padding:14px;max-width:1100px;margin:0 auto;display:flex;flex-direction:column;gap:10px}
+.kb-statsbar{display:flex;gap:16px;font-size:12px;color:var(--text-muted);padding:6px 2px}
+.kb-statsbar b{color:var(--text-primary);font-size:14px}
+.kb-searchbar{display:flex;gap:8px}
+.kb-searchbar input{flex:1;background:var(--bg-elevated);color:var(--text-primary);border:1px solid var(--border);
+  border-radius:var(--radius-sm);padding:7px 10px;font-size:13px}
+.kb-searchbar button{background:var(--bg-elevated);color:var(--text-primary);border:1px solid var(--border);
+  border-radius:var(--radius-sm);padding:7px 14px;font-size:12px;cursor:pointer}
+.kb-searchbar button.primary{background:var(--accent);color:var(--text-inverse);border-color:transparent}
+.kb-split{display:grid;grid-template-columns:minmax(260px,42%) 1fr;gap:12px;min-height:50vh}
+@media (max-width:720px){.kb-split{grid-template-columns:1fr}}
+.kb-results,.kb-detail{border:1px solid var(--border);border-radius:var(--radius-sm);background:var(--bg);
+  padding:6px;max-height:64vh;overflow:auto}
+.empty{color:var(--text-muted);padding:18px;text-align:center;font-size:12px}
+.kb-row{display:flex;gap:8px;align-items:baseline;padding:5px 6px;font-size:12px;border-bottom:1px solid var(--border);cursor:pointer}
+.kb-row:hover{background:var(--bg-active)}
+.kb-nid{flex:0 0 auto;font-family:ui-monospace,Consolas,monospace;color:var(--text-muted)}
+.kb-title{flex:1;min-width:0;color:var(--text-primary);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.kb-doc{flex:0 0 auto;color:var(--text-muted);font-size:11px}
+.kb-h{font-weight:600;font-size:12px;color:var(--text-secondary);margin:4px 2px 6px}
+.kb-text{margin:0;padding:8px;font-size:12px;white-space:pre-wrap;word-break:break-word;color:var(--text-primary);
+  background:var(--bg-elevated);border:1px solid var(--border);border-radius:var(--radius-sm)}
+.kb-edges{margin-top:10px}
+.kb-edge{font-size:12px;font-family:ui-monospace,Consolas,monospace;color:var(--text-secondary);padding:2px 4px}
