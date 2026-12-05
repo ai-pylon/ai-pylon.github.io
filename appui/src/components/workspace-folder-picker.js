@@ -87,6 +87,19 @@ const AppUIWorkspaceFolderPicker = (function () {
     //              hasChildren }. The root is rel "" (not drawn as a row; its
     //              children are the top level).
     let nodes = {};        // rel -> node
+    let pageGeneration = 0;
+    function acceptPage(n, rel, page, append) {
+      const kids = Array.isArray(page) ? page : page?.entries || [];
+      n.loading = false; n.loaded = true; if (!append) n.children = [];
+      n.nextOffset = Array.isArray(page) ? null : page?.nextOffset;
+      for (const kid of kids) {
+        const name = String(kid?.name ?? kid);
+        if (!name || name.startsWith('.')) continue;
+        const path = rel ? rel + '/' + name : name;
+        if (!nodes[path]) nodes[path] = {rel: path, name, expanded: false, loaded: false, children: [], hasChildren: kid?.hasChildren};
+        if (!n.children.includes(path)) n.children.push(path);
+      }
+    }
     // ---- EAGER model: a flat [{path, depth}] list -----------------------------
     let flat = [];
 
@@ -166,13 +179,14 @@ const AppUIWorkspaceFolderPicker = (function () {
           const twisty = cn.loading ? '' : (canExpand ? (cn.expanded ? '▾' : '▸') : '');
           html.push(rowHtml({ rel: crel, leaf: cn.name, depth: depth, twisty: twisty, loading: cn.loading }));
           if (cn.expanded) {
-            if (cn.loaded && (cn.children || []).length === 0) {
+            if (cn.loaded && (cn.children || []).length === 0 && cn.nextOffset == null) {
               html.push('<div style="padding:2px 8px 2px ' + (8 + (depth + 1) * 16) + 'px;color:var(--text-muted,#9aa0a6);font-size:11px">(no subfolders)</div>');
             } else {
               walk(crel, depth + 1);
             }
           }
         });
+        if (n.nextOffset != null) html.push('<button type="button" class="afp-more ai-btn" data-more="' + esc(rel) + '">Load more folders…</button>');
       }
       if (root) walk('', 0);
       treeEl.innerHTML = html.join('');
@@ -197,6 +211,16 @@ const AppUIWorkspaceFolderPicker = (function () {
     function renderTree(q) { if (lazy) renderLazy(); else renderEager(q); }
 
     function bindRowEvents() {
+      treeEl.querySelectorAll('.afp-more').forEach(button => {
+        button.onclick = () => {
+          const rel = button.getAttribute('data-more'), n = nodes[rel], version = pageGeneration;
+          button.disabled = true;
+          Promise.resolve(listChildren(selWsPath(), rel, {offset: n.nextOffset})).then(page => {
+            if (destroyed || version !== pageGeneration) return;
+            acceptPage(n, rel, page, true); renderLazy();
+          }).catch(() => { if (!destroyed && version === pageGeneration) button.disabled = false; });
+        };
+      });
       [].forEach.call(treeEl.querySelectorAll('.afp-opt'), (el) => {
         el.onmouseenter = () => { if (el.getAttribute('data-p') !== chosen) el.style.background = 'var(--bg-hover,#2a2c31)'; };
         el.onmouseleave = () => { if (el.getAttribute('data-p') !== chosen) el.style.background = ''; };
@@ -223,18 +247,10 @@ const AppUIWorkspaceFolderPicker = (function () {
       if (n.loaded) { renderLazy(); return; }
       n.loading = true; renderLazy();
       const wp = selWsPath();
+      const version = pageGeneration;
       Promise.resolve(listChildren(wp, rel)).then((kids) => {
-        if (destroyed) return;
-        n.loading = false; n.loaded = true; n.children = [];
-        (Array.isArray(kids) ? kids : []).forEach((k) => {
-          const name = (k && (k.name != null ? k.name : k)) + '';
-          if (!name || name.charAt(0) === '.') return;
-          const crel = rel ? (rel + '/' + name) : name;
-          nodes[crel] = { rel: crel, name: name, expanded: false, loaded: false,
-                          loading: false, children: [],
-                          hasChildren: (k && typeof k === 'object' && 'hasChildren' in k) ? !!k.hasChildren : undefined };
-          n.children.push(crel);
-        });
+        if (destroyed || version !== pageGeneration) return;
+        acceptPage(n, rel, kids, false);
         renderLazy();
       }).catch(() => {
         if (destroyed) return;
@@ -245,25 +261,18 @@ const AppUIWorkspaceFolderPicker = (function () {
 
     function loadRoot() {
       if (destroyed) return;
+      const version = ++pageGeneration;
       chosen = String(options.defFolder || '').replace(/^\/+|\/+$/g, '');
       if (lazy) {
         nodes = { '': { rel: '', name: '', expanded: true, loaded: false, loading: true, children: [] } };
         treeEl.innerHTML = 'loading folders…';
         const wp = selWsPath();
         Promise.resolve(listChildren(wp, '')).then((kids) => {
-          if (destroyed) return;
+          if (destroyed || version !== pageGeneration) return;
           const root = nodes[''];
-          root.loading = false; root.loaded = true; root.children = [];
-          (Array.isArray(kids) ? kids : []).forEach((k) => {
-            const name = (k && (k.name != null ? k.name : k)) + '';
-            if (!name || name.charAt(0) === '.') return;
-            nodes[name] = { rel: name, name: name, expanded: false, loaded: false,
-                            loading: false, children: [],
-                            hasChildren: (k && typeof k === 'object' && 'hasChildren' in k) ? !!k.hasChildren : undefined };
-            root.children.push(name);
-          });
+          acceptPage(root, '', kids, false);
           renderLazy();
-        }).catch(() => { if (!destroyed) treeEl.innerHTML = '<div style="padding:6px;color:var(--text-muted,#9aa0a6)">(could not load folders — type a path)</div>'; });
+        }).catch(() => { if (!destroyed && version === pageGeneration) treeEl.innerHTML = '<div style="padding:6px;color:var(--text-muted,#9aa0a6)">(could not load folders — type a path)</div>'; });
       } else {
         treeEl.innerHTML = 'loading folders…';
         Promise.resolve(listFolders ? listFolders(selWsPath()) : []).then((out) => {

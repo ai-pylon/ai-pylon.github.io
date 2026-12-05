@@ -46,6 +46,63 @@ The public `AppUIChatSurface.create` API is unchanged. Chat/editor/backend
 references that are assigned after module creation are supplied through getters.
 Attachments reuse the foundation's `AppUIFileUtils.readBase64`.
 
+## Structured requests (🧭 Request, `AppUIRequestDialog`)
+
+A retrieval provider with a fixed question shape (FPT: program + Global Filters; code flow: function + direction) takes a
+**structured request** that it answers as is, without an LLM (contract: `apps/ai/vrs/VRS.md`, "Structured requests"). The
+chat form of one is a user message that is exactly
+
+```json
+{"vrs": "vrs://<provider>/<collection>", "request": {"program": "1570", "types": ["Main Requirement"]}}
+```
+
+(optionally in a ```` ```json ```` fence). ai/llm_server's stream endpoint answers such a turn through `ai/vrs.ask {uri,
+request}` directly (`done.model = "structured request (no LLM)"`); the VRS page / sidebar send `request` to the collection it
+names and the request's `question` (if any) to the other ticked collections.
+
+`AppUIRequestDialog` (bundle `dialog`, `components/request-dialog.js`) FORMS that message by walking the provider's dialog
+(`ai/vrs.dialog`): what is still missing (`need`, `question`, `choices`), then the optional fields with their real values and
+counts. API:
+
+- `open({uri?, request?, title?, doneLabel?, onDone(text, {uri, request, complete})})` - `uri` preselects a collection (the other
+  dialog-capable ones stay selectable); `request` PREFILLS it, so editing a sent request is one change.
+- `attach(chatViewContainer, {uri, onStatus?})` - adds the 🧭 *Form a request* button to an AppUIChatView composer; it opens
+  prefilled with the request in the composer, else the last one formed there, else the chat's last sent one.
+- `targets()` / `supports(uri)` - the dialog-capable collections (read in parallel, kept 60 s per tab).
+- `parse(text)` - `{vrs, request}` of a message / composer text, or `null`.
+
+The chat surface's 🧭 **Request** button (`chat-surface-view.js`, `openRequestDialog` in `chat-surface-prompts.js`) delegates
+to it and puts the JSON in the composer; the user sends it. A long choice list gets a filter box; only the newest dialog
+step paints (a quick second click aborts the older fetch).
+
+### What a provider's dialog step may say (`ai/vrs.dialog` reply)
+
+A step is either `{need, field?, question, choices, kind?, display?, filter?, version?}` (something is still to choose) or
+`{need: null, complete, showing?, showing_text?, live?, recount?, detail?, optional_fields: [...]}`. Every key below is
+optional; a provider that says nothing gets the plain form.
+
+| key | where | what the dialog does |
+|---|---|---|
+| `kind` | field / need step | `text` (default), `one`, `multi`, `number`, `date`. A `multi` need step with `display: 'tree'` gets a tick box per row + *Continue with the N ticked* (a name still picks one) |
+| `display` | field / need step | `'dropdown'`: an "All (N)" button over a filter box + checkbox rows; `'tree'`: the same over a folded tree of `choice.parent` (the FPT Programs). Without it: pills up to 10 choices, a dropdown above |
+| `choices[]` | field | `{value, label?, count?, title?, parent?, group?}` - `title` = the long name behind a short code (MR = Main Requirement), `parent` = its tree parent's value, `group: true` = a GROUP row of a tree (no value of its own: it picks / clears every value below it and shows all / some / none picked; FPT's More columns use the item page's own groups) |
+| `group` | field | a heading row ("Filters", "Columns of the answer") before the first field of each group, in the given order |
+| `required` | field | the primary field: its own box, not a removable tag; a change asks the whole dialog again |
+| `suggested` | field | values shown as "often:" quick-pick pills under a long list |
+| `orderable` | field | a multi field whose ORDER matters (FPT's More columns = the column order): its tag shows each value with ‹ › to move it |
+| `note` | field | a muted line under the control |
+| `live` + `showing_text` | complete step | the dialog asks again (quietly, debounced) as the optional fields change; `showing_text` ("Showing 38 Items") is the count line, like the provider's own page |
+| `recount` | complete step | the provider answers a COUNT-ONLY step: a filter click sends `request._dialog.count_only = true` and gets just `{ok, count_only: true, showing, showing_text}` - only the count line repaints ("counting..." meanwhile, the old number kept), open lists stay open, focus stays |
+| `reask` | field | a change of THIS field (e.g. Programs: other filter values) asks the whole dialog again instead of the count |
+| `version` | field / need step | the dialog keeps the choices and echoes `request._dialog.versions = {field: version}`; the provider may leave that field's `choices` out while its version is unchanged (FPT: the 823-program tree + the columns are sent once - a step 64 KB -> 6.5 KB) |
+
+`request._dialog` is only sent to a provider that used `version` / `recount`; it never stays in the formed request. Keys: arrows
+/ Home / End move in an open list, Space / Enter pick, Esc closes an open list before the dialog, Ctrl+Enter applies.
+
+A page PREFILLS the dialog with what it has set for a collection: `window.AppUIRequestContext[uri] = () => request` (the FPT
+page: its Global Filters panel) - the dialog opens on that collection with that request. The demo
+(`components/request-dialog.demo.js`) shows a tree, groups, a dropdown, pills and a live count with a stub provider.
+
 ## Page action modules
 
 The `aiSidebar` bundle also supplies `AppUIPageActions`. Its public factory and

@@ -104,8 +104,14 @@ const _AppUIVisExplorerView = (() => {
       wireActions(box, d.actions, node);
       // RELATED: the provider's neighbors (cross-links, possibly into ANOTHER
       // provider — e.g. a 3GPP NRM class ↔ its vendor MOM class).
+      // Deferred to an idle moment (PROVIDERS_NEXT #20: ~0.9 s on a deep-linked load, competing with the reveal's
+      // path / children calls on the same provider) and skipped when the user moved on meanwhile.
       if (prov && prov.has_neighbors) {
         const my = seq;
+        const later = (typeof window !== 'undefined' && window.requestIdleCallback)
+          ? (fn) => window.requestIdleCallback(fn, {timeout: 1500}) : (fn) => setTimeout(fn, 400);
+        later(() => {
+        if (my !== getState().seq || getState().destroyed) return;
         api('neighbors', {uri: node.uri}).then(r => {
           const nb = (r && r.ok && r.neighbors) || [];
           const rel = box.querySelector('[data-r="rel"]');
@@ -120,6 +126,7 @@ const _AppUIVisExplorerView = (() => {
             e.preventDefault(); open(nb[+a.getAttribute('data-i')].uri);
           });
         }).catch(() => {});
+        });
       }
     }
 

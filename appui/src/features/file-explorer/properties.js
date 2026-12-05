@@ -142,6 +142,10 @@ const AppUIFileExplorerProperties = (() => {
         if (meta.id || file.id) rows.push(['Id', esc(meta.id || file.id)]);
         if (meta.content_type) rows.push(['Content type', esc(meta.content_type)]);
       }
+      // TWINS: a node of a twin group (node.data.twinMeta = {url, stem} - where the folder's metadata is) gets a
+      // section filled ON DEMAND through the page hook opts.twinInfo(node) -> Promise<{twins, source}|null>.
+      const _hasTwin = !!(_d.twinMeta && typeof opts.twinInfo === 'function');
+      if (_hasTwin) rows.push(['Twins', '<div data-twinlist style="color:var(--text-muted,#64748b)">…</div>']);
       const body = '<table class="aui-props"><tbody>' + rows.map(r =>
         '<tr><th style="text-align:left;padding:3px 12px 3px 0;color:var(--text-muted,#64748b);white-space:nowrap;vertical-align:top">' +
         r[0] + '</th><td style="padding:3px 0;word-break:break-all">' + r[1] + '</td></tr>').join('') +
@@ -206,6 +210,26 @@ const AppUIFileExplorerProperties = (() => {
           };
         }
         AppUIDialog.show({ title: 'Properties', buttons: [{ text: 'Close' }], body: bodyEl });
+        if (_hasTwin) {
+          const _tl = bodyEl.querySelector('[data-twinlist]');
+          Promise.resolve(opts.twinInfo(node)).then((twin) => {
+            if (!_tl) return;
+            const tw = (twin && twin.twins) || {};
+            const names = Object.keys(tw);
+            if (!names.length) { _tl.textContent = '—'; return; }
+            const cell = (v) => '<td style="padding:2px 10px 2px 0;word-break:break-all">' + esc(v == null ? '' : v) + '</td>';
+            const src = twin.source || {};
+            _tl.style.color = '';
+            _tl.innerHTML = '<table style="border-collapse:collapse;font-size:12px"><tbody>' +
+              names.map((n) => {
+                const f = tw[n] || {};
+                const extra = [f.lang, f.default ? 'default' : '', f.type].filter(Boolean).join(' · ');
+                return '<tr>' + cell(n) + cell(f.role || '') + cell(extra) + cell(f.by || '') + '</tr>';
+              }).join('') + '</tbody></table>' +
+              (src.url ? '<div style="margin-top:4px;color:var(--text-muted,#64748b)">Source: ' + esc(src.url) +
+                (src.fetched ? ' (' + esc(fmtTime(src.fetched)) + ')' : '') + '</div>' : '');
+          }).catch(() => { if (_tl) _tl.textContent = '—'; });
+        }
         // Async: for a LINK node, fill the REFERENCES INFO — the other links in
         // the workspace that point at the same target, listed by path (not just
         // a count). Via the page hook opts.refInfo(target) → Promise<{count,

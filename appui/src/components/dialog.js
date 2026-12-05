@@ -12,6 +12,7 @@
  *
  * Usage:
  *   AppUIDialog.show({title:'Confirm', body:'Are you sure?', buttons:[{text:'Yes',action:fn}]});
+ *   (opts.onEscape: () => true when the body used the Esc itself - e.g. closed an open list - so the dialog stays)
  *   AppUIDialog.confirm('Delete this?', () => doDelete());
  *   AppUIDialog.prompt('Enter name', 'default', (val) => rename(val));
  */
@@ -101,6 +102,9 @@ var AppUIDialog = window.AppUIDialog || (function() {
 
     box.tabIndex = -1;
     const focusTimer = setTimeout(() => {
+      // the initial focus must not steal it from a field the user already went into (their typing landed elsewhere)
+      const active = document.activeElement;
+      if (active && active !== box && box.contains(active)) return;
       if (_top()?.overlay === overlay) _focus(_top());
     }, 50);
 
@@ -118,6 +122,8 @@ var AppUIDialog = window.AppUIDialog || (function() {
       if (e.key === 'Escape' && closable) {
         e.preventDefault();
         e.stopImmediatePropagation();
+        // opts.onEscape(): the body consumes Esc first (e.g. closes an open dropdown list) by returning true
+        if (typeof opts.onEscape === 'function' && opts.onEscape(e) === true) return;
         _closeOverlay(overlay);
       }
     };

@@ -158,8 +158,14 @@ window.AppUIChatPanel = (function () {
           try { a.apply(text, ctx); } catch (e) { ctx && ctx.setStatus && ctx.setStatus('Apply failed: ' + (e && e.message || e)); }
         },
       }));
-    const mergedCaps = hostActions.length
-      ? Object.assign({}, opts.capabilities, { hostActions: (opts.capabilities && opts.capabilities.hostActions || []).concat(hostActions) })
+    // a page's own hostActions (an array, or - from a declared sidebar's host hook - a function returning one) join the
+    // capability list; a function is resolved when the surface paints its bar
+    const own = opts.hostActions, base = (opts.capabilities && opts.capabilities.hostActions) || [];
+    const list = (v) => { if (typeof v === 'function') { try { v = v(); } catch (_e) { v = null; } } return Array.isArray(v) ? v : []; };
+    const mergedCaps = (hostActions.length || own)
+      ? Object.assign({}, opts.capabilities, { hostActions: (typeof own === 'function' || typeof base === 'function')
+          ? () => list(base).concat(list(own), hostActions)
+          : list(base).concat(list(own), hostActions) })
       : (opts.capabilities || null);
 
     const sidebar = aiSidebar.create({

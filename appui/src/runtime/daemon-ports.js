@@ -13,10 +13,10 @@ window.AppUIDaemonPorts = (() => {
     try { sessionStorage.setItem(STORAGE_KEY, JSON.stringify(_cache)); } catch (_) {}
   }
 
-  async function _loadRegistry() {
-    if (_registryLoaded) return;
+  async function _loadRegistry(force) {
+    if (_registryLoaded && !force) return;
     if (!_registryPromise) {
-      _registryPromise = fetch('/ports', {signal: AbortSignal.timeout(3000)}).then(async response => {
+      _registryPromise = fetch('/ports', {signal: AbortSignal.timeout(3000), cache: 'no-store'}).then(async response => {
         if (!response.ok) throw new Error('Port registry returned HTTP ' + response.status);
         const ports = await response.json();
         if (!ports || typeof ports !== 'object' || Array.isArray(ports)) throw new Error('Invalid port registry');
@@ -29,19 +29,38 @@ window.AppUIDaemonPorts = (() => {
   }
 
   async function resolve(daemonName) {
-    if (_cache[daemonName]) return _cache[daemonName];
-    try { await _loadRegistry(); } catch (_) {}
+    // the session cache only answers until THIS page has asked the host once: a port can change (a restart, the
+    // gateway in front of the framework), and a stale one kept every EventBus of the tab 'reconnecting'
+    if (!_registryLoaded) { try { await _loadRegistry(); } catch (_) {} }
     return _cache[daemonName] || null;
   }
 
+  const _LOOPBACK = {'127.0.0.1': 1, 'localhost': 1, '[::1]': 1, '::1': 1};
+
+  // A daemon on THIS page's own port is the page's origin; on a non-loopback page (a remote deployment behind the
+  // gateway, https) http://127.0.0.1:<port> is never reachable - the gateway serves the framework paths same-origin.
+  function _base(port) {
+    if (!port) return null;
+    try {
+      const own = location.port || (location.protocol === 'https:' ? '443' : '80');
+      if (location.origin && location.origin !== 'null'
+          && (String(port) === String(own) || !_LOOPBACK[location.hostname])) return location.origin;
+    } catch (_) {}
+    return `http://127.0.0.1:${port}`;
+  }
+
   function url(daemonName) {
-    const port = _cache[daemonName];
-    return port ? `http://127.0.0.1:${port}` : null;
+    return _base(_cache[daemonName]);
   }
 
   async function urlAsync(daemonName) {
-    const port = _cache[daemonName] || await resolve(daemonName);
-    return port ? `http://127.0.0.1:${port}` : null;
+    return _base(await resolve(daemonName));
+  }
+
+  /** Forget the cached ports and ask the host again (after failed connects). -> the fresh base url or null. */
+  async function refresh(daemonName) {
+    try { await _loadRegistry(true); } catch (_) {}
+    return daemonName ? url(daemonName) : null;
   }
 
   function set(daemonName, port) {
@@ -53,5 +72,5 @@ window.AppUIDaemonPorts = (() => {
     return _cache[daemonName] || null;
   }
 
-  return {resolve, url, urlAsync, set, get};
+  return {resolve, url, urlAsync, refresh, set, get};
 })();

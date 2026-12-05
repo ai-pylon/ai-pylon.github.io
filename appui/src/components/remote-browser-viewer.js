@@ -7,6 +7,8 @@
  *   const v = AppUIRemoteBrowserViewer.create({
  *     baseUrl: '/apps/personal/gkeep/signin',   // mount exposing open/input/stop/shot/stream
  *     session: 'abc',                           // OR attachTabId:'<tab>' (opens/attaches first)
+ *     openBody: {profile, done, headful},       // extra fields merged into that /open body (e.g. the
+ *                                               // isolated browser profile the attached tab lives in)
  *     title: 'Sign in', why: 'optional first status line',
  *     detectStep: url => 'label for this page',  // live status line (pure policy, per app)
  *     onFrame: (meta, viewer) => {},             // every frame/meta {url,w,h,left_login,...}
@@ -567,7 +569,7 @@ function viewerDebugger(readFocus,getSession,isActive=()=>true){
     }
     if (session) connect();
     else {
-      Promise.resolve(transport.open(cfg.attachTabId ? {attach_tab_id: cfg.attachTabId} : {})).then(r => {
+      Promise.resolve(transport.open({...(cfg.openBody || {}), ...(cfg.attachTabId ? {attach_tab_id: cfg.attachTabId} : {})})).then(r => {
         if (destroyed) { if (r && r.session) transport.stop(r.session); return; }
         if (r && r.ok && r.session) { session = r.session; tabId = r.tab_id || tabId; connect(); if(debug)void debug.check(); }
         else setStep((cfg.labels?.openFailed || 'Could not open the viewer: ') + ((r && r.error) || '?'));

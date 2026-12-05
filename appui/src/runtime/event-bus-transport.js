@@ -122,7 +122,14 @@ window._AppUIEventBusTransport = {
       }
 
       bus._setState('reconnecting');
-      setTimeout(() => bus._connectDirect(), bus._backoffDelay);
+      // every 3rd failed connect, ask the host for the broker again when its base came from the port registry (the port
+      // may have moved: a restart, a gateway); a base resolved through AppUIApi goes via the gateway and does not move
+      const viaPorts = !(typeof AppUIApi!=='undefined' && typeof AppUIApi.resolvePath==='function' && /^https?:$/.test(location.protocol));
+      const reResolve = (viaPorts && bus._retryCount % 3 === 0 && typeof AppUIDaemonPorts !== 'undefined' && AppUIDaemonPorts.refresh)
+        ? AppUIDaemonPorts.refresh('apps/events').then((base) => { if (base) bus._eventsBase = base; }).catch(() => {})
+        : Promise.resolve();
+      const delay = bus._backoffDelay;
+      reResolve.then(() => setTimeout(() => bus._connectDirect(), delay));
       // Exponential backoff: 1s, 2s, 4s, 8s, 16s, max 30s
       bus._backoffDelay = Math.min(bus._backoffDelay * 2, bus._backoffMax);
     };

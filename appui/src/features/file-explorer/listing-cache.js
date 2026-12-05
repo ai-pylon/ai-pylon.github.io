@@ -1,6 +1,6 @@
 /** Internal per-explorer listing cache, with backend-scoped session persistence. */
 const AppUIFileExplorerListingCache = (() => {
-  function create({ backendFor, defaultBackend }) {
+  function create({ backendFor, defaultBackend, entryFilter }) {
     let _fileLsCache = {};
     const requests = new Map();
     const CACHE_TTL = 3000;
@@ -9,7 +9,17 @@ const AppUIFileExplorerListingCache = (() => {
       const id = (be && be.__id) || (be === defaultBackend ? 'default' : (be && be.caps ? JSON.stringify(be.caps) : 'be'));
       return id + '|' + path;
     }
-    function cachedFileLs(path, backend) {
+    // entryFilter(entry) -> true HIDES the entry. It is applied to what the cache hands out, never to what it
+    // stores, so the cache keeps the FULL listing: flipping a page setting (e.g. "Show hidden files") only needs a
+    // refresh, not a re-fetch - and every consumer (expansion, folder reload, route reveal) sees one policy.
+    function _filterListing(res) {
+      if (typeof entryFilter !== 'function' || !res || !Array.isArray(res.entries)) return res;
+      let kept;
+      try { kept = res.entries.filter(e => !entryFilter(e)); } catch (_) { return res; }
+      return kept.length === res.entries.length ? res : Object.assign({}, res, { entries: kept });
+    }
+    function cachedFileLs(path, backend) { return Promise.resolve(_cachedFileLs(path, backend)).then(_filterListing); }
+    function _cachedFileLs(path, backend) {
       const be = backend || backendFor(path);
       // Backend-aware cache key: two collection members can share a relative
       // path (e.g. "") but have different backends — keep their listings apart.

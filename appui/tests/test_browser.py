@@ -17,6 +17,13 @@ import time
 import urllib.request
 import urllib.parse
 
+# a Windows console is cp1252: a test name with a non-ASCII character (an ellipsis) crashed the whole run
+for _stream in (sys.stdout, sys.stderr):
+    try:
+        _stream.reconfigure(encoding="utf-8", errors="replace")
+    except (AttributeError, ValueError):
+        pass
+
 ROOT = Path(__file__).resolve().parents[3]
 SOURCE = ROOT if (ROOT/'pylon-server/fwk').is_dir() else None
 sys.path.insert(0, str(ROOT/'pylon-server' if SOURCE else ROOT))

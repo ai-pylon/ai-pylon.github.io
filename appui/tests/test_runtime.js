@@ -166,3 +166,28 @@ test('gateway-rewritten loader preserves prefixed AppUI asset and bundle paths',
     assert.deepEqual(requests, [base + 'src/foundation/storage.js?v=test']);
   }
 });
+
+test('markdown :::details blocks fold into <details> without enabling raw HTML', () => {
+  const sandbox = context();
+  vm.runInContext(source('src/runtime/markdown.js'), sandbox);
+  const md = sandbox._AppUICoreMarkdown;                               // marked is absent here: the built-in renderer
+  const out = md.renderMarkdown('Intro\n\n:::details Start of the function\n**bold** body\n:::\n\nAfter <b>x</b>');
+  assert.match(out, /<details class="appui-md-details" style="margin:6px 0"><summary[^>]*>Start of the function<\/summary>/);
+  assert.match(out, /<strong>bold<\/strong> body/);
+  assert.match(out, /&lt;b&gt;x&lt;\/b&gt;/);                       // raw HTML is still escaped
+  assert.match(md.renderMarkdown(':::details open <img src=x> T\nbody\n:::'), /<details[^>]* open[^>]*><summary[^>]*>&lt;img src=x&gt; T</);
+  const fenced = md.renderMarkdown('```\n:::details not a section\n:::\n```');
+  assert.doesNotMatch(fenced, /<details/);                             // inside a code fence: left as code
+  assert.doesNotMatch(md.renderMarkdown(':::details never closed\nbody'), /<details/);
+});
+
+test('markdown :::details also folds with the marked engine (the path pages use)', () => {
+  const sandbox = context();
+  vm.runInContext(fs.readFileSync(path.join(root, '..', '..', 'dependencies', 'marked', 'marked.min.js'), 'utf8'), sandbox);
+  vm.runInContext(source('src/runtime/markdown.js'), sandbox);
+  const md = sandbox._AppUICoreMarkdown;
+  const out = md.renderMarkdown('| a | b |\n|---|---|\n| 1 | 2 |\n\n:::details Enum values\n- `X` 1\n:::\n\nraw <script>x</script>');
+  assert.match(out, /<table class="appui-markdown-table"/);
+  assert.match(out, /<details class="appui-md-details"[^>]*><summary[^>]*>Enum values<\/summary><ul/);
+  assert.doesNotMatch(out, /<script>/);
+});

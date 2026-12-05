@@ -177,7 +177,34 @@ var AppUITextUtils = (function() {
     return match?JSON.parse(match[0]):null;
   }
 
-  return { makeMatcher, esc: esc, truncate: truncate, formatTime: formatTime, formatLatency: formatLatency, formatBytes: formatBytes, formatRelative: formatRelative, sanitizeHtml: sanitizeHtml, sanitizeDom: sanitizeDom, appendHighlight, parseJsonObject };
+  // A STRUCTURED VRS request message: exactly {"vrs": "vrs://...", "request": {...}, "label"?} (optionally in a ```json fence),
+  // what AppUIRequestDialog forms. -> {vrs, request, label?} or null. structuredRequestHtml(text) shows it as a readable
+  // line (its label, else a short summary of the fields) with the JSON folded ('' for any other text) - the chat views use it.
+  function structuredRequest(text) {
+    let s = String(text == null ? '' : text).trim();
+    const m = /^```(?:json)?\s*([\s\S]*?)\s*```$/.exec(s);
+    if (m) s = m[1];
+    if (s.charAt(0) !== '{') return null;
+    let v = null;
+    try { v = JSON.parse(s); } catch (_e) { return null; }
+    const uri = v && (v.vrs || v.uri);
+    if (!v || typeof uri !== 'string' || !/^vrs:\/\//.test(uri) || !v.request || typeof v.request !== 'object' || Array.isArray(v.request)) return null;
+    return Object.assign({vrs: uri, request: v.request}, typeof v.label === 'string' && v.label ? {label: v.label} : {});
+  }
+  function structuredRequestHtml(text) {
+    const r = structuredRequest(text);
+    if (!r) return '';
+    const label = r.label || (r.vrs.replace(/^vrs:\/\//, '') + ': ' + Object.keys(r.request).map(k => {
+      const x = r.request[k]; return k + ' ' + (Array.isArray(x) ? x.join(' / ') : String(x));
+    }).join(' \u00b7 '));
+    const json = JSON.stringify({vrs: r.vrs, request: r.request}, null, 1);
+    return '<span class="ui-chat-request" data-request="' + esc(json) + '" title="a structured request - answered by ' + esc(r.vrs) + ' as is (no LLM)">\u{1F9ED} ' + esc(label) + '</span>' +
+      '<details class="ui-chat-request-json" style="white-space:normal;margin-top:2px"><summary style="cursor:pointer;font-size:10px;opacity:.7">request</summary>' +
+      '<pre style="margin:2px 0 0;font-size:10px;white-space:pre-wrap">' + esc(json) + '</pre></details>';
+  }
+
+  return { makeMatcher, esc: esc, truncate: truncate, formatTime: formatTime, formatLatency: formatLatency, formatBytes: formatBytes, formatRelative: formatRelative, sanitizeHtml: sanitizeHtml, sanitizeDom: sanitizeDom, appendHighlight, parseJsonObject,
+    structuredRequest, structuredRequestHtml };
 })();
 
 // Also expose globally for backward compatibility

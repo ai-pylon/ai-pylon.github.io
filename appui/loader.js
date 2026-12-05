@@ -10,11 +10,15 @@ window.AppUIAssets = window.AppUIAssets || {};
 
 (function() {
   var loaded = window.AppUIAssets.loaded || new Map();
-  var _loadedFiles = new Set();
-  var _filePromises = new Map();
+  // The file / module registries are SHARED through window.AppUIAssets like `loaded`: a second evaluation of this
+  // loader (a stale tab's old copy + a lazily injected one, a page that includes it twice) must not see the bundles
+  // as loaded but their FILES as not - it then re-ran a bundle whose sources were already evaluated, and a top-level
+  // `const AppUIX` threw "Identifier 'AppUIX' has already been declared" (ISS-175 / ISS-176 / ISS-60).
+  var _loadedFiles = window.AppUIAssets._loadedFiles || new Set();
+  var _filePromises = window.AppUIAssets._filePromises || new Map();
   var _modulePromises = new Map();
   var _moduleRetries = new Map();
-  var _loadedModules = new Set();
+  var _loadedModules = window.AppUIAssets._loadedModules || new Set();
   var _loadedStyles = new Set();
   var _stylePromises = new Map();
   var _preloadedBundles = new Set();
@@ -42,7 +46,7 @@ window.AppUIAssets = window.AppUIAssets || {};
 
   /* Bundle definitions — also read by the server-side bundler. */
   /* BUNDLES_START */
-  var _fwVersion = '78dd7806dd56d743';
+  var _fwVersion = 'fa969a3848a6eb1f';
   var _bundleDefs = {
     'foundationCore': [
       '/appui/src/foundation/storage.js',
@@ -54,10 +58,12 @@ window.AppUIAssets = window.AppUIAssets || {};
       '/appui/src/runtime/core-steering.js',
       '/appui/src/runtime/core.js',
       '/appui/src/runtime/text-utils.js',
+      '/appui/src/runtime/provider-uri.js',
       '/appui/src/runtime/file-utils.js',
       '/appui/src/runtime/async-cache.js',
       '/appui/src/runtime/script-loader.js',
       '/appui/src/runtime/lazy-feature.js',
+      '/appui/src/runtime/overflow-bar.js',
       '/appui/src/runtime/document-styles.js',
       '/appui/src/runtime/document-layout.js',
       '/appui/src/runtime/poll-refresh.js',
@@ -77,7 +83,9 @@ window.AppUIAssets = window.AppUIAssets || {};
       '/appui/src/components/dialog-forms.js',
       '/appui/src/components/dialog-job.js',
       '/appui/src/components/dialog-view.js',
-      '/appui/src/components/dialog.js'
+      '/appui/src/components/dialog.js',
+      '/appui/src/components/tree-select.js',
+      '/appui/src/components/request-dialog.js'
     ],
     'foundation': [
       '/appui/src/components/tabs-binding.js',
@@ -97,7 +105,8 @@ window.AppUIAssets = window.AppUIAssets || {};
       '/appui/src/foundation/router-bindings.js',
       '/appui/src/foundation/router.js',
       '/appui/src/foundation/commands.js',
-      '/appui/src/foundation/shortcuts.js'
+      '/appui/src/foundation/shortcuts.js',
+      '/appui/src/foundation/i18n.js'
     ],
     'shell': [
       '/appui/src/regions/content.js',
@@ -149,6 +158,9 @@ window.AppUIAssets = window.AppUIAssets || {};
     'chatView': [
       '/appui/src/components/chat-view.js'
     ],
+    'retrievalChat': [
+      '/appui/src/components/retrieval-chat.js'
+    ],
     'screencastViewer': [
       '/appui/src/components/screencast-viewer.js'
     ],
@@ -196,6 +208,7 @@ window.AppUIAssets = window.AppUIAssets || {};
       '/appui/src/components/tree-keyboard.js',
       '/appui/src/components/tree-rendering.js',
       '/appui/src/components/tree-mutations.js',
+      '/appui/src/components/tree-virtual.js',
       '/appui/src/components/tree.js'
     ],
     'sidebarSections': [
@@ -414,6 +427,7 @@ window.AppUIAssets = window.AppUIAssets || {};
       '/appui/src/runtime/app-debug.js'
     ],
     'browserComponents': [
+      '/appui/src/components/hover-preview.js',
       '/appui/src/components/selection.js',
       '/appui/src/components/dnd-drag-source.js',
       '/appui/src/components/dnd.js',
@@ -466,7 +480,13 @@ window.AppUIAssets = window.AppUIAssets || {};
       '/appui/src/components/table-workbench.js'
     ],
     'chart': [
-      '/appui/src/components/chart.js'
+      '/appui/src/components/chart.js',
+      '/appui/src/components/chart-fields.js',
+      '/appui/src/components/param-fields.js'
+    ],
+    'reportKit': [
+      '/appui/src/components/report-kit.js',
+      '/appui/src/components/report-edit.js'
     ],
     'chips': [
       '/appui/src/components/chips.js'
@@ -476,7 +496,8 @@ window.AppUIAssets = window.AppUIAssets || {};
     ],
     'graphInteractions': [
       '/appui/src/components/graph-drag.js',
-      '/appui/src/components/graph-node.js'
+      '/appui/src/components/graph-node.js',
+      '/appui/src/components/relation-graph.js'
     ],
     'chapterTree': [
       '/appui/src/content/chapter-tree.js'
@@ -495,6 +516,9 @@ window.AppUIAssets = window.AppUIAssets || {};
       '/appui/src/features/vis-explorer-styles.js',
       '/appui/src/features/vis-explorer-view.js',
       '/appui/src/features/vis-explorer.js'
+    ],
+    'layerBrowser': [
+      '/appui/src/features/layer-browser.js'
     ],
     'remoteBrowserViewer': [
       '/appui/src/components/remote-browser-viewer.js'
@@ -542,7 +566,8 @@ window.AppUIAssets = window.AppUIAssets || {};
     "shell"
   ],
   "tree": [
-    "foundation"
+    "foundation",
+    "virtualScroll"
   ],
   "sidebarSections": [
     "foundation"
@@ -574,6 +599,10 @@ window.AppUIAssets = window.AppUIAssets || {};
   ],
   "chatView": [
     "foundation"
+  ],
+  "retrievalChat": [
+    "foundation",
+    "chatView"
   ],
   "fileExplorer": [
     "foundation",
@@ -679,6 +708,11 @@ window.AppUIAssets = window.AppUIAssets || {};
   "chart": [
     "foundation"
   ],
+  "reportKit": [
+    "foundation",
+    "chart",
+    "dataTable"
+  ],
   "converterPage": [
     "foundation",
     "toolbar",
@@ -714,6 +748,9 @@ window.AppUIAssets = window.AppUIAssets || {};
     "folderPicker"
   ],
   "visExplorer": [
+    "foundation"
+  ],
+  "layerBrowser": [
     "foundation"
   ],
   "remoteBrowserViewer": [
@@ -759,7 +796,16 @@ window.AppUIAssets = window.AppUIAssets || {};
       if (attempt) src += (src.indexOf('?') >= 0 ? '&' : '?') + 'retry=' + attempt;
       if (style) { element.rel = 'stylesheet'; element.href = src; }
       else { element.src = src; element.async = false; }
-      var timer = setTimeout(function() { fail('timeout'); }, 10000);
+      // A SCRIPT that is merely slow (e.g. the bundler rebuilding after a source edit) is still in
+      // flight and WILL execute when it arrives: retrying with a second element evaluates the same
+      // top-level `const AppUIX` twice ("Identifier 'AppUIX' has already been declared"). So a slow
+      // script is waited for (hard cap 60 s, then rejected as {pending:true} - callers must not
+      // re-load it); only a definitive error (never executed) or a slow STYLE is retried.
+      var timer = setTimeout(function() {
+        if (style) return fail('timeout');
+        record('slow');
+        timer = setTimeout(function() { fail('timeout-pending'); }, 50000);
+      }, 10000);
       function record(status) {
         var event = {url: url, attempt: attempt + 1, status: status,
           duration: Math.round(performance.now() - started), time: Date.now()};
@@ -767,18 +813,31 @@ window.AppUIAssets = window.AppUIAssets || {};
         recordLoad(event);
       }
       element.onload = function() {
-        if (settled) return;
+        if (settled) {
+          // A script that outlived the pending cap arrived after all: tell whoever is waiting on it (loadBundle keeps
+          // the bundle registered on this so a later load() never injects a second copy of it).
+          if (lateLoaded) lateLoaded();
+          return;
+        }
         settled = true;
         clearTimeout(timer);
         if (style) _loadedStyles.add(url);
         record('loaded');
         resolve();
       };
+      var lateLoaded = null;
       function fail(reason) {
         if (settled) return;
         settled = true;
         clearTimeout(timer);
         record(reason);
+        if (reason === 'timeout-pending') {
+          // Leave the element: it may still execute. Never retry or fall back to per-file loads.
+          var pending = new Error('Load timed out (still pending): ' + url);
+          pending.pending = true;
+          pending.late = new Promise(function(lateResolve) { lateLoaded = function() { record('loaded-late'); lateResolve(); }; });
+          return reject(pending);
+        }
         element.remove();
         if (attempt < 2) {
           setTimeout(function() {
@@ -908,6 +967,9 @@ window.AppUIAssets = window.AppUIAssets || {};
   Object.assign(window.AppUIAssets, {
     base: '/appui/',
     loaded: loaded,
+    _loadedFiles: _loadedFiles,
+    _filePromises: _filePromises,
+    _loadedModules: _loadedModules,
     serviceWorkerReady: registerServiceWorker(),
     diagnostics: diagnostics,
     clearCacheAndReload: clearCacheAndReload,
@@ -956,8 +1018,23 @@ window.AppUIAssets = window.AppUIAssets || {};
           // already-versioned url produced a doubled ?v=X&v=X).
           return loadScript(bundled).then(function() {
             _bundleDefs[name].forEach(function(file) { _loadedFiles.add(file); });
-          }).catch(function() { return loadFilesSequentially(_bundleDefs[name]); });
+          }).catch(function(error) {
+            if (error && error.pending) {           // the bundle may still execute: do not load its files again
+              if (!error.bundle) error.bundle = name;
+              throw error;
+            }
+            return loadFilesSequentially(_bundleDefs[name]);
+          });
         }).catch(function(error) {
+          if (error && error.pending && error.late && error.bundle === name) {
+            // The bundle may still execute: keep it registered on its FIRST element (a later load() waits for it
+            // instead of injecting a second copy - two copies both run and a top-level `const AppUIX` throws
+            // "already been declared", ISS-175), and mark its files once it does arrive.
+            loaded.set(name, error.late.then(function() {
+              _bundleDefs[name].forEach(function(file) { _loadedFiles.add(file); });
+            }));
+            throw error;
+          }
           loaded.delete(name);
           throw error;
         });

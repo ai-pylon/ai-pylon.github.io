@@ -113,3 +113,15 @@ provided backend/id rather than re-deriving one from the path.
 adapter strips the leading `<user>/` so a user's files appear at the root of "My
 storage" rather than nested under a redundant `<user>` folder. The real file
 `id` is unchanged, so `read()`/`rename()` still resolve.
+
+## Page hooks added for the workspace trees
+
+- `entryFilter(entry) -> true` hides a listing entry. The listing cache applies it to what it hands out (never to what it
+  stores), so a page setting such as "Show hidden files" only needs `explorer.refresh()`; expansion, folder reload, route
+  reveal and the session prebuild all see the same policy.
+- `decorateRow(node, rowEl, parts)` is forwarded to the tree (row tooltips / badges).
+- `virtualLevels: true` (+ `virtualThreshold`, default 500) windows a flat sibling level through `AppUIVirtualScroll`
+  (`tree-virtual.js`). A level with open folders or inline children is never windowed; expanding a folder inside a windowed
+  level, `expandTo`, a `setActive` of a row that is not rendered and optimistic inserts/removals turn it back into a plain
+  level. The page's DOM filter only sees the rendered rows of a windowed level.
+- A reloaded folder (`refresh(scopePath)`) gives each file row its REAL `data.file.path` (the backend entry's own path).

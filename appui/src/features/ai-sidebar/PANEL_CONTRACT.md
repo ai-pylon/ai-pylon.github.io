@@ -15,11 +15,18 @@ The pieces (all shipped, all live-verified):
 
 ## 1. The `context()` provider convention
 
-A page exposes a `context()` that returns a **compact, CURRENT snapshot** of
+A page exposes a `context(question)` that returns a **compact, CURRENT snapshot** of
 what the user is looking at — the selection, the focused node, the open file,
 the current chain — as a short string. The panel calls it **once per send** and
 appends the result to the system prompt, so the assistant always sees the live
 page state without the user restating it.
+
+`question` is the current turn's user text. Use it to prioritize relevant tables,
+columns, or selections within the context budget. It may be empty or omitted
+(initialization and older callers); zero-argument providers remain compatible.
+Always include the open source and shown charts even when the question matches
+other content. Hooks declared by `host_hooks` are resolved on each call, so late
+registration and replacement after a page remount are supported.
 
 Rules of a good `context()`:
 
@@ -132,6 +139,17 @@ const dispose = await AppUIPanelApp.mountDeclaredSidebars({ appId: 'platform/too
 accepts (optional ones omitted if absent, required ones warned), merges them
 into the embed config, and — for `ai-sidebar` — mounts via `AppUIChatPanel` so
 the context cap + action contract apply.
+
+Several declared sidebars on ONE side would replace each other in `#app-right`;
+give each its own element with `hostFor` (e.g. one tab per sidebar):
+
+```js
+await AppUIPanelApp.mountDeclaredSidebars({ appId,
+  hostFor: (entry, spec, position) => tabHosts[entry.type] || null });   // null = default host
+```
+
+(personal/gemini_notebook mounts its AI assistant and the `credentials` sidebar
+as two right-sidebar tabs this way.)
 
 ### Gallery UX
 

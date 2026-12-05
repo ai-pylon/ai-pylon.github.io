@@ -125,7 +125,8 @@ const AppUIFileExplorerNodeModel = (() => {
                  icon: (_isRef && (entry.badge || entry.icon)) ? (entry.badge || entry.icon) : (entry.icon || '📂'),
                  iconBadge: entry.iconBadge || null, hasChildren: true,
                  data: Object.assign(
-                   { writable: writable !== false, backendRef: be, gitlabLink: _gl, virtual: _virt },
+                     { writable: writable !== false, backendRef: be, gitlabLink: _gl, virtual: _virt,
+                       loadMore: !!entry.data?.morePager },
                    _refData || {}, _gitExtra) };
       }
       const ext = (entry.name.match(/\.[^.]+$/) || [''])[0];
@@ -138,6 +139,8 @@ const AppUIFileExplorerNodeModel = (() => {
         data: Object.assign(
           { file: { name: entry.name, path: entry.path, ext, id: entry.id }, backendRef: be,
             id: entry.id, cloud: !!entry.cloud, cloudState: _cs },
+          // the server's pylontree marker (an index GROUP's original): the page folds its twins under it
+          entry.pylon ? { pylon: entry.pylon, pylon_kind: entry.pylon_kind || entry.pylon.kind || null } : {},
           _refData || {}, _gitExtra),
       };
     }

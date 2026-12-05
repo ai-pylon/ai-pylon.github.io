@@ -48,12 +48,16 @@ self.onconnect = (e) => {
   ports.add(port);
   port.onmessage = (msg) => {
     if (msg.data.type === 'subscribe') {
-      endpoint = msg.data.endpoint || endpoint;
+      // a tab that resolved a DIFFERENT endpoint (the host's port changed, an old tab had a stale one) moves the
+      // shared connection to it - else every later tab inherits the first tab's dead endpoint
+      const newEndpoint = msg.data.endpoint || endpoint;
+      const endpointChanged = !!msg.data.endpoint && msg.data.endpoint !== endpoint;
+      endpoint = newEndpoint;
       // Adopt a replay request from the first subscriber to set the replay
       // count for the shared connection (0 stays 0).
       if (msg.data.replay) replay = msg.data.replay;
       const newChannels = msg.data.channels || [];
-      let changed = false;
+      let changed = endpointChanged;
       newChannels.forEach(ch => { if (!channels.has(ch)) { channels.add(ch); changed = true; } });
       if (changed) connect();
       // Send current status to new subscriber

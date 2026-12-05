@@ -63,7 +63,7 @@ const AppUIFileExplorerExpansion = (() => {
           if (entry.type === 'dir') {
             return { name: entry.name, path: _tk(entry.path), icon: entry.icon || '📂',
                      iconBadge: entry.iconBadge || null, hasChildren: true,
-                     data: { writable, backendRef: nodeBackend, gitlabLink: _gl, virtual: _virt } };
+                     data: { writable, backendRef: nodeBackend, gitlabLink: _gl, virtual: _virt, loadMore: !!entry.data?.morePager } };
           }
           const ext = entry.name.match(/\.[^.]+$/)?.[0] || '';
           const _cs = entry.cloud_state || (entry.cloud ? 'online' : null);
@@ -84,6 +84,8 @@ const AppUIFileExplorerExpansion = (() => {
               { file: { name: entry.name, path: entry.path, ext, id: entry.id },
                 backendRef: nodeBackend, id: entry.id, cloud: !!entry.cloud,
                 cloudState: _cs, altUrl: entry.alt_url || null, gitlabLink: _gl },
+              // the server's pylontree marker (an index GROUP's original): the page folds its twins under it
+              entry.pylon ? { pylon: entry.pylon, pylon_kind: entry.pylon_kind || entry.pylon.kind || null } : {},
               _isRef ? { link: true, mount: !!(entry.mount || (entry.data && entry.data.mount)),
                          refKind: entry.refKind || (entry.data && entry.data.refKind) || null,
                          origin: entry.origin || (entry.data && entry.data.origin) || null,

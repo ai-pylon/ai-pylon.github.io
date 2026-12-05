@@ -281,7 +281,7 @@ window.AppUIChatSurface = (function() {
     function render() {
       viewController = window._AppUIChatSurfaceView.render({container, _compact, CAP, state, setStatus,
         _backendHolder, backendsController, scopeLabelText, getChat: () => chat,
-        handlers: {openSettings, openConfig, openPrompts, openAttach, attachCurrentView, openContext,
+        handlers: {openSettings, openConfig, openPrompts, openRequestDialog, openAttach, attachCurrentView, openContext,
           openServerHistory, openEngineHistory, openJobs, runInBackground, exportTranscript, sendCurrentLocation, newChat,
           openKiro, kiroLabel: () => (kiroController ? kiroController.label() : 'Kiro'),
           openAddContext: chipsController ? () => chipsController.openAdd() : null}});
@@ -390,7 +390,7 @@ window.AppUIChatSurface = (function() {
     const {showDetails, exportTranscript, openEngineHistory} = dialogsController;
 
     const { openSettings } = window._AppUIChatSurfaceTools.create({ state, Dialog, esc, call, catalog, refreshScopeBtn, onApply: () => { try { persistScope(); } catch (_e) {} } });
-    const { openPrompts } = window._AppUIChatSurfacePrompts.create({ Dialog, esc, setStatus, composerInput });
+    const { openPrompts, openRequestDialog } = window._AppUIChatSurfacePrompts.create({ Dialog, esc, setStatus, composerInput });
     const { openConfig } = window._AppUIChatSurfaceConfig.create({ state, Dialog, esc, call, setStatus, getChat: () => chat, getBackendSel: () => backendSel, _backendHolder, onApply: () => { try { persistPrefs(); } catch (_e) {} } });
     const { openContext } = window._AppUIChatSurfaceContext.create({ state, CAP, Dialog, esc, call, setStatus, getChat: () => chat });
     // 🔌 tool wiring (platform/tool_kiro + the other tool_* apps): agent persona, wired MCP servers / workflows /

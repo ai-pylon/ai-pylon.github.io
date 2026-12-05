@@ -154,8 +154,13 @@
 
     const contentType = resp.headers.get('content-type') || '';
     if (!contentType.includes('text/event-stream')) {
-      // Non-streaming response (error or simple reply)
-      const data = await resp.json();
+      // Non-streaming response (error or simple reply). A server may answer in PLAIN TEXT (uvicorn's bare
+      // 400 "Invalid HTTP request received.", a proxy's 502 page): show that text, not a JSON parse error.
+      const _raw = await resp.text();
+      let data;
+      try { data = JSON.parse(_raw); }
+      catch { data = {_error: `HTTP ${resp.status}: ${String(_raw || resp.statusText || '').trim().slice(0, 300)}`}; }
+      if (!data || typeof data !== 'object') data = {response: String(data)};
       if (data._error) {
         reply = '\u26a0\ufe0f ' + data._error;
         if (onError) onError(data._error);
@@ -321,9 +326,9 @@
   // The DEFAULT transport (sidebar / generic gateway) is implicit (no object).
   // A named adapter retargets streamResponse at a different server protocol.
   const Transports = {
-    // ai/llm_server app: GET SSE at /apps/ai/llm_server/v1/chat/stream?… emitting
-    // delta/tool/done/error. reqBody carries {messages, system, backend, scope,
-    // progressive, flatten, reset, refresh_path} which we map to query params.
+    // ai/llm_server app: SSE from POST /apps/ai/llm_server/v1/chat/stream (JSON body of the same string
+    // params the GET form takes) emitting delta/tool/done/error. reqBody carries {messages, system, backend,
+    // scope, progressive, flatten, reset, refresh_path} which we map to those params.
     systemLlm(baseUrl) {
       const BASE = (baseUrl || '/apps/ai/llm_server/v1').replace(/\/$/, '');
       return {
@@ -351,7 +356,12 @@
           if (reqBody.confirm_writes) p.set('confirm_writes', '1');
           if (reqBody.agent) p.set('agent', String(reqBody.agent));   // a .kiro agent persona (platform/tool_kiro)
           if (reqBody.refresh_path) p.set('refresh_path', '1');
-          return {url: BASE + '/chat/stream?' + p.toString(), method: 'GET'};
+          // POST the params as a JSON object (same string values): a GET query string overflows the
+          // server's request-line limit on a long conversation (bare 400 "Invalid HTTP request received.").
+          const body = {};
+          p.forEach((v, k) => { body[k] = v; });
+          return {url: BASE + '/chat/stream', method: 'POST', body: JSON.stringify(body),
+                  headers: {'Content-Type': 'application/json'}};
         },
         confirmUrl() { return BASE + '/chat/confirm'; },
       };

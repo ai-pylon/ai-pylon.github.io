@@ -122,8 +122,10 @@ const AppUIFileExplorer = (() => {
       _buildChildNode, sortEntries, _fileIcon } = AppUIFileExplorerNodeModel.create({
       roots, treeOptions,
     });
+    // opts.entryFilter(entry) -> true HIDES the entry (applied by the listing cache to what it hands out)
+    const entryFilter = typeof opts.entryFilter === 'function' ? opts.entryFilter : null;
     const { cachedFileLs, invalidateCache, cacheKey } = AppUIFileExplorerListingCache.create({
-      backendFor, defaultBackend,
+      backendFor, defaultBackend, entryFilter,
     });
 
     function notice(msg, type = 'info') {
@@ -142,7 +144,7 @@ const AppUIFileExplorer = (() => {
         roots, backendFor, _realDir, notice, invalidateCache, refresh,
       });
 
-    const { _routePathForNode, _persistRoute, _restoreRoute, goToPath } =
+    const { _routePathForNode, _persistRoute, _restoreRoute, goToPath, nodeLink, destroyRoute } =
       AppUIFileExplorerRouting.create({
         opts, storageKey, roots, defaultBackend, cachedFileLs, getTree: () => tree,
         _realDir, _rootKeyFor, _buildChildNode, sortEntries, onExpandChildren, onSelect,
@@ -157,6 +159,7 @@ const AppUIFileExplorer = (() => {
       opts, onConvert, formatOptions, createFile, createFolder,
       chooseFiles, chooseFolder, showProperties, refresh, renameNode,
       moveCopyToDialog, deleteNode, backendFor, onSelect, _fileToolBackend, callTool,
+      nodeLink, getTree: () => tree,
     });
 
     const dragDrop = AppUIFileExplorerDragDrop.create({
@@ -166,7 +169,7 @@ const AppUIFileExplorer = (() => {
 
     // --- Init ---
     function init() {
-      chrome = window._AppUIFileExplorerChrome.create({container, opts, createFolder, chooseFiles, refresh});
+      chrome = window._AppUIFileExplorerChrome.create({container, opts, createFolder, chooseFiles, refresh, backendFor});
 
       // Create tree
       if (typeof AppUITree === 'undefined') {
@@ -183,6 +186,7 @@ const AppUIFileExplorer = (() => {
         tree = AppUITree.create({
           container: container.querySelector('.fe-tree'),
           storageKey,
+          route: false, // the backend-aware adapter owns the shared route policy
           draggable: opts.draggable !== false,
           // Allow a page to DISABLE the tree's built-in filter box (opts.searchable
           // === false) — e.g. the remote_ws Workspace tab supplies its own richer
@@ -210,6 +214,7 @@ const AppUIFileExplorer = (() => {
             } else if (onFolderSelect && node.hasChildren) {
               onFolderSelect(node);
             }
+            _persistRoute(_routePathForNode(node));
             // NOTE: do NOT call tree.setActive(node.path) here. opts.onSelect fires
             // ONLY from the tree's row-click handler, which has ALREADY marked the
             // exact clicked row active. setActive() matches by PATH and would add
@@ -222,6 +227,9 @@ const AppUIFileExplorer = (() => {
           },
           onExpand: expandNode,
           onContextMenu,
+          decorateRow: opts.decorateRow,   // optional page hook (row tooltips / badges)
+          virtualLevels: !!opts.virtualLevels,       // window big sibling levels (tree-virtual.js, AppUIVirtualScroll)
+          virtualThreshold: opts.virtualThreshold,
           onDragStart: dragDrop.onDragStart,
           onDrop: dragDrop.onDrop,
         });
@@ -238,7 +246,8 @@ const AppUIFileExplorer = (() => {
       // Pre-build tree with cached children for instant rendering
         const expandedRoots = window._AppUIFileExplorerSessionPrebuild.build(treeRoots, {
           readExpanded: () => AppUIStorage.getJSON(storageKey, {}),
-          readCache: key => sessionStorage.getItem(key), backendFor, cacheKey, sortEntries, fileIcon: _fileIcon
+          readCache: key => sessionStorage.getItem(key), backendFor, cacheKey, sortEntries, fileIcon: _fileIcon,
+          entryFilter
         });
         tree.setRoots(expandedRoots);
 
@@ -311,6 +320,7 @@ const AppUIFileExplorer = (() => {
     }
 
     function destroy() {
+      destroyRoute();
       folderReload.destroy();
       chrome?.destroy(); chrome = null;
       if (watcher) { watcher.destroy(); watcher = null; }
@@ -355,7 +365,7 @@ const AppUIFileExplorer = (() => {
       });
     }
 
-    return { refresh, expandTo, setActive, destroy, isDestroyed: () => { try { return !!(tree && tree.isDestroyed && tree.isDestroyed()); } catch (e) { return false; } }, invalidateCache, createFolder, chooseFiles, chooseFolder, insertNode: (p, d) => tree.insertNode(p, d), removeNode: (p) => tree.removeNode(p), setChildren: (p, c) => { try { return tree.setChildren(p, c); } catch (e) {} }, addRoot, removeRoot, openNode, saveNode, backendFor, goToPath };
+    return { refresh, expandTo, setActive, destroy, refreshDecorations: () => tree?.refreshDecorations?.(), isDestroyed: () => { try { return !!(tree && tree.isDestroyed && tree.isDestroyed()); } catch (e) { return false; } }, invalidateCache, createFolder, chooseFiles, chooseFolder, insertNode: (p, d) => tree.insertNode(p, d), removeNode: (p) => tree.removeNode(p), setChildren: (p, c) => { try { return tree.setChildren(p, c); } catch (e) {} }, addRoot, removeRoot, openNode, saveNode, backendFor, goToPath };
   }
 
   return { create, DEFAULT_FORMATS };

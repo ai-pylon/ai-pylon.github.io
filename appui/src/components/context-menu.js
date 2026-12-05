@@ -10,11 +10,13 @@ const AppUIContextMenu = (() => {
   const view=window._AppUIContextMenuView;
   let menu = null;
   let submenuEl = null;
+  let submenuTrigger = null;
   let bindTimer = null;
   let returnFocus = null;
   let ownerCleanup = null;
   let anchor = null;
   function hideSubmenu() {
+    submenuTrigger?.setAttribute('aria-expanded','false'); submenuTrigger = null;
     if(submenuEl){submenuEl._appuiMenuKeys?.destroy();submenuEl.remove();submenuEl=null;}
   }
   function close() {
@@ -73,6 +75,7 @@ const AppUIContextMenu = (() => {
   }
   function _showSubmenu(parentBtn, items, onCommand) {
     hideSubmenu();
+    submenuTrigger = parentBtn; parentBtn.setAttribute('aria-expanded','true');
     submenuEl = view.menu();
     const ownedSubmenu=submenuEl,ownedMenu=menu;
     _appendItems(ownedSubmenu,items,onCommand,()=>submenuEl===ownedSubmenu&&menu===ownedMenu&&ownedMenu.isConnected!==false&&ownedSubmenu.isConnected!==false,false);

@@ -1,6 +1,6 @@
 /* Private DOM and listener ownership for DataTable headers. */
 window._AppUIDataTableHeader = {
-  create({header,body,columns,opts,sort,filters,onSort,onFilter,onMenu,onMove,isCurrent}) {
+  create({header,body,columns,opts,sort,filters,onSort,onFilter,onMenu,onMove,onResizeEnd,onFit,isCurrent}) {
     const scope=AppUILifecycle.createScope(),current=()=>!scope.destroyed&&isCurrent();
     header.innerHTML = '';
     const row = document.createElement('div');
@@ -48,7 +48,7 @@ window._AppUIDataTableHeader = {
         const handle = document.createElement('div');
         handle.className = 'appui-dt-resize-handle';
         handle.style.cssText = 'position:absolute;right:0;top:0;bottom:0;width:8px;cursor:col-resize;user-select:none;z-index:2';
-        handle.draggable=false;handle.title='Drag to resize column';
+        handle.draggable=false;handle.title='Drag to resize column; double-click to fit it to its content';
         let startX, startWidth;
         const binding = window.AppUIPointerGesture.bind(handle, {
           onStart(event) {
@@ -66,10 +66,11 @@ window._AppUIDataTableHeader = {
               if (cells[colIdx]) {cells[colIdx].style.minWidth='40px';cells[colIdx].style.boxSizing='border-box';cells[colIdx].style.width = newWidth + 'px';cells[colIdx].style.flex = '0 0 '+newWidth+'px';}
             });
           },
-          onEnd(){cell.draggable=opts.reorderable!==false;},
+          onEnd(){cell.draggable=opts.reorderable!==false;onResizeEnd?.(col,cell.offsetWidth);},
         });
         scope.listen(handle,'click',event=>{if(current())event.stopPropagation();});
         scope.add(binding);
+        if(onFit)window.AppUITableControls.bindFit({handle,scope,onFit:()=>onFit(col),isCurrent:current});
         cell.style.position = 'relative';
         cell.appendChild(handle);
       }

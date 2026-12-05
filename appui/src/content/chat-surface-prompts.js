@@ -141,7 +141,17 @@ window._AppUIChatSurfacePrompts = (() => {
       });
       Dialog.show({title: '★ Prompt library', body, width: '560px', buttons: [{text: 'Close'}]});
     }
-    return { openPrompts };
+    // ---- 🧭 Form a structured request: the shared AppUIRequestDialog (dialog bundle) ----
+    function openRequestDialog() {
+      const go = () => window.AppUIRequestDialog.open({onDone: (text, r) => {
+        const input = composerInput();
+        if (input) { input.value = text; input.focus(); try { input.dispatchEvent(new Event('input', {bubbles: true})); } catch (_e) {} }
+        setStatus(r.complete ? 'Structured request ready - send it (answered by the provider as is, no LLM)' : 'Request not complete yet - the provider will say what is missing');
+      }});
+      if (window.AppUIRequestDialog) return go();
+      Promise.resolve(window.AppUIAssets && window.AppUIAssets.load('dialog')).then(() => (window.AppUIRequestDialog ? go() : setStatus('Request dialog unavailable')), () => setStatus('Request dialog unavailable'));
+    }
+    return { openPrompts, openRequestDialog };
   }
   return { create };
 })();

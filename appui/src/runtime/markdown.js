@@ -103,8 +103,43 @@ window._AppUICoreMarkdown=(function(){
     return (_safe = inst);
   }
 
+  // --- Collapsible sections ---
+  // A block `:::details Title` ... `:::` (each on its own line, outside code fences, not nested) renders as a closed
+  // <details><summary>Title</summary>...</details>: long answers can fold their bulky parts without raw HTML (which stays
+  // escaped). `:::details open Title` starts it open. The title is plain text; the body is markdown.
+  function splitDetails(text) {
+    const lines = String(text).split("\n"), parts = [];
+    let buf = [], fence = null, sec = null;
+    const flush = () => { if (buf.length) parts.push({type: "md", text: buf.join("\n")}); buf = []; };
+    for (const ln of lines) {
+      const f = /^\s*(```|~~~)/.exec(ln);
+      if (f) fence = fence ? (ln.trim().startsWith(fence) ? null : fence) : f[1];
+      if (!fence && !f) {
+        const open = /^:::details(?:\s+(open))?(?:\s+(.*))?$/.exec(ln.trim());
+        if (open && !sec) { flush(); sec = {type: "details", open: !!open[1], title: (open[2] || "Details").trim(), body: []}; continue; }
+        if (ln.trim() === ":::" && sec) { parts.push(sec); sec = null; continue; }
+      }
+      (sec ? sec.body : buf).push(ln);
+    }
+    if (sec) buf = [":::details " + (sec.open ? "open " : "") + sec.title].concat(sec.body, buf);     // unclosed: plain text
+    flush();
+    return parts;
+  }
+
   // --- Markdown Rendering ---
   function renderMarkdown(text) {
+    if (!text) return '';
+    if (/^\s*:::details\b/m.test(text)) {
+      return splitDetails(text).map(function (p) {
+        if (p.type === "md") return renderMarkdownCore(p.text);
+        return '<details class="appui-md-details"' + (p.open ? ' open' : '') + ' style="margin:6px 0"><summary style="cursor:pointer">' +
+          escHtml(p.title) + '</summary>' + renderMarkdownCore(p.body.join("\n")) + '</details>';
+      }).join("");
+    }
+    return renderMarkdownCore(text);
+  }
+
+  function renderMarkdownCore(text) {
     if (!text) return '';
     // marked, hardened (see safeMarked). breaks:FALSE - a single newline is a soft wrap, only a blank line starts a
     // new paragraph (standard markdown); breaks:true double-spaced every reply.

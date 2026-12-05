@@ -70,6 +70,15 @@ window._AppUIChatPanelProfiles = (() => {
       const merged = Object.assign({}, opts);
       if (prof) {
         if (merged.system == null) merged.system = prof.system || '';
+        // A declared sidebar (sidebars_shown) passes EVERY needs_host key of the provider as a host-hook WRAPPER
+        // function - also `system`, whether or not the page registered one. The chat surface takes only a string
+        // system prompt, so the wrapper silently replaced the profile's prompt with '' (every declared assistant ran
+        // without its instructions). Resolve it here: the profile's prompt, plus whatever the page's hook adds.
+        else if (typeof merged.system === 'function') {
+          let extra = '';
+          try { extra = String(merged.system() || ''); } catch (_e) { extra = ''; }
+          merged.system = [prof.system || '', extra].filter(Boolean).join('\n\n');
+        }
         if (merged.scope == null && Array.isArray(prof.scope)) merged.scope = prof.scope;
         if (merged.backend == null && prof.backend) merged.backend = prof.backend;
         if (merged.model == null && prof.model) merged.model = prof.model;

@@ -1,6 +1,6 @@
 /* FileExplorer header/toolbar layout and owned DOM interactions. */
 window._AppUIFileExplorerChrome = (() => {
-  function create({container, opts, createFolder, chooseFiles, refresh}) {
+  function create({container, opts, createFolder, chooseFiles, refresh, backendFor}) {
     const scope = AppUILifecycle.createScope();
     function listen(selector, type, handler) {
       const element = container.querySelector(selector);
@@ -32,6 +32,16 @@ window._AppUIFileExplorerChrome = (() => {
       if (Array.isArray(opts.toolbarActions)) {
         container.querySelectorAll('.fe-btn').forEach(button => {if (!opts.toolbarActions.includes(button.dataset.action)) button.remove();});
       }
+      // A READ-ONLY default backend (caps.mkdir / caps.upload false, or no mkdir / write method) gets no New folder /
+      // Upload buttons - they could only fail
+      try {
+        const be = typeof backendFor === 'function' ? backendFor('') : null;
+        const caps = (be && be.caps) || {};
+        const noMkdir = be && (caps.mkdir === false || typeof be.mkdir !== 'function');
+        const noUpload = be && (caps.upload === false || typeof be.write !== 'function');
+        if (noMkdir) container.querySelector('[data-action="new-folder"]')?.remove();
+        if (noUpload) container.querySelector('[data-action="upload"]')?.remove();
+      } catch (e) { /* the buttons stay */ }
       // COLLAPSE an EMPTY header: when there's no title and no toolbar buttons
       // left, the .fe-header is a blank ~33px bar that only adds vertical pressure
       // (a page may hide the title + clear toolbarActions to rely on a right-click

@@ -1,7 +1,12 @@
-/* Transcript and composer for pages with their own conversation transport. */
+/* Transcript and composer for pages with their own conversation transport.
+ * updateMessage(index, message) and appendMessage(message) preserve other rows.
+ * historyWindow opts into progressively revealed history; lazyDetails renders
+ * folded source markdown only when opened. */
 const AppUIChatView = (() => {
   const bindings = new WeakMap();
   const esc = value => AppUITextUtils.esc(value ?? '');
+  // a user message that IS a structured VRS request reads as its label, the JSON folded (AppUITextUtils.structuredRequestHtml)
+  const requestView = content => (AppUITextUtils.structuredRequestHtml ? AppUITextUtils.structuredRequestHtml(content) : '');
 
   function inactive(options = {}) {
     return {
@@ -9,18 +14,24 @@ const AppUIChatView = (() => {
       messagesElement: options.messagesElement ?? null,
       sendButton: options.sendButton ?? null,
       composerElement: options.composerElement ?? null,
-      send() {}, setMessages() {}, setBusy() {}, setDisabled() {}, destroy() {},
+      send() {}, setMessages() {}, appendMessage() {}, updateMessage() {}, setBusy() {}, setDisabled() {}, destroy() {},
     };
   }
 
-  function renderMessages(messages = [], {assistantLabel = 'Assistant', emptyText = 'Start a conversation…', markdown = false} = {}) {
+  function renderMessages(messages = [], {assistantLabel = 'Assistant', emptyText = 'Start a conversation…', markdown = false, lazyDetails = false} = {}) {
     if (!messages.length) return '<div class="ui-chat-empty" style="color:var(--text-muted);font-size:10px;padding:8px">' + esc(emptyText) + '</div>';
     return messages.map(message => {
       const content = message.content ?? message.text ?? '';
-      const text = markdown && message.role === 'assistant' ? AppUICore.renderMarkdown(String(content)) : esc(content);
+      const asked = message.role === 'user' ? requestView(content) : '';
+      const text = asked || (markdown && message.role === 'assistant' ? AppUICore.renderMarkdown(String(content)) : esc(content));
       if (message.role === 'user' || message.role === 'assistant') {
         const user = message.role === 'user';
-        return '<div class="ui-chat-message ui-chat-message-' + message.role + '" style="margin:6px 0;padding:6px 8px;border-radius:var(--radius-md);background:' + (user ? 'var(--bg-active)' : 'var(--bg-elevated)') + ';border:1px solid var(--border)"><div style="font-size:9px;color:' + (user ? 'var(--accent)' : 'var(--text-muted)') + ';margin-bottom:2px">' + esc(user ? 'You' : assistantLabel) + '</div><div style="font-size:11px;color:var(--text-primary);white-space:' + (!user && markdown ? 'normal' : 'pre-wrap') + ';line-height:1.5">' + text + '</div></div>';
+        // optional per message: footer (markdown) = a block under the reply that a host re-renders on its own (citations, feedback, follow-ups)
+        const footer = !user && message.footer ? '<div class="ui-chat-footer" style="margin-top:6px;border-top:1px dashed var(--border);padding-top:4px;font-size:10px;color:var(--text-secondary);line-height:1.5;white-space:normal">' + (markdown ? AppUICore.renderMarkdown(String(message.footer)) : esc(message.footer)) + '</div>' : '';
+        // optional per message: label (overrides assistantLabel) and details [{title, content, meta?}] =
+        // collapsed sections under the reply (e.g. each source's own answer below a merged summary)
+        const details = !user && Array.isArray(message.details) ? message.details.map(d => '<details class="ui-chat-details" style="margin-top:6px;border-top:1px solid var(--border);padding-top:4px"><summary style="cursor:pointer;font-size:10px;color:var(--text-secondary)">' + esc(d.title || '') + '</summary><div class="ui-chat-detail-content" style="font-size:11px;white-space:' + (markdown ? 'normal' : 'pre-wrap') + ';padding:4px 0 2px 10px">' + (lazyDetails ? '' : markdown ? AppUICore.renderMarkdown(String(d.content || '')) : esc(d.content || '')) + '</div>' + (d.meta ? '<div style="font-size:9px;color:var(--text-muted);padding-left:10px">' + esc(d.meta) + '</div>' : '') + '</details>').join('') : '';
+        return '<div class="ui-chat-message ui-chat-message-' + message.role + '" style="margin:6px 0;padding:6px 8px;border-radius:var(--radius-md);background:' + (user ? 'var(--bg-active)' : 'var(--bg-elevated)') + ';border:1px solid var(--border)"><div style="font-size:9px;color:' + (user ? 'var(--accent)' : 'var(--text-muted)') + ';margin-bottom:2px">' + esc(user ? 'You' : (message.label || assistantLabel)) + '</div><div style="font-size:11px;color:var(--text-primary);white-space:' + (!user && markdown ? 'normal' : 'pre-wrap') + ';line-height:1.5">' + text + '</div>' + footer + details + '</div>';
       }
       if (message.role === 'ambiguity') return '<div class="ui-chat-message ui-chat-message-ambiguity" style="margin:4px 0;padding:5px 8px;border:1px solid var(--color-warning);border-radius:var(--radius-sm)"><span class="appui-badge warning" style="font-size:9px;margin-right:4px">⚠ ambiguity</span><span style="font-size:10px;color:var(--text-secondary)">' + text + '</span></div>';
       return '<div class="ui-chat-message ui-chat-message-system" style="margin:4px 0;font-size:10px;color:var(--text-muted);font-style:italic;padding:2px 8px">' + text + '</div>';
@@ -34,6 +45,35 @@ const AppUIChatView = (() => {
     bindings.get(container)?.destroy();
     const scope = AppUILifecycle.createScope();
     let busy = false, disabled = !!options.disabled;
+    let transcript = [], shown = Math.max(1, Number(options.historyWindow) || Infinity), firstShown = 0;
+    const rows = new Map(), folded = new WeakMap();
+    function messageRow(message, index) {
+      const template = document.createElement('template');
+      template.innerHTML = renderMessages([message], options);
+      const row = template.content.firstElementChild;
+      if (options.lazyDetails) row.querySelectorAll('.ui-chat-details').forEach((node, i) => folded.set(node, (message.details || [])[i]));
+      rows.set(index, row);
+      return row;
+    }
+    function paintTranscript() {
+      rows.clear(); messagesElement.replaceChildren();
+      firstShown = Math.max(0, transcript.length - shown);
+      if (firstShown) {
+        const older = document.createElement('button'); older.type = 'button';
+        older.className = 'ui-chat-older'; older.textContent = 'Show earlier messages (' + firstShown + ')';
+        older.onclick = () => { if (!scope.destroyed) { shown += Math.max(1, Number(options.historyWindow) || 50); paintTranscript(); } };
+        messagesElement.appendChild(older);
+      }
+      if (!transcript.length) messagesElement.innerHTML = renderMessages([], options);
+      else for (let i = firstShown; i < transcript.length; i++) messagesElement.appendChild(messageRow(transcript[i], i));
+    }
+    if (messagesElement) scope.listen(messagesElement, 'toggle', event => {
+      const node = event.target, detail = folded.get(node);
+      if (!node.open || !detail) return;
+      const body = node.querySelector('.ui-chat-detail-content');
+      if (body) body.innerHTML = options.markdown ? AppUICore.renderMarkdown(String(detail.content || '')) : esc(detail.content || '');
+      folded.delete(node);
+    }, true);
     const initialInputDisabled = input.disabled, initialSendDisabled = sendButton.disabled;
     const unavailable = () => scope.destroyed || busy || disabled || !!options.getDisabled?.();
     function syncControls() { input.disabled = busy || disabled; sendButton.disabled = busy || disabled; }
@@ -134,8 +174,25 @@ const AppUIChatView = (() => {
       composerElement: options.composerElement || input.parentElement || container,
       setMessages(messages) {
         if (scope.destroyed || !messagesElement) return;
-        messagesElement.innerHTML = renderMessages(messages, options);
+        transcript = Array.from(messages || []);
+        paintTranscript();
         messagesElement.scrollTop = messagesElement.scrollHeight;
+      },
+      appendMessage(message) {
+        if (scope.destroyed || !messagesElement) return;
+        transcript.push(message);
+        if (transcript.length === 1 || transcript.length - firstShown > shown) paintTranscript();
+        else messagesElement.appendChild(messageRow(message, transcript.length - 1));
+        messagesElement.scrollTop = messagesElement.scrollHeight;
+      },
+      updateMessage(index, message) {
+        if (scope.destroyed || !messagesElement || !Number.isInteger(index) || index < 0 || index >= transcript.length) return false;
+        transcript[index] = message;
+        const previous = rows.get(index);
+        const atBottom = messagesElement.scrollHeight - messagesElement.scrollTop - messagesElement.clientHeight < 32;
+        if (previous) previous.replaceWith(messageRow(message, index));
+        if (atBottom) messagesElement.scrollTop = messagesElement.scrollHeight;
+        return true;
       },
       setBusy(value) { if (!scope.destroyed) { busy = !!value; syncControls(); } },
       setDisabled(value) { if (!scope.destroyed) { disabled = !!value; syncControls(); } },

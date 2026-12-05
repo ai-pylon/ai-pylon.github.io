@@ -5,7 +5,7 @@
   var kit = window.AppUIDemos.kit, el = kit.el, btn = kit.btn;
   AppUIDemos.register({
     name: "BigTable", global: "AppUIBigTable",
-    what: "A grid over a REMOTE row source of any size: it keeps a few row blocks and asks the host for the window on screen (here a generated 5 million rows).",
+    what: "A grid over a REMOTE row source of any size: it keeps a few row blocks and asks the host for the window on screen (here a generated 5 million rows). The Auto width button (or grid.autoFitColumns()) fits every column to its content; double-click a column border fits just that one.",
     code: "var grid = AppUIBigTable.create({ container: el, fetch: function (offset, limit) { return api('rows', { offset: offset, limit: limit }).then(function (r) { return r.rows; }); } });\ngrid.setView({ columns: [{ name: 'id', type: 'int' }, { name: 'name', type: 'text' }], total: 5000000 });",
     demo: function (host) {
       var box = el("div", { style: "width:100%;height:220px;border:1px solid var(--border);border-radius:6px" });

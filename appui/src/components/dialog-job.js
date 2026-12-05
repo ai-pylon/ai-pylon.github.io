@@ -4,9 +4,14 @@ var _AppUIDialogJob = window._AppUIDialogJob || {
     // waitJob(id) (optional): a LONG-POLL fetch (work_runner.wait with a short
     // timeout_s) used instead of getJob - it returns at completion or after its
     // own budget, so the next round starts at once instead of after pollInterval.
-    return function job({title='Job progress',submit,getJob,waitJob,cancelJob,onComplete,signal,pollInterval=1000}={}) {
+    // resultText(record) (optional): the completion line (default: the legacy summary below).
+    // history (optional): keep every distinct progress detail as a scrollable step list.
+    return function job({title='Job progress',submit,getJob,waitJob,cancelJob,onComplete,signal,pollInterval=1000,resultText,history=false}={}) {
       const body=document.createElement('div'),status=document.createElement('p'),meter=document.createElement('progress'),detail=document.createElement('p');
-      status.setAttribute('role','status');status.textContent='Queuing…';meter.max=1;body.append(status,meter,detail);
+      status.setAttribute('role','status');status.textContent='Queuing…';meter.max=1;meter.style.width='100%';body.append(status,meter,detail);
+      const steps=history?document.createElement('ol'):null;let lastStep='';
+      if(steps){steps.className='appui-job-steps';steps.style.cssText='max-height:220px;overflow:auto;margin:6px 0 0;padding-left:20px;font-size:11px;color:var(--text-secondary)';body.append(steps);}
+      const addStep=text=>{if(!steps||!text||text===lastStep)return;lastStep=text;const li=document.createElement('li');li.textContent=text;steps.append(li);steps.scrollTop=steps.scrollHeight;};
       let id,timer,stopped=false,completed=false,busy=false;
       const stop=()=>{stopped=true;clearTimeout(timer);signal?.removeEventListener('abort',stop);};
       signal?.addEventListener('abort',stop,{once:true});
@@ -21,11 +26,17 @@ var _AppUIDialogJob = window._AppUIDialogJob || {
           const failed=record.status!=='done'||record.op_result?.ok===false;
           status.textContent=terminal?(failed?'Job '+(record.status==='done'?'failed':record.status):'Completed'):record.status;
           detail.textContent=record.error||record.op_result?._error||record.progress?.detail||'Waiting for worker';
+          addStep(record.progress?.detail);
           // Terminal jobs must never retain an indeterminate (animated) meter.
           if(terminal)meter.value=failed?Math.max(0,Math.min(1,Number(record.progress?.fraction)||0)):1;
           else if(record.progress?.fraction!=null)meter.value=record.progress.fraction;else meter.removeAttribute('value');
           if(terminal){
-            if(!failed){detail.textContent='Updating results…';await onComplete?.(record);detail.textContent=record.op_result?.title?'Saved: '+record.op_result.title+' · '+(record.op_result.items?.length||0)+' places':'Results updated.';}
+            (Array.isArray(record.op_result?.steps)?record.op_result.steps:[]).forEach(text=>{
+              if(steps&&![...steps.children].some(li=>li.textContent===String(text))){lastStep='';addStep(String(text));}
+            });
+            dialog?.querySelectorAll?.('button').forEach(b=>{if(b.textContent==='Cancel job')b.remove();});
+            if(!failed){detail.textContent='Updating results…';await onComplete?.(record);detail.textContent=resultText?String(resultText(record)||'Done.'):(record.op_result?.title?'Saved: '+record.op_result.title+' · '+(record.op_result.items?.length||0)+' places':'Results updated.');}
+            else if(resultText){const text=resultText(record);if(text)detail.textContent=String(text);}
             completed=true;stop();
           }
         }catch(error){status.textContent='Progress / result refresh unavailable';detail.textContent=error.message+' · retrying';}

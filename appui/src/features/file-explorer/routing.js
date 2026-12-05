@@ -2,30 +2,40 @@
 const AppUIFileExplorerRouting = (() => {
   function create({ opts, storageKey, roots, defaultBackend, cachedFileLs, getTree,
     _realDir, _rootKeyFor, _buildChildNode, sortEntries, onExpandChildren, onSelect }) {
+    let destroyed = false;
+    let navigation = 0;
+    async function routeListing(path, be, wanted, valid) {
+      const read = path => window._AppUITreePolicy.load(() => valid() ? cachedFileLs(path, be) : {entries: []}, {priority: 10});
+      let result = await read(path), entries = [], seen = new Set();
+      while (valid()) {
+        const page = result?.entries || [];
+        entries.push(...page.filter(e => !e.data?.morePager));
+        const pager = page.find(e => e.data?.morePager);
+        if (!pager || entries.some(e => e.name === wanted) || seen.has(pager.path)) {
+          if (pager && !seen.has(pager.path)) entries.push(pager);
+          return {...result, entries};
+        }
+        seen.add(pager.path);
+        result = await read(pager.path);
+      }
+      return {entries: []};
+    }
     // Built-in URL route persistence. When `routeKey` is set, the explorer
     // persists the selected file path to the URL (?appui.<routeId>.<routeKey>)
     // on selection and RESTORES/reveals it after mount — so EVERY page that uses
     // the shared explorer gets deep-linkable, refresh-surviving selection for
     // free, with no per-page router wiring. `routeId` namespaces the param
     // (defaults to the storageKey). Silently inert if AppUIRouter isn't loaded.
-    const routeKey = opts.routeKey || null;        // e.g. 'file' / 'path'
-    const routeId = opts.routeId || storageKey;    // URL param namespace
+    const routeKey = Object.hasOwn(opts, 'routeKey') ? opts.routeKey : opts.route?.param || 'node';
+    const routeId = opts.routeId || window._AppUITreePolicy.namespace(opts.id || storageKey);
     // routeShort: when true, persist/read the deep-link via the BARE key as the
     // query param (e.g. ?wpath=) instead of the verbose ?appui.<id>.<key>= — so
     // the URL stays short and never flickers between the two forms. Opt-in per
     // explorer; the alias target is simply the key itself (no hardcoded map).
     const routeShort = !!opts.routeShort;
-    let _router = null;
-    function _getRouter() {
-      if (!routeKey) return null;
-      if (!_router && typeof AppUIRouter !== 'undefined' && AppUIRouter.create) {
-        if (routeShort && AppUIRouter.alias) {
-          try { AppUIRouter.alias(routeId, routeKey, routeKey); } catch (e) { /* best-effort */ }
-        }
-        _router = AppUIRouter.create(routeId);
-      }
-      return _router;
-    }
+    const sharedRoute = window._AppUITreePolicy?.route({id: routeId, param: routeKey || 'node',
+      enabled: !!routeKey && opts.route !== false, short: routeShort,
+      pathFor: _routePathForNode, reveal: want => goToPath(want)});
     // Map a selected node to the path to PERSIST in the URL. When the owning
     // root declares a `routePrefix` (e.g. 'common' or '<user>'), the stored path
     // is OWNER-QUALIFIED (``<routePrefix>/<node.path>``) so a reload/deep-link is
@@ -37,6 +47,7 @@ const AppUIFileExplorerRouting = (() => {
         const beRef = node && node.data && node.data.backendRef;
         for (const r of roots) {
           if (r && r.backend === beRef && r.routePrefix) {
+            if (node.data?.sourceRoot) return r.routePrefix;
             // Strip the synthetic "__rootN/" tree-key prefix → the REAL relpath.
             const real = p.replace(/^__root\d+\//, '');
             return r.routePrefix.replace(/\/$/, '') + '/' + real;
@@ -47,8 +58,8 @@ const AppUIFileExplorerRouting = (() => {
       return p.replace(/^__root\d+\//, '');
     }
     function _persistRoute(path) {
-      const r = _getRouter();
-      if (r) { try { r.set(routeKey, path || '', { replace: true, silent: true }); } catch (e) { /* best-effort */ } }
+      navigation++;
+      sharedRoute?.persist(path);
     }
     // Reveal (expand + select) the path saved in the URL, DETERMINISTICALLY.
     // Rather than simulate clicks (which race the tree's async lazy-render), we
@@ -59,7 +70,9 @@ const AppUIFileExplorerRouting = (() => {
     // alone only toggles the .active class; the host must learn of the selection
     // so e.g. file_storage shows the file's folder instead of ALL files).
     async function _revealRoute(want, options) {
+      if (destroyed) return false;
       options = options || {};
+      const valid = () => !destroyed && options.generation === navigation;
       const specs = roots.filter(r => !(r && r.type === 'collection'));
       // OWNER-QUALIFIED path (``<routePrefix>/<relpath>``): if `want` starts with
       // a root's routePrefix, that root is the owner — strip the prefix to get
@@ -77,6 +90,11 @@ const AppUIFileExplorerRouting = (() => {
         }
       }
       const parts = want.split('/').filter(Boolean);
+      const rootOnly = qualifiedRoot && !parts.length ? qualifiedRoot : specs.find(r => _rootKeyFor(r, roots.indexOf(r)) === want);
+      if (rootOnly) {
+        getTree()?.setActive(_rootKeyFor(rootOnly, roots.indexOf(rootOnly)));
+        return true;
+      }
       if (!parts.length) return false;
       const first = parts[0];
       // Determine the owning root: the routePrefix-matched one, else probe each
@@ -92,7 +110,8 @@ const AppUIFileExplorerRouting = (() => {
         const be = r.backend || defaultBackend;
         const base = _realDir(r.path || '');
         try {
-          const res = await cachedFileLs(base, be);
+          const res = await routeListing(base, be, first, valid);
+          if (!valid()) return false;
           const entries = (res && res.entries) || [];
           if (entries.some(e => e.name === first || e.path === (base ? base + '/' + first : first))) {
             const rootKey = _rootKeyFor(r, roots.indexOf(r));
@@ -116,7 +135,8 @@ const AppUIFileExplorerRouting = (() => {
       let injectKey = chosen.rootKey;
       for (let i = 0; i < parts.length; i++) {
         let res;
-        try { res = await cachedFileLs(acc, be); } catch (e) { return; }
+        try { res = await routeListing(acc, be, parts[i], valid); } catch (e) { return; }
+        if (!valid()) return false;
         const entries = ((res && res.entries) || []).filter(e => !e.name.startsWith('~$'));
         let children = sortEntries(entries).map(e => {
           const n = _buildChildNode(e, be, chosen.writable);
@@ -125,6 +145,7 @@ const AppUIFileExplorerRouting = (() => {
         });
         if (onExpandChildren) {
           const aug = await Promise.resolve(onExpandChildren({ path: acc }, children, entries));
+          if (!valid()) return false;
           if (Array.isArray(aug)) children = aug;
         }
         try { const tree = getTree(); if (tree && tree.setChildren) tree.setChildren(injectKey, children); } catch (e) { /* best-effort */ }
@@ -150,25 +171,7 @@ const AppUIFileExplorerRouting = (() => {
       return true;
     }
     function _restoreRoute() {
-      const r = _getRouter();
-      if (!r) return;
-      let want = null;
-      try { want = r.get(routeKey); } catch (e) { /* best-effort */ }
-      if (!want) return;
-      // Retry with backoff: the owning backend's base can be COLD at init (the
-      // file-storage base resolves async via /ports), so the first reveal may
-      // find no root. Keep retrying until the base warms and the path resolves,
-      // or we exhaust attempts. Deferred a tick first so setRoots has rendered.
-      let attempt = 0;
-      function tryReveal() {
-        Promise.resolve(_revealRoute(want)).then(function (ok) {
-          if (ok) return;
-          if (attempt++ < 10) setTimeout(tryReveal, 300 + attempt * 150);
-        }).catch(function () {
-          if (attempt++ < 10) setTimeout(tryReveal, 300 + attempt * 150);
-        });
-      }
-      setTimeout(tryReveal, 0);
+      setTimeout(() => sharedRoute?.restore().catch(() => false), 0);
     }
 
     // Public reveal-by-REAL-PATH: resolve the owning root + expand/activate the
@@ -180,11 +183,13 @@ const AppUIFileExplorerRouting = (() => {
     // Promise<bool> (revealed?). This is the supported alternative to expandTo(
     // "__root0/…") — pages should prefer it and never hardcode a root index.
     function goToPath(want, options) {
+      options = {...options, generation: ++navigation};
       want = String(want == null ? '' : want).replace(/^\/+/, '');
       if (!want) return Promise.resolve(false);
       return new Promise(function (resolve) {
         let attempt = 0;
         function tryReveal() {
+          if (destroyed || options.generation !== navigation) { resolve(false); return; }
           Promise.resolve(_revealRoute(want, options)).then(function (ok) {
             if (ok) { resolve(true); return; }
             if (attempt++ < 10) setTimeout(tryReveal, 300 + attempt * 150);
@@ -197,7 +202,8 @@ const AppUIFileExplorerRouting = (() => {
         setTimeout(tryReveal, 0);
       });
     }
-    return { _routePathForNode, _persistRoute, _restoreRoute, goToPath };
+    return { _routePathForNode, _persistRoute, _restoreRoute, goToPath,
+      nodeLink: node => opts.nodeLink ? opts.nodeLink(node) : sharedRoute?.link(node), destroyRoute: () => { destroyed = true; sharedRoute?.destroy(); } };
   }
   return { create };
 })();

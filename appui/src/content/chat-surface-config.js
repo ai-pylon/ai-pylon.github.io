@@ -70,6 +70,25 @@ window._AppUIChatSurfaceConfig = (() => {
           if (tripped.length) extra = '<div style="margin-top:3px;color:var(--color-warning,#e0a030)">⚠ degraded: ' + tripped.map(esc).join(', ') + '</div>';
         } catch (_e) {}
         host.innerHTML = (chainHtml || '(no chain)') + extra;
+        // backend HEALTH (llm.backend_status): which backend is DOWN, since when, the next ping - so a user sees why
+        // the answers come from the fallback
+        let bs = {};
+        try { bs = await call('backend_status', {}, 10000); } catch (_e) { bs = {}; }
+        if (!bs || !bs.ok) return;
+        const fmt = s => s == null ? '' : (s >= 3600 ? Math.round(s / 3600) + ' h' : s >= 60 ? Math.round(s / 60) + ' min' : Math.round(s) + ' s');
+        const rows = Object.keys(bs.health || {}).map(k => {
+          const h = bs.health[k] || {};
+          if (h.state !== 'down') return '<div>🟢 ' + esc(k) + (h.last_ok_ago_s != null ? ' <span style="opacity:.7">ok ' + fmt(h.last_ok_ago_s) + ' ago</span>' : '') + '</div>';
+          return '<div style="color:var(--color-warning,#e0a030)">🔴 ' + esc(k) + ' DOWN ' + fmt(h.down_for_s) +
+            (h.next_ping_in_s != null ? ' · next ping in ' + fmt(h.next_ping_in_s) : '') +
+            (h.last_error ? ' · <span title="' + esc(h.last_error) + '">' + esc(String(h.last_error).slice(0, 80)) + '</span>' : '') + '</div>';
+        });
+        const slots = Object.keys(bs.slots || {}).filter(b => (bs.slots[b] || {}).waiting)
+          .map(b => esc(b) + ': ' + bs.slots[b].waiting + ' waiting for ' + bs.slots[b].limit + ' slot(s)');
+        if (rows.length || slots.length) {
+          host.insertAdjacentHTML('beforeend', '<div style="margin-top:6px;font-weight:600">Health</div>' + rows.join('') +
+            (slots.length ? '<div>⏳ ' + slots.join(' · ') + '</div>' : ''));
+        }
       })();
 
       // When the backend changes in the dialog, refresh the model list for it.

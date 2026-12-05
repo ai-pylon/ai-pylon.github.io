@@ -33,6 +33,10 @@
  *   grid.setTotal(n);            // more rows arrived (streaming source): keeps position
  *   grid.scrollToRow(1234567);   grid.refresh();   grid.destroy();
  *
+ *   grid.autoFitColumns(names?)  // fit all (or the given column name/names) to header + loaded cells (40..600 px)
+ *                                // -> {name: px}; the toolbar's Auto width button does this (autoWidth:false hides
+ *                                // it, controls:false hides the toolbar) and so does double-clicking a column border.
+ *                                // Widths (drag or fit) persist with order/visibility when stateKey is set.
  * Width: only the columns in view (plus pinned ones) are rendered, and the DOM
  * is updated at most once per animation frame, so a table with hundreds of
  * columns scrolls as cheaply as a narrow one.
@@ -106,12 +110,12 @@ const AppUIBigTable = (() => {
     const pool = [];              // row elements
 
     let query='',filterCleanup,filterVersion=0;
-    const columnState=AppUITableColumns.create({stateKey:opts.stateKey,onChange:projectColumns});
+    const columnState=AppUITableColumns.create({stateKey:opts.stateKey,widthUnit:'number',onChange:projectColumns});
     const controls=AppUITableControls.create({container:root,opts:{...opts,find:!!opts.onSearch,columnMenuItems:col=>opts.menuItems?.({kind:'header',column:col.name,type:col.type||''})||[]},
       allColumns:columnState.all,getColumns:()=>columnState.visible.slice(),getFilters:()=>({...filters}),
       setSearch,clearFilters:clearColumnFilters,
       setVisible:columnState.setVisible,moveColumn:columnState.move,resetColumns:columnState.reset,
-      showFilter:showColumnFilter,sortColumn:(id,asc)=>opts.onSort?.(id,asc?'asc':'desc'),clearSort:()=>opts.onSort?.(sort?.column||null,null),isCurrent:()=>!destroyed});
+      showFilter:showColumnFilter,autoFit:()=>autoFitColumns(),sortColumn:(id,asc)=>opts.onSort?.(id,asc?'asc':'desc'),clearSort:()=>opts.onSort?.(sort?.column||null,null),isCurrent:()=>!destroyed});
     root.insertBefore(root.lastElementChild,head);
     function setSearch(text){query=String(text||'');controls.update({query,count:total,filtered:Object.keys(filters).length>0});opts.onSearch?.(query);}
     function clearColumnFilters(){const previous=Object.keys(filters);filters={};renderHead();controls.update({query,count:total,filtered:false});if(opts.onFilters)opts.onFilters({});else for(const id of previous)opts.onFilter?.(id,'');}
@@ -168,11 +172,12 @@ const AppUIBigTable = (() => {
         AppUITableControls.bindHeader({cell:h,column:c,scope:headerScope,onMenu:controls.showMenu,onMove:columnState.move,reorderable:opts.reorderable!==false,isCurrent:()=>!destroyed});
         const grip = document.createElement('div'); grip.className = 'aubt-rs';
         grip.addEventListener('click', e => e.stopPropagation());
+        AppUITableControls.bindFit({handle:grip,scope:headerScope,onFit:()=>autoFitColumns([c.name]),isCurrent:()=>!destroyed});
         grip.addEventListener('pointerdown', e => {
           e.preventDefault(); e.stopPropagation();h.draggable=false; grip.setPointerCapture(e.pointerId);
           const x0 = e.clientX, w0 = widths[i];
-          const move = ev => { widths[i] = Math.max(40, w0 + ev.clientX - x0);c.width=widths[i]; h.style.width = widths[i] + 'px'; layout(); paint(true); };
-          const up = () => { grip.removeEventListener('pointermove', move); grip.removeEventListener('pointerup', up); renderHead(); };
+          const move = ev => { widths[i] = Math.max(40, w0 + ev.clientX - x0);columnState.setWidth(c.id,widths[i]); h.style.width = widths[i] + 'px'; layout(); paint(true); };
+          const up = () => { grip.removeEventListener('pointermove', move); grip.removeEventListener('pointerup', up); columnState.save(); opts.onColumnsChange?.(columnState.getColumns()); renderHead(); };
           grip.addEventListener('pointermove', move); grip.addEventListener('pointerup', up);
         });
         if (filters[c.name]) { h.classList.add('aubt-filtered'); h.title += '\nfilter: ' + AppUITableFilter.format(filters[c.name]); }
@@ -536,8 +541,32 @@ const AppUIBigTable = (() => {
       if (idxW() !== idx0) { renderHead(); paint(true); } else paint();
       syncScrollbar();
     }
-    return {
-      setView, setTotal,setFilter,clearFilters:clearColumnFilters,setSearch,getSearch:()=>query,
+    // Fit columns (default all shown; or a name / array of names) to max(header label, loaded cell contents):
+    // measures the cached row blocks (nearest the view first, up to 500 rows) on a canvas with the table's
+    // computed font; clamped to 40..600 px, persisted like a manual resize. Returns {name: px}.
+    function autoFitColumns(names) {
+      if (destroyed || !columns.length) return {};
+      const want = names == null ? null : new Set([].concat(names).map(String));
+      const TC = AppUITableControls, cellFont = TC.fontOf(root, '400'), headFont = TC.fontOf(root, '600');
+      const rows = [], here = Math.floor(first / block);
+      for (const b of [...cache.keys()].sort((x, y) => Math.abs(x - here) - Math.abs(y - here))) {
+        for (const r of cache.get(b) || []) { if (rows.length >= 500) break; rows.push(r); }
+        if (rows.length >= 500) break;
+      }
+      const out = {};
+      columns.forEach((c, i) => {
+        if (want && !want.has(c.name)) return;
+        const mark = sort && sort.column === c.name ? ' ▼' : '';
+        const typeW = c.type ? TC.textWidth(c.type.toLowerCase(), cellFont) * 0.9 + 6 : 0;
+        const texts = rows.map(r => { const v = r[c.sourceIndex]; return v === null ? 'NULL' : v === undefined ? '' : shown(v, c).text; });
+        const px = TC.fitWidth({headerText: c.name + mark, headerFont: headFont, headerExtra: 18 + typeW, cellFont, texts, cellExtra: 18});
+        widths[i] = px; columnState.setWidth(c.id, px); out[c.name] = px;
+      });
+      columnState.save(); opts.onColumnsChange?.(columnState.getColumns());
+      renderHead(); layout(); paint(true);
+      return out;
+    }    return {
+      autoFitColumns, setView, setTotal,setFilter,clearFilters:clearColumnFilters,setSearch,getSearch:()=>query,
       getColumns:columnState.getColumns,setColumnVisible:columnState.setVisible,moveColumn:columnState.move,resetColumns:columnState.reset,showColumns:controls.showColumns,showFilter:id=>{const col=columnState.all.find(c=>c.id===id);if(col)return showColumnFilter(col);},
       setFilters(map) { filters = Object.assign({}, map || {});controls.update({query,count:total,filtered:Object.keys(filters).length>0}); renderHead(); },
       getFilters: () => Object.assign({}, filters),

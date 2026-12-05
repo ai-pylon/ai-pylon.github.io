@@ -166,8 +166,8 @@ body.appui-sidebar-resizing iframe { pointer-events:none !important; }
 /* DataTable */
 .appui-datatable { display:flex; flex-direction:column; height:100%; overflow:hidden; }
 .appui-dt-header { flex-shrink:0; border-bottom:1px solid var(--border,#333); background:var(--bg-secondary,#252526); position:sticky; top:0; z-index:1; }
-.appui-dt-body { flex:1; overflow-y:auto; }
-.appui-dt-row { display:flex; align-items:center; border-bottom:1px solid var(--border,#333); }
+.appui-dt-body { flex:1; overflow-y:auto; overflow-x:auto; min-height:0; }
+.appui-dt-row { display:flex; align-items:center; border-bottom:1px solid var(--border,#333); min-width:max-content; }
 .appui-dt-row:hover { background:var(--bg-hover,#2a2d2e); }
 .appui-dt-row-header { font-size:11px; font-weight:600; color:var(--text-muted,#888); }
 .appui-dt-row-header:hover { background:transparent; }
@@ -446,6 +446,11 @@ body.appui-sidebar-resizing iframe { pointer-events:none !important; }
    offline (green check). */
 .tree-icon.tree-icon-badged .tree-icon-badge.cloud-online { color: var(--accent, #4fc3f7); opacity: 0.95; }
 .tree-icon.tree-icon-badged .tree-icon-badge.cloud-local  { color: var(--ok, #4caf50); font-size: 0.55em; }
+/* node.iconImg: a small picture instead of the glyph (e.g. a document's first-page thumbnail); the glyph
+   (node.icon) comes back when the picture fails to load. node.iconImgTitle: a bigger hover preview. */
+.tree-icon.tree-icon-img { display: inline-flex; align-items: center; justify-content: center; }
+.tree-icon.tree-icon-img img { width: 22px; height: 16px; object-fit: contain; border-radius: 2px;
+  background: var(--panel-2, rgba(127,127,127,.12)); box-shadow: 0 0 0 1px var(--border, rgba(127,127,127,.3)); }
 
 /* UITree lazy-load spinner: the twisty turns into a small spinner while an
    async onExpand (e.g. a GitLab linked folder or a remote scope) fetches its

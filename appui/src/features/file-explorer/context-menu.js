@@ -2,7 +2,7 @@
 const AppUIFileExplorerContextMenu = (() => {
   function create({ opts, onConvert, formatOptions, createFile, createFolder,
     chooseFiles, chooseFolder, showProperties, refresh, renameNode,
-    moveCopyToDialog, deleteNode, backendFor, onSelect, _fileToolBackend, callTool }) {
+    moveCopyToDialog, deleteNode, backendFor, onSelect, _fileToolBackend, callTool, nodeLink, getTree }) {
     // --- Convert submenu ---
     function _convertSubmenu(file) {
       if (!onConvert) return [];
@@ -51,10 +51,11 @@ const AppUIFileExplorerContextMenu = (() => {
 
     // --- Context menu ---
     function onContextMenu(node, event) {
+      if (opts.contextMenu === false) return;
       if (!window.AppUIContextMenu) return;
       const isFolder = !node.data?.file && !node.data?.sourceRoot && node.path;
       const file = node.data?.file;
-      if (opts.contextMenuMode === 'replace') {
+      if (opts.contextMenuMode === 'replace' || opts.contextMenuMode === 'exclusive') {
         const kind = node.data?.sourceRoot ? 'root' : isFolder ? 'folder' : 'file';
         const custom = opts.contextMenuItems?.(node, kind) || [];
         if (custom.length) AppUIContextMenu.show(event, custom);
@@ -66,14 +67,17 @@ const AppUIFileExplorerContextMenu = (() => {
       // (e.g. a link to a vis:// node or another workspace, which is not a file
       // the backend can rename or delete). Computed once and reused below.
       let pageItems;
-      if (opts.contextMenuItems && !node.data?.sourceRoot) {
-        pageItems = opts.contextMenuItems(node, isFolder ? 'folder' : 'file') || [];
+      if (opts.contextMenuItems) {
+        pageItems = opts.contextMenuItems(node, node.data?.sourceRoot ? 'root' : isFolder ? 'folder' : 'file') || [];
         if (pageItems.exclusive) {
           if (pageItems.length) AppUIContextMenu.show(event, pageItems);
           return;
         }
       }
       const items = [];
+      if (window._AppUITreePolicy) items.push(...window._AppUITreePolicy.menu(node, {
+        link: nodeLink, expandAll: () => getTree()?.expandAll(), collapseAll: () => getTree()?.collapseAll(), refresh
+      }).filter(item => item.label !== 'Refresh' && !item.disabled), {separator: true});
 
       if (node.data?.sourceRoot && node.data.writable) {
         // A synthetic root node has a UNIQUE path like "__root0" (so sibling
@@ -100,14 +104,19 @@ const AppUIFileExplorerContextMenu = (() => {
       // Custom root-level items from the page (e.g. VFS mount edit/remove). Fires
       // for ANY root node, writable or not.
       if (node.data?.sourceRoot && opts.contextMenuItems) {
-        const customRoot = opts.contextMenuItems(node, 'root');
+        const customRoot = pageItems;
         if (customRoot && customRoot.length) items.push({ separator: true }, ...customRoot);
       }
       if (isFolder) {
         const folderBe = (node.data && node.data.backendRef) || null;
-        items.push(
-          { label: 'New file…', action: () => createFile(node.path, folderBe) },
-          { label: 'New subfolder…', action: () => createFolder(node.path, folderBe) },
+        const ownBe = folderBe || backendFor(node.path);
+        const caps = (ownBe && ownBe.caps) || {};
+        const canWrite = !!ownBe && typeof ownBe.write === 'function' && caps.upload !== false;
+        const canMkdir = !!ownBe && typeof ownBe.mkdir === 'function' && caps.mkdir !== false;
+        // a READ-ONLY backend shows no create / upload items (they could only fail)
+        if (canWrite) items.push({ label: 'New file…', action: () => createFile(node.path, folderBe) });
+        if (canMkdir) items.push({ label: 'New subfolder…', action: () => createFolder(node.path, folderBe) });
+        if (canWrite) items.push(
           { label: 'Upload files…', action: () => chooseFiles(node.path || '', folderBe) },
           { label: 'Upload folder…', action: () => chooseFolder(node.path || '', folderBe) },
         );

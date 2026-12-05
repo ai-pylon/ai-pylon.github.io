@@ -42,6 +42,10 @@ const AppUIToolbar = (function() {
         const subtitle = document.createElement('span');
         subtitle.className = 'appui-toolbar-subtitle';
         subtitle.textContent = opts.subtitle;
+        if (opts.subtitleWrap) {
+          subtitle.style.whiteSpace = 'normal';
+          subtitle.style.overflowWrap = 'anywhere';
+        }
         heading.appendChild(subtitle);
       }
       main.appendChild(heading);

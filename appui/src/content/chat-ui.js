@@ -81,7 +81,9 @@
     }`;
     div.className = 'ai-chat-msg ai-chat-msg-' + role;
     if (role === 'user') {
-      div.textContent = text;
+      // a structured VRS request reads as its label, the JSON folded
+      const asked = window.AppUITextUtils && AppUITextUtils.structuredRequestHtml ? AppUITextUtils.structuredRequestHtml(text) : '';
+      if (asked) div.innerHTML = asked; else div.textContent = text;
     } else {
       // Rebuild the SAME two-region structure the live turn produced, so a
       // re-render from history (session load/replay/new-chat) KEEPS the precious

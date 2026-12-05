@@ -32,6 +32,11 @@ var AppUITreeKeyboard = (() => {
       } else if (e.key === 'Enter' && _focusIdx >= 0 && _focusIdx < rows.length) {
         e.preventDefault();
         rows[_focusIdx].click();
+      } else if ((e.key === 'ContextMenu' || (e.shiftKey && e.key === 'F10')) && _focusIdx >= 0 && _focusIdx < rows.length) {
+        // the keyboard route to the row's context menu: the same contextmenu event a right-click sends, placed on the row
+        e.preventDefault();
+        const r = rows[_focusIdx].getBoundingClientRect();
+        rows[_focusIdx].dispatchEvent(new MouseEvent('contextmenu', {bubbles: true, cancelable: true, clientX: r.left + Math.min(40, r.width / 2), clientY: r.top + r.height / 2}));
       } else if (e.key === 'ArrowRight' && _focusIdx >= 0 && _focusIdx < rows.length) {
         e.preventDefault();
         const twist = rows[_focusIdx].querySelector('.twisty');

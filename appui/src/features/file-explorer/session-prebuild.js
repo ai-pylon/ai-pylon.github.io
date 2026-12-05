@@ -1,6 +1,6 @@
 /* FileExplorer session-cache tree prebuild, independent of DOM and instance state. */
 window._AppUIFileExplorerSessionPrebuild = (() => {
-      function build(roots, {readExpanded, readCache, backendFor, cacheKey, sortEntries, fileIcon, now = Date.now}) {
+      function build(roots, {readExpanded, readCache, backendFor, cacheKey, sortEntries, fileIcon, entryFilter, now = Date.now}) {
       // Build tree nodes with inline children from sessionStorage cache
       // This makes AppUITree render the full expanded tree instantly (no async onExpand calls)
       let expanded = {};
@@ -24,7 +24,7 @@ window._AppUIFileExplorerSessionPrebuild = (() => {
           const parsed = JSON.parse(stored);
           if (!parsed || !parsed.data || !parsed.data.entries) return null;
           if (now() - parsed.ts > 60000) return null; // expired
-          const entries = parsed.data.entries.filter(e => !e.name.startsWith('~$'));
+          const entries = parsed.data.entries.filter(e => !e.name.startsWith('~$') && !(entryFilter && entryFilter(e)));
           const sorted = sortEntries(entries);
           return sorted.map(entry => {
             const childPath = entry.path || (parentPath + '/' + entry.name);

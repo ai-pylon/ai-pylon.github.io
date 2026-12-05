@@ -45,13 +45,14 @@ window._AppUIContextMenuView = (()=>{
     document.head.appendChild(style);
   }
   function menu() {
-    const element=document.createElement('div');element.className='ui-context-menu';return element;
+    const element=document.createElement('div');element.className='ui-context-menu';element.setAttribute('role','menu');element.setAttribute('aria-label','Actions');return element;
   }
   function row(item,submenus) {
     const button=document.createElement('button');button.type='button';button.textContent=item.label||'';
+    button.setAttribute('role','menuitem');
     button.disabled=!!item.disabled;
     if(item.danger)button.classList.add('danger');
-    if(item.submenu&&submenus)button.classList.add('has-submenu');
+    if(item.submenu&&submenus){button.classList.add('has-submenu');button.setAttribute('aria-haspopup','menu');button.setAttribute('aria-expanded','false');}
     return button;
   }
   function dimensions(element) {
@@ -84,5 +85,5 @@ window._AppUIContextMenuView = (()=>{
     } catch (e) {}
     applyPosition(element,window._AppUIPopupPlacement.submenu({anchor:rect,gap:2,...dimensions(element)}));
   }
-  return {injectStyles,menu,row,position,positionSubmenu,separator:()=>document.createElement('hr')};
+  return {injectStyles,menu,row,position,positionSubmenu,separator:()=>{const el=document.createElement('hr');el.setAttribute('role','separator');return el;}};
 })();

@@ -11,7 +11,7 @@
     demo: function (host) {
       var box = el("div"); host.appendChild(box);
       try {
-        AppUIToolbar.create({ container: box, title: "Reports", subtitle: "Q4 2026",
+        AppUIToolbar.create({ container: box, title: "Reports", subtitle: "Q4 2026 — longer descriptions wrap when space is limited", subtitleWrap: true,
           items: [{ type: "button", label: "New", onClick: function () { AppUIToast.info("New"); } },
                   { type: "button", label: "Filter", onClick: function () { AppUIToast.info("Filter"); } }],
           right: [{ type: "button", label: "Refresh", onClick: function () { AppUIToast.info("Refresh"); } }] });

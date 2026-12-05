@@ -34,8 +34,15 @@ window.AppUIFileExplorerFolderReload = (() => {
           try { var rspec = roots.find(function (r) { return keyed.indexOf((r.path != null ? r.path : '')) === 0; }); if (rspec) writable = rspec.writable !== false; } catch (e) {}
           var nodes = entries.map(function (en) {
             // Normalize the child path onto the KEYED parent so tree row keys match.
-            var child = { name: en.name, type: en.type, path: keyed.replace(/\/$/, '') + '/' + en.name, id: en.id };
-            return _buildChildNode(child, be, writable);
+            var child = { name: en.name, type: en.type, path: keyed.replace(/\/$/, '') + '/' + en.name, id: en.id,
+                          pylon: en.pylon || null, pylon_kind: en.pylon_kind || null };
+            const node = _buildChildNode(child, be, writable);
+            // the TREE path is keyed (__rootN/...), but the file a click selects must carry its REAL path, as an ordinary
+            // expansion does (expansion.js): otherwise a row of a reloaded folder opens the wrong file / the folder
+            if (node && node.data && node.data.file) {
+              node.data.file = Object.assign({}, node.data.file, { path: (en.path != null && en.path !== '') ? en.path : (real ? real.replace(/\/+$/, '') + '/' : '') + en.name });
+            }
+            return node;
           });
           var finish = function (finalNodes) {
             if (!current()) return;

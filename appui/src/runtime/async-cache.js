@@ -1,17 +1,19 @@
 /** In-memory promise coalescing with optional successful-result TTL caching. */
 var AppUIAsyncCache = (() => {
-  function create({ ttlMs = 0, cacheIf = () => true, maxEntries = 256 } = {}) {
-    if (!(ttlMs >= 0) || !(maxEntries === Infinity || Number.isInteger(maxEntries) && maxEntries >= 0))
+  function create({ ttlMs = 0, cacheIf = () => true, maxEntries = 256, maxBytes = Infinity, sizeOf = () => 0 } = {}) {
+    if (!(ttlMs >= 0) || !(maxBytes >= 0) || !(maxEntries === Infinity || Number.isInteger(maxEntries) && maxEntries >= 0))
       throw new RangeError('Cache TTL and capacity must be nonnegative; capacity must be an integer or Infinity');
     const pending = new Map();
     const recent = new Map();
+    let bytes = 0;
+    function drop(key) { const old = recent.get(key); if (old) bytes -= old.bytes; recent.delete(key); }
 
     function prune() {
       const now = Date.now();
       for (const [key, cached] of recent) {
-        if (now - cached.time >= ttlMs) recent.delete(key);
+        if (now - cached.time >= ttlMs) drop(key);
       }
-      while (recent.size > maxEntries) recent.delete(recent.keys().next().value);
+      while (recent.size > maxEntries || bytes > maxBytes) drop(recent.keys().next().value);
     }
 
     function get(key, load) {
@@ -31,7 +33,9 @@ var AppUIAsyncCache = (() => {
         pending.delete(key);
         try {
           if (ttlMs > 0 && maxEntries > 0 && cacheIf(value)) {
-            recent.set(key, { time: Date.now(), value });
+            const weight = Math.max(0, Number(sizeOf(value)) || 0);
+            if (!Number.isFinite(weight) || weight > maxBytes) return;
+            recent.set(key, { time: Date.now(), value, bytes: weight }); bytes += weight;
             prune();
           }
         } catch (_) { /* A cache-policy failure must not replace the loaded result. */ }
@@ -42,11 +46,14 @@ var AppUIAsyncCache = (() => {
     }
 
     function clear(key) {
-      if (arguments.length) { pending.delete(key); recent.delete(key); }
-      else { pending.clear(); recent.clear(); }
+      if (arguments.length) { pending.delete(key); drop(key); }
+      else { pending.clear(); recent.clear(); bytes = 0; }
     }
 
-    return { get, clear };
+    function clearWhere(predicate) {
+      for (const key of new Set([...pending.keys(), ...recent.keys()])) if (predicate(key)) clear(key);
+    }
+    return { get, clear, clearWhere, stats: () => ({entries: recent.size, bytes, pending: pending.size}) };
   }
   return { create };
 })();

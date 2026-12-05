@@ -102,7 +102,27 @@
     return base + (rel ? "/" + rel : "");
   }
 
-  var api = { open: open, resolve: resolve, wsUri: wsUri, stripVfs: _stripVfs };
+  /**
+   * openAddress(uri[, opts]) — open ANY address (vfs:// vis:// vrs:// ws:// a path) where it is shown, by the ONE rule
+   * set of providers/router.open_url (AppUIProviderUri.openUrl; PROVIDERS_NEXT #9). On the workspace page a workspace
+   * url opens in place (the page's _localOpen); anything else opens in a new tab. -> Promise<boolean>.
+   */
+  function openAddress(uri, opts) {
+    opts = opts || {};
+    var s = String(uri == null ? "" : uri).trim();
+    if (!s) return Promise.resolve(false);
+    if (/^ws:\/\//i.test(s)) return open(s, opts);
+    var PU = (typeof window !== "undefined") && window.AppUIProviderUri;
+    var get = PU && PU.openUrl ? PU.openUrl(s) : Promise.resolve(null);
+    return get.then(function (url) {
+      if (!url) return /^vfs:\/\//i.test(s) || /^[A-Za-z]:[\\/]/.test(s) ? open(s, opts) : false;
+      var m = /^\/apps\/knowledge\/workspace\/\?vfs=([^&#]*)/.exec(url);
+      if (m && !opts.newTab) return _go(_stripVfs(decodeURIComponent(m[1])), opts.line, false);
+      try { window.open(url, "_blank", "noopener"); return true; } catch (e) { return false; }
+    });
+  }
+
+  var api = { open: open, openAddress: openAddress, resolve: resolve, wsUri: wsUri, stripVfs: _stripVfs };
   if (typeof window !== "undefined") {
     // merge onto any existing object (so a page can register _localOpen first)
     window.AppUIWorkspaceNav = Object.assign(window.AppUIWorkspaceNav || {}, api);

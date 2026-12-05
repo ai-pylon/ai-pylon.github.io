@@ -25,7 +25,13 @@
  *   table.moveColumn('source', 'time'); // move to target column position
  *   table.getColumns(); // order + hidden flags (copies)
  *   table.resetColumns();
- * Built-in controls (controls:false to hide) include find and a column chooser.
+ *   table.autoFitColumns(ids?);  // fit all (or the given column id/ids) to header + cell contents (40..600 px) -> {id: px}
+ * Built-in controls (controls:false to hide) include find, a column chooser and an Auto width button
+ * (autoWidth:false hides just that button). Double-click a column's resize handle to fit that column.
+ * When header and body columns would not line up (a wide table: every unsized column at its minimum), the unsized columns are
+ * fitted once automatically (autoFitOnMisalign:false turns that off).
+ * Column widths (drag or auto-fit) persist with order/visibility when stateKey is set; the body scrolls
+ * horizontally (header in sync) when the columns are wider than the table.
  * Header right-click / Shift+F10 offers sort, filter, hide and move actions.
  * Headers support drag/drop unless reorderable:false. At least one stays visible.
  * stateKey optionally persists column order/visibility in localStorage; no data
@@ -57,10 +63,10 @@ const AppUIDataTable = (() => {
     if (opts.signal?.aborted) return {
       setItems() {}, prepend() {}, setFilter() {}, clearFilters() {},
       getFilters: () => ({}), setHighlighted() {}, render() {}, destroy() {},
-      setSearch() {}, getSearch:()=>'',getColumns:()=>[],setColumnVisible:()=>false,moveColumn(){},resetColumns(){},showColumns(){},getDisplayItems:()=>[],
+      setSearch() {}, getSearch:()=>'',getColumns:()=>[],setColumnVisible:()=>false,moveColumn(){},resetColumns(){},autoFitColumns:()=>({}),showColumns(){},getDisplayItems:()=>[],
       exportCsv() {throw new Error('Table is destroyed');}, exportXlsx() {throw new Error('Table is destroyed');},
     };
-    const columnState=AppUITableColumns.create({columns:opts.columns||[],stateKey:opts.stateKey,onChange(){_render();opts.onColumnsChange?.(getColumns());}});
+    const columnState=AppUITableColumns.create({columns:opts.columns||[],stateKey:opts.stateKey,widthUnit:'px',onChange(){_render();opts.onColumnsChange?.(getColumns());}});
     const allColumns=columnState.all,columns=columnState.visible;
     let query='';
     const getColumns=columnState.getColumns;
@@ -119,7 +125,7 @@ const AppUIDataTable = (() => {
     const _createRow=window._AppUIDataTableRows.create({opts,columns,detailRow,isCurrent:()=>!_destroyed});
 
     container.classList.add('appui-datatable');
-    const view=window.AppUITableControls.create({container,opts,allColumns,getColumns:()=>columns.slice(),getFilters,setSearch,clearFilters,setVisible:setColumnVisible,moveColumn,resetColumns,showFilter:_showFilterPopup,isCurrent:()=>!_destroyed,clearSort(){_sortCol=null;_render();opts.onSort?.({column:null,direction:null});},
+    const view=window.AppUITableControls.create({container,opts,allColumns,getColumns:()=>columns.slice(),getFilters,setSearch,clearFilters,setVisible:setColumnVisible,moveColumn,resetColumns,showFilter:_showFilterPopup,autoFit:()=>autoFitColumns(),isCurrent:()=>!_destroyed,clearSort(){_sortCol=null;_render();opts.onSort?.({column:null,direction:null});},
       sortColumn(id,ascending){_sortCol=id;_sortAsc=ascending;_render();opts.onSort?.({column:id,direction:ascending?'asc':'desc'});}});
     const headerEl = document.createElement('div');
     headerEl.className = 'appui-dt-header';
@@ -135,6 +141,7 @@ const AppUIDataTable = (() => {
       _filterCleanup?.();
       headerScope=window._AppUIDataTableHeader.create({header:headerEl,body:bodyEl,columns,opts,
         sort:{column:_sortCol,asc:_sortAsc},filters:_filters,isCurrent:()=>!_destroyed,onFilter:_showFilterPopup,onMenu:view.showMenu,onMove:moveColumn,
+        onResizeEnd(col,px){if(px>0){columnState.setWidth(col.id,px);columnState.save();opts.onColumnsChange?.(getColumns());}},onFit:col=>autoFitColumns([col.id]),
         onSort(col){
           if(_sortCol===col.id)_sortAsc=!_sortAsc;else{_sortCol=col.id;_sortAsc=true;}
           _render();opts.onSort?.({column:_sortCol,direction:_sortAsc?'asc':'desc'});
@@ -196,6 +203,27 @@ const AppUIDataTable = (() => {
       });
       bodyEl.scrollTop = scrollTop;bodyEl.scrollLeft = scrollLeft;syncHorizontal();
       paintHighlight();
+      _fitIfMisaligned();
+    }
+
+    // Columns without a width are flex:1 in EACH row, and a row is at least its content wide: when the header's content (label + sort / filter
+    // icons) is wider than the cells' (a wide table, every column at its minimum), header and body columns drift apart. Then fit the unsized
+    // columns ONCE (as the Auto width button does) so every row uses the same widths. autoFitOnMisalign:false keeps the old behaviour.
+    let _fitDone = false;
+    function _fitIfMisaligned() {
+      if (_fitDone || opts.autoFitOnMisalign === false || typeof requestAnimationFrame === 'undefined') return;
+      requestAnimationFrame(() => {
+        if (_destroyed || _fitDone) return;
+        const h = headerEl.querySelector('.appui-dt-row-header'), r = bodyEl.querySelector('.appui-dt-row:not(.appui-dt-row-header)');
+        if (!h || !r) return;
+        const hc = h.querySelectorAll('.appui-dt-cell-header'), rc = r.querySelectorAll('.appui-dt-cell');
+        let off = false;
+        for (let i = 0; i < Math.min(hc.length, rc.length); i++) if (Math.abs(hc[i].getBoundingClientRect().left - rc[i].getBoundingClientRect().left) > 2) { off = true; break; }
+        if (!off) return;
+        _fitDone = true;
+        const ids = columns.filter(c => !c.width).map(c => c.id);
+        if (ids.length) autoFitColumns(ids);
+      });
     }
 
     let _virtualCleanup = null;
@@ -207,13 +235,44 @@ const AppUIDataTable = (() => {
         rowHeight:32,buffer:5,threshold:201,throttle:false,
         onBeforeRender:()=>{context=renderContext();},
         renderRow:item=>{const row=_createRow(item,context);row.style.height='32px';return row;},
-        onRender:()=>{syncHorizontal();paintHighlight();},
+        onRender:()=>{syncHorizontal();paintHighlight();_fitIfMisaligned();},
       });
       _virtualCleanup=()=>virtual.destroy();
       try {virtual.setItems(display);}
       catch(error){try{virtual.destroy();}catch{} _virtualCleanup=null;throw error;}
       if(_destroyed){_virtualCleanup?.();_virtualCleanup=null;}
     }
+
+    // Fit columns (default: all shown ones; or an id / array of ids) to max(header label, cell contents):
+    // the rendered cells' real content width (a DOM range, so custom renderers/buttons count) plus the model text of up to 500 displayed rows, measured on a
+    // canvas with the table's computed font; clamped to 40..600 px, persisted like a manual resize.
+    function autoFitColumns(ids){
+      if(_destroyed)return {};
+      const want=ids==null?null:new Set([].concat(ids).map(String));
+      const display=_getDisplayItems(),TC=window.AppUITableControls,result={};
+      const hdrCells=[...headerEl.querySelectorAll('.appui-dt-cell-header')];
+      const bodyRows=[...bodyEl.querySelectorAll('.appui-dt-row')];
+      const sample=bodyRows[0]?.querySelector('.appui-dt-cell')||headerEl.querySelector('.appui-dt-cell');
+      if(!sample&&!hdrCells.length)return result;
+      const cellFont=TC.fontOf(sample||hdrCells[0],'400'),headFont=TC.fontOf(hdrCells[0]||sample,'600');
+      columns.forEach((col,idx)=>{
+        if(want&&!want.has(col.id))return;
+        const hc=hdrCells[idx];
+        const label=(col.label||col.id)+((col.sortable||_sortCol===col.id)?' ⇅':'');
+        const dom=[];
+        for(const row of bodyRows){const c=row.querySelectorAll('.appui-dt-cell')[idx];if(c&&!row.querySelector('.appui-dt-detail')){const range=document.createRange();range.selectNodeContents(c);dom.push(Math.ceil(range.getBoundingClientRect().width)+18);}}
+        const texts=(col.render||col.checkbox||col.actions)?[]:display.slice(0,500).map(item=>columnValue(item,col));
+        const px=TC.fitWidth({headerText:label,headerFont:headFont,cellFont,texts,domWidths:dom.slice(0,500),headerExtra:(filters_has(col)?44:28)});
+        columnState.setWidth(col.id,px);result[col.id]=px;
+        const w=px+'px';
+        if(hc){hc.style.minWidth='40px';hc.style.width=w;hc.style.flex='0 0 '+w;}
+        for(const row of bodyRows){const c=row.querySelectorAll('.appui-dt-cell')[idx];if(c){c.style.minWidth='40px';c.style.width=w;c.style.flex='0 0 '+w;}}
+      });
+      columnState.save();opts.onColumnsChange?.(getColumns());
+      bodyEl.dispatchEvent(new Event('scroll'));
+      return result;
+    }
+    function filters_has(col){return !!_filters[col.id]||col.filterable;}
 
     function setItems(items) {
       _items = [...items];
@@ -253,7 +312,7 @@ const AppUIDataTable = (() => {
     }
     // the rows as displayed (filtered + sorted, capped by maxRows): lets a page do keyboard navigation / "next row"
     function getDisplayItems() { return _destroyed ? [] : [..._getDisplayItems()]; }
-    return { setItems, prepend, setFilter, clearFilters, getFilters, getDisplayItems, setHighlighted, setSearch,getSearch:()=>query,getColumns,setColumnVisible,moveColumn,resetColumns,showColumns:view.showColumns, render: _render, destroy,
+    return { setItems, prepend, setFilter, clearFilters, getFilters, getDisplayItems, setHighlighted, setSearch,getSearch:()=>query,getColumns,setColumnVisible,moveColumn,resetColumns,autoFitColumns,showColumns:view.showColumns, render: _render, destroy,
       exportCsv: options => exportTable('csv', options), exportXlsx: options => exportTable('xlsx', options) };
   }
   return { create };

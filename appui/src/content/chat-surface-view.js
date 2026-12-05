@@ -2,7 +2,7 @@
 window._AppUIChatSurfaceView = (() => {
   function render({container, _compact, CAP, state, setStatus, _backendHolder, backendsController, scopeLabelText, getChat, handlers}) {
     const owner = AppUILifecycle.createScope();
-    const {openSettings, openConfig, openPrompts, openAttach, attachCurrentView, openContext,
+    const {openSettings, openConfig, openPrompts, openRequestDialog, openAttach, attachCurrentView, openContext,
       openServerHistory, openEngineHistory, openJobs, runInBackground, exportTranscript, sendCurrentLocation, newChat,
       openKiro, kiroLabel, openAddContext} = handlers;
     let jobsBtn = null;
@@ -27,6 +27,9 @@ window._AppUIChatSurfaceView = (() => {
       // ⚙️ LLM — backend picker + model + tunables. Always shown.
       const buttons = [mkBtn('⚙️', 'LLM', 'Backend, model + tunables', () => openConfig()), scopeBtn];
       buttons.push(mkBtn('★', 'Prompts', 'Saved prompt favourites', () => openPrompts()));
+      // 🧭 form a STRUCTURED request with a retrieval provider's dialog (FPT program + filters, code-flow function); the
+      // JSON it puts in the composer is answered by the provider as is - the chat server sends it to ai/vrs.ask, no LLM turn
+      if (typeof openRequestDialog === 'function' && CAP.requestDialog !== false) buttons.push(mkBtn('🧭', 'Request', 'Form a structured request with a provider dialog (answered as is, no LLM)', () => openRequestDialog()));
       // 🔌 Tool wiring: the platform's tool_* apps for THIS chat - agent persona, MCP servers (tool_kiro), skills,
       // workflows (tool_runner), the CASK marketplace (tool_cask), any catalog tool (tool_catalog / tool_guides)
       let kiroBtn = null;
@@ -69,8 +72,11 @@ window._AppUIChatSurfaceView = (() => {
       // restart/log, raw dump, analytics) — surfaced as extra bar buttons so a
       // host keeps its UNIQUE dialogs while using the recent surface. Each:
       // {icon, label, title?, run(ctx)}. ctx = {chat, getHistory, setStatus}.
-      if (Array.isArray(CAP.hostActions)) {
-        CAP.hostActions.forEach(a => {
+      // hostActions may also be a FUNCTION returning that list (a declared sidebar's host hook - resolved when the bar paints)
+      let hostList = CAP.hostActions;
+      if (typeof hostList === 'function') { try { hostList = hostList(); } catch (_e) { hostList = null; } }
+      if (Array.isArray(hostList)) {
+        hostList.forEach(a => {
           if (!a || typeof a.run !== 'function') return;
           buttons.push(mkBtn(a.icon || '•', a.label || 'Action', a.title || a.label || '',
             () => { try { const chat = getChat(); a.run({chat, getHistory: () => (chat?.getHistory?.() || []), setStatus}); } catch (e) { setStatus('Action failed: ' + (e.message || e)); } }));
@@ -79,6 +85,7 @@ window._AppUIChatSurfaceView = (() => {
 
       const sp = document.createElement('span'); sp.className = 'cs-sp';
       const newBtn = mkBtn('🆕', 'New', 'Start a fresh conversation', () => newChat());
+      newBtn.setAttribute('data-keep', '1');          // stays in the bar when the compact row collapses into '⋯'
       // "#5fbad0bf" — the saved conversation's id (click copies the full id), so a
       // chat can be referred to ("check conversation 5fbad0bf"). Hidden until the
       // conversation is saved (first autosave after a reply).
@@ -125,8 +132,12 @@ window._AppUIChatSurfaceView = (() => {
       ctxBar.setAttribute('aria-label', 'Context sent with every turn');
       wrap.append(header, ctxBar, attachBar, viewHost);
       container.replaceChildren(wrap);
+      // compact (a narrow sidebar): one row that never scrolls sideways - the icons that do not fit go into a '⋯' menu
+      // (wrapping hid the leading icons when the height was constrained, see chat-surface-styles.js)
+      const overflow = _compact && window.AppUIOverflowBar
+        ? window.AppUIOverflowBar.attach(bar, {moreClass: 'cs-btn cs-btn-icon', label: 'More chat actions'}) : null;
 
-    return {root:wrap, viewHost, backendSel, scopeBtn, jobsBtn, wsIndicator, destroy:()=>owner.destroy()};
+    return {root:wrap, viewHost, backendSel, scopeBtn, jobsBtn, wsIndicator, destroy:()=>{ if (overflow) overflow.destroy(); owner.destroy(); }};
   }
   return {render};
 })();

@@ -12,6 +12,33 @@ function _takeOpen(d, sig) {
   if (i < 0 && !(d && (d.name || d.tool || d.toolName))) i = openTools.length ? 0 : -1;   // an unnamed result: the oldest
   return i < 0 ? null : openTools.splice(i, 1)[0];
 }
+// the FILES a tool read (llm_server native_files: a backend's own fs read - {path, url, ws_path}) as links on its row; a
+// click dispatches the bubbling 'appui:chat-cite' {rel, path, uri} the host page opens its own way (as source citations)
+function _fileLinks(row, files) {
+  if (!row || !Array.isArray(files) || !files.length || row.querySelector('.ai-chat-tool-files')) return;
+  const box = document.createElement('div');
+  box.className = 'ai-chat-tool-files';
+  box.style.cssText = 'margin-top:2px;font-size:10px;display:flex;flex-wrap:wrap;gap:6px';
+  files.slice(0, 8).forEach(f => {
+    if (!f || !(f.path || f.url)) return;
+    const label = f.ws_path || String(f.path || f.url).split(/[\\/]/).pop();
+    const a = document.createElement('a');
+    a.href = '#';
+    a.textContent = '\ud83d\udcc4 ' + label;
+    a.title = f.path || f.url;
+    a.style.cssText = 'color:var(--accent,#4c8bf5);text-decoration:none';
+    a.addEventListener('click', ev => {
+      ev.preventDefault();
+      ev.stopPropagation();   // the row itself toggles its details on click
+      try {
+        a.dispatchEvent(new CustomEvent('appui:chat-cite', {bubbles: true,
+          detail: {rel: f.ws_path || '', path: f.path || '', uri: f.url || '', line: '', title: a.title}}));
+      } catch (_e) { /* no host listener: nothing to open */ }
+    });
+    box.appendChild(a);
+  });
+  if (box.childNodes.length) row.appendChild(box);
+}
     const _updateThinking = text => {if (thinkingEl) thinkingEl.textContent = text;};
     // The assistant bubble (thinkingEl) is a SEQUENCE of segments in ARRIVAL
     // order — reasoning/answer prose and tool-status rows INTERLEAVED as they
@@ -361,6 +388,7 @@ function _takeOpen(d, sig) {
             const out = d.output != null ? d.output : (d.result != null ? d.result : '');
             const ms = (typeof d.ms === 'number') ? d.ms : (openEl._t0 ? Date.now() - openEl._t0 : undefined);
             AppUICore.markToolDone(openEl, out, ms);
+            _fileLinks(openEl, d.files);
             if (status === 'error') openEl.style.borderLeftColor = 'var(--color-error, #d92d3a)';
             if (openEl === currentToolEl) currentToolEl = null;
             if (!openTools.length) _setPhase('thinking');
@@ -389,6 +417,7 @@ function _takeOpen(d, sig) {
             _sealProse();
             if (_toolsEl()) _append(currentToolEl);
             AppUICore.markToolDone(currentToolEl, out, (typeof d.ms === 'number') ? d.ms : undefined);
+            _fileLinks(currentToolEl, d.files);
             if (status === 'error') currentToolEl.style.borderLeftColor = 'var(--color-error, #d92d3a)';
             currentToolEl = null;
             return;

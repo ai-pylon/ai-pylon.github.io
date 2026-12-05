@@ -1,5 +1,5 @@
 /**
- * AppUITree  --  lazy-expanding tree component
+ * AppUITree  --  lazy tree with default context menus and app/tree-scoped URL routing
  *
  * Usage:
  *   const tree = AppUITree.create({
@@ -41,6 +41,11 @@
  *   - alignLeafIndent: reserve the disclosure-column width for leaves so
  *     file and folder names line up (default: true)
  *   - autoScrollActive: scroll the highlighted/active item into view (default true)
+ *   - id: stable tree id (defaults to container.id or storageKey); routes include the app and tree
+ *   - route: {param: 'node'} by default; false disables URL writes/restoration (urlRoute:false is the same)
+ *   - autoSelectRoute: false reveals and highlights a routed node without calling onSelect
+ *   - contextMenu: false disables the default menu; legacy callbacks keep their behavior
+ *   - contextMenuItems(node, kind): page items, merged by default; contextMenuMode: replace | exclusive
  *   - matchFn(node, lowercasedQuery): optional custom filter predicate (default
  *     matches node.name only); return true to keep the node. Used with
  *     searchable / setFilter so a tree can match on more than the name.
@@ -74,7 +79,8 @@ const AppUITree = (function() {
   }
 
   function create(opts) {
-    opts = opts || {};
+    opts = Object.assign({}, opts || {});
+    if (opts.urlRoute === false && opts.route === undefined) opts.route = false;
     const container = opts.container;
     if (!container) throw new Error('AppUITree: container is required');
 
@@ -84,67 +90,6 @@ const AppUITree = (function() {
     const alignLeafIndent = opts.alignLeafIndent !== false;
     const isDraggable = !!opts.draggable;
     const autoScrollActive = opts.autoScrollActive !== false;
-    const urlRoute = opts.urlRoute !== undefined
-      ? !!opts.urlRoute
-      : !!(container.closest && container.closest('#app-left, .ai-app-left'));
-    const _domParam = (container.dataset && container.dataset.urlParam)
-      || (container.id && /^[A-Za-z0-9_.-]+$/.test(container.id) ? container.id : '');
-    const urlParam = String(opts.urlParam || _domParam || 'tree');
-    let _restoringRoute = false;
-    let _didInitialRoute = false;
-
-    function _buildRouteUrl(path) {
-      const p = new URLSearchParams(window.location.search);
-      if (path) p.set(urlParam, path);
-      else p.delete(urlParam);
-      const qs = p.toString();
-      return window.location.pathname + (qs ? '?' + qs : '') + window.location.hash;
-    }
-
-    function _syncUrlRoute(node, beforeSearch) {
-      if (!urlRoute || _restoringRoute || !node || !node.path) return;
-      if (typeof beforeSearch === 'string' && window.location.search !== beforeSearch) return;
-      const next = _buildRouteUrl(node.path);
-      const cur = window.location.pathname + window.location.search + window.location.hash;
-      if (next === cur) return;
-      try { window.history.pushState(null, '', next); } catch (_) {}
-    }
-
-    function _findNodeByPath(nodes, target) {
-      for (const n of nodes || []) {
-        if (n.path === target) return n;
-        const kids = (n.children && n.children.length) ? n.children : (n.data && n.data.children);
-        if (kids && kids.length) {
-          const hit = _findNodeByPath(kids, target);
-          if (hit) return hit;
-        }
-      }
-      return null;
-    }
-
-    function _restoreFromUrl(triggerSelect) {
-      if (!urlRoute || destroyed) return false;
-      const target = new URLSearchParams(window.location.search).get(urlParam);
-      if (!target) return false;
-      _restoringRoute = true;
-      try {
-        expandTo(target, { includeSelf: false });
-        setActive(target);
-        if (triggerSelect && typeof opts.onSelect === 'function') {
-          const hit = _findNodeByPath(roots, target);
-          if (hit) opts.onSelect(hit);
-          else if (typeof opts.onRouteRestore === 'function') opts.onRouteRestore(target);
-        }
-        return true;
-      } finally {
-        _restoringRoute = false;
-      }
-    }
-
-    const _onPopState = () => { if (!destroyed) _restoreFromUrl(true); };
-    if (urlRoute && typeof window !== 'undefined') {
-      window.addEventListener('popstate', _onPopState);
-    }
     const checkedPaths = new Set(opts.checkedPaths || []);
     const rowDecorations = new WeakMap();
     function setCheckedPaths(paths) {
@@ -159,6 +104,27 @@ const AppUITree = (function() {
     if (storageKey) {
       expandedState = AppUIStorage.getJSON(storageKey, {}) || {};
     }
+    const restoreLimit = opts.restoreLimit === false ? Infinity : Math.max(0, Number(opts.restoreLimit ?? 30));
+    const savedOpen = Object.keys(expandedState).filter(path => expandedState[path]);
+    const deferredRestore = new Set(savedOpen.slice(0, Math.max(0, savedOpen.length - restoreLimit)));
+    const restoreRows = new WeakMap();
+    const restoreObserver = typeof IntersectionObserver === 'function' ? new IntersectionObserver(entries => {
+      for (const entry of entries) {
+        if (!entry.isIntersecting) continue;
+        restoreObserver.unobserve(entry.target);
+        const restore = restoreRows.get(entry.target);
+        if (!destroyed && restore) restore();
+      }
+    }) : null;
+    opts._restoreVisible = function (row, node, restore) {
+      const more = node.data?.loadMore && opts.autoLoadMore !== false;
+      if (restoreObserver && (deferredRestore.has(node.path) || more)) {
+        restoreRows.set(row, () => {
+          if (deferredRestore.has(node.path) || (more && expandedState[node.path] !== false)) restore();
+        });
+        restoreObserver.observe(row);
+      }
+    };
 
     let destroyed = false;
     let activationTimer = null;
@@ -174,8 +140,17 @@ const AppUITree = (function() {
     // stream the rest, keeping the UI responsive. `depthFor(child)` yields the
     // child's depth (roots use 0; children use parent depth + 1).
     const _CHUNK = 120;
+    // opts.virtualLevels: a level with thousands of siblings is windowed (tree-virtual.js); null until built below
+    let virtual = null;
     function _appendChildren(childContainer, childNodes, depthFor) {
       const nodes = childNodes || [];
+      const owner = childContainer.parentElement?.querySelector(':scope > .tree-row')?.dataset.path;
+      if (owner != null) {
+        for (const old of childrenByPath.get(owner) || []) forgetNode(old);
+        childrenByPath.set(owner, nodes.map(n => n.path));
+      }
+      for (const node of nodes) { parentOf.set(node, owner != null ? nodesByPath.get(owner) : null); nodesByPath.set(node.path, node); }
+      if (virtual) { virtual.release(childContainer); if (virtual.mount(childContainer, nodes, depthFor)) return; }
       if (nodes.length <= _CHUNK) {
         const frag = document.createDocumentFragment();
         for (const c of nodes) frag.appendChild(_buildNode(c, depthFor(c), false));
@@ -208,6 +183,105 @@ const AppUITree = (function() {
     let roots = [];
     let _filteredRoots = null; // null = no filter active
     let filterText = '';
+    const policy = window._AppUITreePolicy;
+    const nodesByPath = new Map();
+    const rowsByPath = new Map(), childrenByPath = new Map();
+    const activeRows = new Set(), rowKey = path => String(path ?? '').replace(/\\/g, '/');
+    opts._clearActive = () => { for (const row of activeRows) row.classList.remove('active'); activeRows.clear(); };
+    opts._activateRow = row => activeRows.add(row);
+    let parentOf = new WeakMap();
+    const expandTasks = new Map();
+    let restoreAbort = null;
+    let routeGeneration = 0, filterTimer = null, menuGeneration = 0;
+    let filterGeneration = 0;
+    function rowsFor(path) {
+      const key = rowKey(path), rows = rowsByPath.get(key);
+      if (!rows) return [];
+      for (const row of rows) if (!container.contains(row)) rows.delete(row);
+      if (!rows.size) rowsByPath.delete(key);
+      return [...rows];
+    }
+    function forgetRows(el) {
+      const rows = el.matches?.('.tree-row') ? [el] : [...(el.querySelectorAll?.('.tree-row') || [])];
+      for (const row of rows) if (!container.contains(row)) {
+        const key = rowKey(row.dataset.path), set = rowsByPath.get(key); set?.delete(row); if (!set?.size) rowsByPath.delete(key);
+        activeRows.delete(row);
+      }
+    }
+    const rowObserver = typeof MutationObserver === 'function' ? new MutationObserver(records => {
+      for (const record of records) for (const el of record.removedNodes) forgetRows(el);
+    }) : null;
+    rowObserver?.observe(container, {childList: true, subtree: true});
+    function forgetNode(path) {
+      for (const child of childrenByPath.get(path) || []) forgetNode(child);
+      childrenByPath.delete(path); nodesByPath.delete(path);
+    }
+    const routeId = policy?.namespace(opts.id || container.id || storageKey || policy.elementId(container));
+    function trailFor(node) {
+      node = nodesByPath.get(node.path) || node;
+      const trail = [];
+      const seen = new Set();
+      for (let parent = parentOf.get(node); parent && !seen.has(parent); parent = parentOf.get(parent)) {
+        seen.add(parent); trail.unshift(parent.path);
+      }
+      return trail.every(parent => node.path.startsWith(parent + '/')) ? [] : trail;
+    }
+    async function restoreNode(want, trail) {
+      if (destroyed) return false;
+      restoreAbort?.abort(); restoreAbort = new AbortController();
+      const signal = restoreAbort.signal;
+      const generation = ++routeGeneration;
+      let chain = trail.length ? trail.concat(want) : [want];
+      if (!trail.length && !nodesByPath.has(want)) {
+        const root = roots.filter(n => want.startsWith(n.path + '/')).sort((a,b) => b.path.length - a.path.length)[0];
+        if (root) {
+          chain = [root.path];
+          let rest = want.slice(root.path.length + 1), acc = root.path;
+          for (const part of rest.split('/')) { acc += '/' + part; chain.push(acc); }
+        }
+      }
+      for (const path of chain.slice(0, -1)) {
+        const node = nodesByPath.get(path);
+        if (!node || destroyed) return false;
+        const children = node.children || (opts.onExpand ? await policy.load(() => new Promise(resolve => {
+          const timer = setTimeout(() => resolve(null), 10000);
+          try { opts.onExpand(node, children => { clearTimeout(timer); resolve(children); }); }
+          catch (_) { clearTimeout(timer); resolve(null); }
+        }), {signal, priority: 10}) : null);
+        if (destroyed || generation !== routeGeneration || !children) return false;
+        setChildren(path, children);
+      }
+      if (!nodesByPath.has(want) || destroyed || generation !== routeGeneration) return false;
+      setActive(want);
+      if (opts.autoSelectRoute !== false) selectHost?.(nodesByPath.get(want));
+      return true;
+    }
+    const route = policy?.route({id: routeId, param: opts.route?.param || 'node',
+      enabled: opts.route !== false, reveal: restoreNode, trailFor});
+    const selectHost = opts.onSelect;
+    opts._nodeLink = node => route?.link(node) || null;
+    opts.onSelect = node => { restoreAbort?.abort(); routeGeneration++; menuGeneration++; route?.persist(node); selectHost?.(node); };
+    function defaultMenuItems(node) {
+      return policy?.menu(node, {link: n => route.link(n), expandAll, collapseAll,
+        refresh: () => opts.onRefresh ? opts.onRefresh(node) : refresh()}) || [];
+    }
+    if (opts.contextMenu !== false && !opts.contextMenu && !opts.onContextMenu && policy) {
+      opts.onContextMenu = async (node, event) => {
+        const generation = ++menuGeneration;
+        const cancel = e => { if (e.key === 'Escape' || e.type === 'popstate' || e.type === 'contextmenu') menuGeneration++; };
+        document.addEventListener('keydown', cancel); window.addEventListener('popstate', cancel);
+        document.addEventListener('contextmenu', cancel, true);
+        const point = {clientX: event.clientX, clientY: event.clientY, preventDefault() {}, stopPropagation() {}};
+        try { if (!window.AppUIContextMenu) await window.AppUIAssets?.load('contextMenu'); }
+        catch (error) { _dbg('Tree menu unavailable', error); return; }
+        finally { document.removeEventListener('keydown', cancel); window.removeEventListener('popstate', cancel); document.removeEventListener('contextmenu', cancel, true); }
+        if (destroyed || generation !== menuGeneration) return;
+        const kind = roots.includes(node) ? 'root' : node.hasChildren !== false ? 'folder' : 'file';
+        const custom = opts.contextMenuItems?.(node, kind) || [];
+        const items = policy.merge(defaultMenuItems(node), custom, opts.contextMenuMode);
+        if (items.length) window.AppUIContextMenu?.show(point, items);
+      };
+    }
 
     // Search support
     let _searchEl = null;
@@ -218,15 +292,51 @@ const AppUITree = (function() {
       _searchEl.placeholder = opts.searchPlaceholder || 'Search...';
       _searchEl.style.cssText = 'width:100%;padding:5px 8px;border:1px solid var(--border);border-radius:4px;background:var(--bg-elevated);color:var(--text-primary);font-size:12px;margin-bottom:6px;box-sizing:border-box;';
       container.before(_searchEl);
-      listen(_searchEl, 'input', () => setFilter(_searchEl.value));
+      listen(_searchEl, 'input', () => { clearTimeout(filterTimer); const query = _searchEl.value; filterTimer = setTimeout(() => setFilter(query), 120); });
     }
 
     function setFilter(query) {
       if (destroyed) return;
+      clearTimeout(filterTimer);
+      const generation = ++filterGeneration;
       filterText = String(query || '').trim().toLowerCase();
       if (_searchEl) _searchEl.value = String(query || '');
+      if (filterText && (nodesByPath.size > 2000 || roots.length > 2000)) {
+        const marks = new Set(), steps = filterSteps(roots, filterText, marks);
+        return new Promise(resolve => {
+          function advance() {
+            if (destroyed || generation !== filterGeneration) { resolve(false); return; }
+            const began = performance.now(); let step, count = 0;
+            do { step = steps.next(); count++; } while (!step.done && count < 500 && performance.now() - began < 5);
+            if (!step.done) { setTimeout(advance, 0); return; }
+            for (const path of marks) { expandedState[path] = true; deferredRestore.delete(path); }
+            _filteredRoots = step.value; _saveState(); _render(); resolve(true);
+          }
+          advance();
+        });
+      }
       _filteredRoots = filterText ? _filterNodes(roots, filterText) : null;
+      _saveState();
       _render();
+    }
+
+    function* filterSteps(nodes, query, marks) {
+      const result = [], match = typeof opts.matchFn === 'function' ? opts.matchFn : n => (n.name || '').toLowerCase().includes(query);
+      for (const node of nodes) {
+        const kids = node.children?.length ? node.children : node.data?.children || [];
+        const children = kids.length ? yield* filterSteps(kids, query, marks) : [];
+        if (match(node, query) || children.length) {
+          const clone = {...node};
+          if (children.length) {
+            if (node.children?.length) clone.children = children;
+            else clone.data = {...clone.data, children};
+            clone.hasChildren = true; marks.add(clone.path);
+          }
+          result.push(clone);
+        }
+        yield;
+      }
+      return result;
     }
 
     function _filterNodes(nodes, query) {
@@ -252,7 +362,7 @@ const AppUITree = (function() {
             else clone.data = Object.assign({}, clone.data, { children });
             clone.hasChildren = true;
             // Auto-expand matching groups
-            _setExpanded(clone.path, true);
+            expandedState[clone.path] = true; deferredRestore.delete(clone.path);
           }
           result.push(clone);
         }
@@ -265,48 +375,68 @@ const AppUITree = (function() {
     }
 
     function _isExpanded(path) {
-      return !!expandedState[path];
+      return !!expandedState[path] && !deferredRestore.has(path);
     }
 
     function _setExpanded(path, expanded) {
       if (destroyed) return;
-      if (expanded) expandedState[path] = true;
+      deferredRestore.delete(path);
+      if (expanded) { delete expandedState[path]; expandedState[path] = true; }
       // a COLLAPSE is remembered explicitly (false), so a node that carries INLINE children - drawn
       // expanded by default - stays collapsed across a re-render / reload (absent = never toggled)
-      else expandedState[path] = false;
+      else { expandedState[path] = false; expandTasks.get(path)?.abort(); }
       _saveState();
     }
 
     // true when the user collapsed this node (vs. never toggled it)
-    function _isCollapsed(path) { return expandedState[path] === false; }
+    function _isCollapsed(path) { return deferredRestore.has(path) || expandedState[path] === false; }
 
     function setRoots(nodes) {
       if (destroyed) return;
+      routeGeneration++; menuGeneration++;
+      filterGeneration++;
+      restoreAbort?.abort(); expandTasks.forEach(ctl => ctl.abort()); expandTasks.clear();
+      nodesByPath.clear();
+      childrenByPath.clear(); rowsByPath.clear(); parentOf = new WeakMap();
       roots = nodes || [];
       _filteredRoots = filterText ? _filterNodes(roots, filterText) : null;
       _render();
-      if (urlRoute && !_didInitialRoute) {
-        _didInitialRoute = true;
-        _restoreFromUrl(opts.autoSelectRoute !== false);
-      }
+      route?.restore().catch(error => _dbg('Tree route unavailable', error));
     }
 
     function _render() {
+      restoreObserver?.disconnect();
       if (destroyed) return;
+      if (virtual) virtual.releaseAll();
+      nodesByPath.clear(); childrenByPath.clear(); rowsByPath.clear(); activeRows.clear();
       container.replaceChildren();
       const displayRoots = _filteredRoots !== null ? _filteredRoots : roots;
       _appendChildren(container, displayRoots, () => 0);
     }
 
-    const _buildNode = AppUITreeRendering.create({ rowDecorations, checkedPaths, getActivePath: () => activePath, setActivePath: value => { activePath = value; }, _isExpanded, _isCollapsed, basePadding, indent, alignLeafIndent, listen, _dbg, _toggleNode, container, opts, isDraggable, _clearDragOver, _setExpanded, appendChildren: (c, nodes, depth) => _appendChildren(c, nodes, () => depth), urlRoute, buildRouteUrl: _buildRouteUrl, syncUrlRoute: _syncUrlRoute });
+    const buildNode = AppUITreeRendering.create({ rowDecorations, checkedPaths, getActivePath: () => activePath, setActivePath: value => { activePath = value; }, _isExpanded, _isCollapsed, basePadding, indent, alignLeafIndent, listen, _dbg, _toggleNode, container, opts, isDraggable, _clearDragOver, _setExpanded, appendChildren: (c, nodes, depth) => _appendChildren(c, nodes, () => depth) });
+    function _buildNode(node, depth, isRoot) {
+      nodesByPath.set(node.path, node);
+      const wrap = buildNode(node, depth, isRoot), row = wrap.querySelector(':scope > .tree-row');
+      if (row) { const key = rowKey(node.path); if (!rowsByPath.has(key)) rowsByPath.set(key, new Set()); rowsByPath.get(key).add(row); if (row.classList.contains('active')) activeRows.add(row); }
+      return wrap;
+    }
 
     function _toggleNode(node, container, twist, depth, forceOpen, row) {
       const expanded = _isExpanded(node.path);
+      // a row of a WINDOWED level opens: its subtree changes the row heights, so the level becomes a plain one
+      // first; the rebuilt row finds itself expanded and re-enters here with forceOpen
+      if (virtual && !forceOpen && !expanded) {
+        const vlevel = virtual.levelOf(container.parentElement);
+        if (vlevel) { _setExpanded(node.path, true); virtual.devirtualize(vlevel); return; }
+      }
       _dbg("[tree] toggle", (node && node.path), expanded ? (forceOpen ? "(re-expand)" : "→collapse") : "→expand", "forceOpen=" + !!forceOpen);
       if (expanded && !forceOpen) {
         // Collapse
         _setExpanded(node.path, false);
+        twist.__spinTok = (twist.__spinTok || 0) + 1; twist.classList.remove('is-loading');
         container.replaceChildren();
+        if (virtual) virtual.purge();
         twist.textContent = '▸';
         row?.setAttribute('aria-expanded', 'false');
         return;
@@ -343,11 +473,19 @@ const AppUITree = (function() {
         twist.textContent = _isExpanded(node.path) ? '▾' : '▸';
       };
 
-      opts.onExpand(node, (childNodes) => {
-        if (destroyed) return;
-        _stopSpin();
-        container.replaceChildren();
-        _appendChildren(container, childNodes, () => depth + 1);
+      expandTasks.get(node.path)?.abort();
+      const ctl = new AbortController(); expandTasks.set(node.path, ctl);
+      const run = policy?.load || (task => Promise.resolve().then(task));
+      run(() => new Promise(resolve => {
+        const timer = setTimeout(() => { _stopSpin(); resolve(null); }, 30000);
+        const done = childNodes => {
+          clearTimeout(timer); resolve(childNodes);
+          if (destroyed || ctl.signal.aborted || !_isExpanded(node.path) || twist.__spinTok !== _spinTok) return;
+          _stopSpin(); container.replaceChildren(); _appendChildren(container, childNodes, () => depth + 1);
+        };
+        try { opts.onExpand(node, done); } catch (_) { clearTimeout(timer); _stopSpin(); resolve(null); }
+      }), {signal: ctl.signal, priority: forceOpen ? 0 : 5}).finally(() => {
+        if (expandTasks.get(node.path) === ctl) expandTasks.delete(node.path);
       });
     }
 
@@ -359,11 +497,14 @@ const AppUITree = (function() {
       if (destroyed) return;
       activePath = path;
       const normalized = path ? path.replace(/\\/g, '/') : '';
-      container.querySelectorAll('.tree-row.active').forEach(r => r.classList.remove('active'));
-      container.querySelectorAll('.tree-row').forEach(r => {
+      opts._clearActive();
+      let _matched = false;
+      rowsFor(path).forEach(r => {
         const rpath = (r.dataset.path || '').replace(/\\/g, '/');
         if (rpath === normalized || r.dataset.path === path) {
+          _matched = true;
           r.classList.add('active');
+          activeRows.add(r);
           if (autoScrollActive) {
             // Defer until after the current render/expand layout has settled;
             // otherwise a newly revealed child can still be outside the
@@ -377,6 +518,10 @@ const AppUITree = (function() {
           }
         }
       });
+      // not rendered: it may sit outside the window of a windowed level - make those levels plain and look again
+      if (!_matched && path && virtual?.reveal(path)) {
+        for (const row of rowsFor(path)) { row.classList.add('active'); _matched = true; }
+      }
     }
 
     function highlight(path) {
@@ -388,6 +533,7 @@ const AppUITree = (function() {
       // Diagnostic: surface every programmatic expand request (helps trace why a
       // deep-link group does/doesn't open). Gated behind the tree-debug flag.
       _dbg("[tree] expandTo", path, options || {});
+      if (virtual) virtual.devirtualizeAll();   // the target row may be outside a window
       // Mark all ancestors as expanded, then re-render
       const includeSelf = !!(options && options.includeSelf);
       const normalized = path.replace(/\\/g, '/');
@@ -504,9 +650,12 @@ const AppUITree = (function() {
 
     function setChildren(path, children) {
       if (destroyed) return;
+      for (const old of childrenByPath.get(path) || []) forgetNode(old);
+      childrenByPath.set(path, (children || []).map(n => n.path));
+      for (const child of children || []) nodesByPath.set(child.path, child);
       _setExpanded(path, true);
       const normalized = path.replace(/\\/g, '/');
-      const rows = container.querySelectorAll('.tree-row');
+      const rows = rowsFor(path);
       for (const row of rows) {
         const rpath = (row.dataset.path || '').replace(/\\/g, '/');
         if (rpath === normalized || row.dataset.path === path) {
@@ -532,29 +681,78 @@ const AppUITree = (function() {
 
     function setExpanded(states) {
       if (destroyed) return;
+      deferredRestore.clear();
       expandedState = states || {};
       _saveState();
     }
 
+    // every expandable node the tree knows: inline children in the node data (all depths, rendered or not - a
+    // collapsed or windowed level has no DOM rows) plus the rendered rows (lazy children loaded by onExpand).
+    // -> [{path, depth}] (depth 0 = a root)
+    function _expandablePaths(maxDepth) {
+      const out = new Map();
+      (function walk(nodes, depth) {
+        (nodes || []).forEach(n => {
+          if (!n || !n.path) return;
+          const kids = (n.children && n.children.length) ? n.children : (n.data && n.data.children) || [];
+          if (n.hasChildren === false && !kids.length) return;
+          if (maxDepth == null || depth < maxDepth) out.set(n.path, depth);
+          if (kids.length) walk(kids, depth + 1);
+        });
+      })(roots, 0);
+      container.querySelectorAll('.tree-node-wrap').forEach(wrap => {
+        const row = wrap.querySelector(':scope > .tree-row') || wrap.querySelector('.tree-row');
+        if (!row || !row.dataset.path || !row.classList.contains('tree-folder') || out.has(row.dataset.path)) return;
+        let depth = 0;
+        for (let p = wrap.parentElement; p && p !== container; p = p.parentElement) if (p.classList && p.classList.contains('tree-node-wrap')) depth++;
+        if (maxDepth == null || depth < maxDepth) out.set(row.dataset.path, depth);
+      });
+      return out;
+    }
+
     function collapseAll() {
       if (destroyed) return;
-      expandedState = {};
+      deferredRestore.clear();
+      restoreAbort?.abort(); routeGeneration++; expandTasks.forEach(ctl => ctl.abort()); expandTasks.clear();
+      // a node with INLINE children is drawn open unless it is explicitly collapsed (false): clearing the state alone
+      // re-opened all of them (the coverage tree did not react to 'Collapse all' at all)
+      const next = {};
+      _expandablePaths().forEach((_d, path) => { next[path] = false; });
+      expandedState = next;
       _saveState();
       _render();
     }
 
-    function expandAll() {
+    // expandAll(maxDepth?): open every node the tree knows - inline children at every depth, and the rendered rows
+    // (lazy children that were never loaded cannot be opened); maxDepth limits it to that many levels below the roots
+    function expandAll(maxDepth) {
       if (destroyed) return;
-      // Expand all currently rendered nodes (can't expand unloaded children)
-      container.querySelectorAll('.tree-node-wrap').forEach(wrap => {
-        const row = wrap.querySelector('.tree-row');
-        if (row && row.dataset.path) expandedState[row.dataset.path] = true;
-      });
+      deferredRestore.clear();
+      const depth = typeof maxDepth === 'number' && maxDepth > 0 ? maxDepth : null;
+      virtual?.devirtualizeAll?.();
+      // repeat until nothing new opens: rendering an opened level draws rows whose (already loaded) children were not
+      // visible to the previous pass (bounded; children that were never loaded stay closed - no request per node)
+      for (let pass = 0; pass < 12; pass++) {
+        let added = 0;
+        _expandablePaths(depth).forEach((_d, path) => {
+          if (expandedState[path] !== true) { added++; delete expandedState[path]; expandedState[path] = true; }
+        });
+        // nodes collapsed earlier (explicit false) that are neither drawn nor in the node data - lazily loaded children
+        // under a closed parent: they were seen as expandable, so 'Expand all' opens them too (not with a depth limit:
+        // their depth is unknown)
+        if (depth == null) Object.keys(expandedState).forEach(path => { if (expandedState[path] === false) { added++; expandedState[path] = true; } });
+        if (!added && pass) break;
+        _render();
+        if (!added) break;
+      }
       _saveState();
-      _render();
     }
 
-    const {insertNode, removeNode} = AppUITreeMutations.create({ container, basePadding, indent, _buildNode, isDestroyed: () => destroyed });
+    virtual = AppUITreeVirtual.create({ container, opts, buildNode: (...a) => _buildNode(...a), isExpanded: _isExpanded });
+    const _mutations = AppUITreeMutations.create({ container, basePadding, indent, _buildNode, isDestroyed: () => destroyed });
+    // an optimistic row insert/remove edits the level's DOM directly: a windowed level becomes a plain one first
+    const insertNode = (...a) => { virtual.devirtualizeAll(); return _mutations.insertNode(...a); };
+    const removeNode = (...a) => { virtual.devirtualizeAll(); forgetNode(a[0]); return _mutations.removeNode(...a); };
 
     function expandToLevel(level) {
       if (destroyed) return;
@@ -579,9 +777,10 @@ const AppUITree = (function() {
     function destroy() {
       if (destroyed) return;
       destroyed = true;
-      if (urlRoute && typeof window !== 'undefined') {
-        window.removeEventListener('popstate', _onPopState);
-      }
+      filterGeneration++;
+      restoreAbort?.abort(); expandTasks.forEach(ctl => ctl.abort()); expandTasks.clear();
+      routeGeneration++; menuGeneration++; clearTimeout(filterTimer); rowObserver?.disconnect(); rowsByPath.clear(); childrenByPath.clear();
+      if (virtual) virtual.releaseAll();
       if (activationTimer) clearTimeout(activationTimer);
       activationTimer = null;
       scrollFrames.forEach(frame => cancelAnimationFrame(frame));
@@ -589,6 +788,8 @@ const AppUITree = (function() {
       buildFrames.forEach(frame => cancelAnimationFrame(frame));
       buildFrames.clear();
       keyboard.destroy();
+      route?.destroy(); nodesByPath.clear();
+      restoreObserver?.disconnect();
       _searchEl?.remove();
       _searchEl = null;
       roots = []; _filteredRoots = null; filterText = ''; activePath = null; expandedState = {};
@@ -613,6 +814,9 @@ const AppUITree = (function() {
       revealPath,
       refresh,
       getExpanded,
+      diagnostics: () => ({id: routeId, nodes: nodesByPath.size, rows: [...rowsByPath.values()].reduce((n, rows) => n + [...rows].filter(r => container.contains(r)).length, 0)}),
+      defaultMenuItems,
+      nodeLink: node => route?.link(node),
       setExpanded,
       collapseAll,
       expandAll,

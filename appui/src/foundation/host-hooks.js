@@ -1,11 +1,13 @@
 /**
- * AppUIHostHooks  --  a tiny named registry for PAGE-PROVIDED host hooks.
+ * AppUIHostHooks  --  a named registry for page hooks. context(question) receives
+ * the current turn's user text and returns a snapshot string or Promise.
  *
  * The manifest sidebar contract lets an app DECLARE (in its manifest's
  * `sidebars_shown`) which gallery sidebars a page embeds, so adding e.g. the AI
  * chat to a page is a MANIFEST edit, not code. But some sidebars need live page
  * FUNCTIONS they can't get from a static manifest — the AI chat's `context()`
- * (a per-turn snapshot of the page) and `onAction(type, payload)` (where a
+ * (a per-turn snapshot; context(question) receives the current user question)
+ * and `onAction(type, payload)` (where a
  * chat-emitted action is applied). A JSON manifest can't carry a function.
  *
  * This registry bridges that gap WITHOUT coupling the manifest to code: the

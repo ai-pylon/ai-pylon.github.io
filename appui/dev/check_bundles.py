@@ -38,6 +38,19 @@ def main():
 
     for name in defs:
         closure(name)
+    # A source file may sit in two bundles only when one bundle's dependency closure contains the
+    # other (a compatibility alias: the loader skips a bundle whose files are all loaded). Otherwise
+    # a page can load both and evaluate the file twice - a top-level `const AppUIX` then throws
+    # "Identifier 'AppUIX' has already been declared" (ISS-175 / ISS-176).
+    owners = {}
+    for name, bundle_files in defs.items():
+        for file in bundle_files:
+            owners.setdefault(file, []).append(name)
+    for file, names in owners.items():
+        for i, a in enumerate(names):
+            for b in names[i + 1:]:
+                if a not in closure(b) and b not in closure(a):
+                    raise ValueError(f"{file} is in co-loadable bundles {a} and {b} (not dependency-related)")
     foundation = closure("foundation")
     files = [file for name in foundation for file in defs[name]]
     if len(files) != len(set(files)):

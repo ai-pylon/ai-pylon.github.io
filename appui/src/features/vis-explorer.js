@@ -41,7 +41,24 @@ const AppUIVisExplorer = (() => {
     return fetch(API + op, {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(args || {})})
       .then(r => r.json());
   }
-  function providerOf(uri) { const m = /^vis:\/\/([^/]+)/.exec(uri || ''); return m ? m[1] : ''; }
+  // the address grammar is AppUIProviderUri (vis://<provider>://<path>, the old vis://<provider>/<path> too)
+  const PU = () => window.AppUIProviderUri;
+  function providerOf(uri) { if (PU()) return PU().providerOf(uri); const m = /^vis:\/\/([^/:]+)/.exec(uri || ''); return m ? m[1] : ''; }
+  function pathOf(uri) { if (PU()) { const a = PU().split(uri); return a ? a.path : ''; } return String(uri || '').replace(/^vis:\/\/[^/:]+(:\/\/|\/)?/, '').replace(/\/+$/, ''); }
+  function visUri(provider, path) { return 'vis://' + provider + '://' + String(path || '').replace(/^\/+|\/+$/g, ''); }
+  // PROVIDERS_NEXT2 #21: every explorer asked knowledge/vis providers on create (a workspace deep link mounts two in
+  // the preview pane, next to the page's own list) - with the default api ONE request is shared while in flight and
+  // its answer reused for 30 s; a page api (opts.api) is the page's business
+  let _provShared = null;
+  function _providersOnce(api) {
+    if (api !== defaultApi) return api('providers', {});
+    if (_provShared && (!_provShared.at || Date.now() - _provShared.at < 30000)) return _provShared.p;
+    const rec = {at: 0, p: null};
+    rec.p = defaultApi('providers', {}).then(r => { rec.at = Date.now(); if (!(r && r.ok)) _provShared = null; return r; },
+                                             e => { _provShared = null; throw e; });
+    _provShared = rec;
+    return rec.p;
+  }
 
   function create(opts = {}) {
     if (!opts.container) throw new Error('AppUIVisExplorer.create requires a container');
@@ -95,10 +112,10 @@ const AppUIVisExplorer = (() => {
         // catalog). The node still becomes current + routed, so breadcrumbs / a companion
         // tree / back-forward stay in step with the URL.
         if (opts.renderMissing) {
-          const base = (/^vis:\/\/[^/]+/.exec(uri) || [''])[0];
-          const segs = String(uri).slice(base.length).replace(/^\/+/, '').split('/').filter(Boolean);
-          const ancestors = [{uri: base, path: '', title: providerOf(uri), kind: 'group'}].concat(
-            segs.slice(0, -1).map((s, i) => ({uri: base + '/' + segs.slice(0, i + 1).join('/'),
+          const prov = providerOf(uri), base = visUri(prov, '');
+          const segs = pathOf(uri).split('/').filter(Boolean);
+          const ancestors = [{uri: base, path: '', title: prov, kind: 'group'}].concat(
+            segs.slice(0, -1).map((s, i) => ({uri: visUri(prov, segs.slice(0, i + 1).join('/')),
               path: segs.slice(0, i + 1).join('/'), title: s, kind: 'group'})));
           const stub = {uri, path: segs.join('/'), kind: 'missing', title: segs[segs.length - 1] || uri,
             ancestors, error: (r && (r.error || r._error)) || ''};
@@ -119,7 +136,7 @@ const AppUIVisExplorer = (() => {
       }
       // `open` returns no `path` (children/ancestors do) — derive it so the
       // node, header and decorate() all see the same shape.
-      if (r.path == null) r.path = String(r.uri || uri).replace(/^vis:\/\/[^/]+\/?/, '');
+      if (r.path == null) r.path = pathOf(r.uri || uri);
       cur = r;
       if (push) routeSet(r.uri);
       renderProviders(); renderCrumbs(r); renderHead(r);
@@ -131,7 +148,7 @@ const AppUIVisExplorer = (() => {
       if (!q) { if (mode === 'search' && cur) return open(cur.uri, {push: false}); return; }
       const my = ++seq;
       mode = 'search'; lastQuery = q;
-      const where = under || (cur ? 'vis://' + providerOf(cur.uri) : undefined);
+      const where = under || (cur ? visUri(providerOf(cur.uri), '') : undefined);
       let r;
       try { r = await api('search', {query: q, under: where, limit: opts.searchLimit || 40}); } catch (e) { r = {ok: false, error: String(e)}; }
       if (my !== seq || destroyed) return;
@@ -181,7 +198,7 @@ const AppUIVisExplorer = (() => {
 
     (async () => {
       try {
-        const pr = await api('providers', {});
+        const pr = await _providersOnce(api);
         providers = (pr && pr.providers) || [];
       } catch (_e) { providers = []; }
       if (destroyed) return;

@@ -1,6 +1,6 @@
 /* Tree node DOM and event wiring, with host-owned selection/expansion state. */
 var AppUITreeRendering = (() => {
-  function create({ rowDecorations, checkedPaths, getActivePath, setActivePath, _isExpanded, _isCollapsed, basePadding, indent, alignLeafIndent, listen, _dbg, _toggleNode, container, opts, isDraggable, _clearDragOver, _setExpanded, appendChildren, urlRoute, buildRouteUrl, syncUrlRoute }) {
+  function create({ rowDecorations, checkedPaths, getActivePath, setActivePath, _isExpanded, _isCollapsed, basePadding, indent, alignLeafIndent, listen, _dbg, _toggleNode, container, opts, isDraggable, _clearDragOver, _setExpanded, appendChildren }) {
     function _buildNode(node, depth, isRoot) {
       const wrap = document.createElement('div');
       wrap.className = 'tree-node-wrap';
@@ -31,18 +31,35 @@ var AppUITreeRendering = (() => {
       // sitting side-by-side. The badge sits over the base icon's bottom-right.
       const iconEl = document.createElement('span');
       iconEl.className = 'tree-icon';
-      if (node.iconBadge) {
-        iconEl.classList.add('tree-icon-badged');
-        const base = document.createElement('span');
-        base.className = 'tree-icon-base';
-        base.textContent = node.icon || '';
-        const bdg = document.createElement('span');
-        bdg.className = 'tree-icon-badge' + (node.iconBadgeClass ? ' ' + node.iconBadgeClass : '');
-        bdg.textContent = node.iconBadge;
-        iconEl.append(base, bdg);
-      } else {
-        iconEl.textContent = node.icon || '';
-      }
+      const renderIcon = () => {
+        iconEl.replaceChildren();
+        iconEl.className = 'tree-icon';
+        if (node.iconBadge) {
+          iconEl.classList.add('tree-icon-badged');
+          const base = document.createElement('span');
+          base.className = 'tree-icon-base';
+          base.textContent = node.icon || '';
+          const bdg = document.createElement('span');
+          bdg.className = 'tree-icon-badge' + (node.iconBadgeClass ? ' ' + node.iconBadgeClass : '');
+          bdg.textContent = node.iconBadge;
+          iconEl.append(base, bdg);
+        } else if (node.iconImg) {
+          // a small picture instead of the glyph (a document's first-page thumbnail); the glyph comes back on error
+          iconEl.classList.add('tree-icon-img');
+          const img = document.createElement('img');
+          img.loading = 'lazy';
+          img.decoding = 'async';
+          img.alt = '';
+          img.draggable = false;
+          img.src = node.iconImg;
+          img.addEventListener('error', () => { iconEl.className = 'tree-icon'; iconEl.textContent = node.icon || ''; },
+                               { once: true });
+          iconEl.append(img);
+        } else {
+          iconEl.textContent = node.icon || '';
+        }
+      };
+      renderIcon();
 
       // Name
       const nameEl = document.createElement('span');
@@ -88,8 +105,10 @@ var AppUITreeRendering = (() => {
       // chain tree's "write" pill, the dependency tree's colored type dot). It
       // runs after the standard row is built and must not replace it. No-op for
       // callers that don't pass it, so existing trees are unchanged.
-      if (typeof opts.decorateRow === 'function') {
+      {
         const decorate = () => {
+          renderIcon();
+          if (typeof opts.decorateRow !== 'function') return;
           try { opts.decorateRow(node, row, { nameEl, iconEl, twist }); } catch (_e) { /* a bad decorator must not break the tree */ }
         };
         rowDecorations?.set(row, decorate);
@@ -112,9 +131,11 @@ var AppUITreeRendering = (() => {
       // Row click -> select (or expand if parent node)
       listen(row, 'click', (ev) => {
         _dbg("[tree] CLICK row", (node && node.path), "isTrusted=" + (ev && ev.isTrusted));
-        if (urlRoute && buildRouteUrl && node && node.path && ev && (ev.ctrlKey || ev.metaKey || ev.shiftKey)) {
+        // Ctrl/Cmd/Shift-click opens the node's deep link in a new tab instead of selecting it here
+        const link = ev && (ev.ctrlKey || ev.metaKey || ev.shiftKey) && node && node.path ? opts._nodeLink?.(node) : null;
+        if (link) {
           ev.preventDefault();
-          window.open(buildRouteUrl(node.path), '_blank', 'noopener');
+          window.open(link, '_blank', 'noopener');
           return;
         }
         if (canExpand) {
@@ -124,22 +145,21 @@ var AppUITreeRendering = (() => {
         // highlight EVERY row sharing the same relative path — e.g. a
         // ``README.md`` that exists under BOTH the guest and common roots would
         // light up in both. Clicking marks the exact clicked node.
-        container.querySelectorAll('.tree-row.active').forEach(r => r.classList.remove('active'));
+        if (opts._clearActive) opts._clearActive();
+        else container.querySelectorAll('.tree-row.active').forEach(r => r.classList.remove('active'));
         row.classList.add('active');
+        opts._activateRow?.(row);
         setActivePath(node.path || '');
-        const beforeSearch = typeof window !== 'undefined' ? window.location.search : '';
         if (opts.onSelect) opts.onSelect(node);
-        if (syncUrlRoute) syncUrlRoute(node, beforeSearch);
       });
-
-      if (urlRoute && buildRouteUrl && node && node.path) {
-        listen(row, 'auxclick', (ev) => {
-          if (ev.button === 1) {
-            ev.preventDefault();
-            window.open(buildRouteUrl(node.path), '_blank', 'noopener');
-          }
-        });
-      }
+      // middle-click: the same deep link in a new tab
+      listen(row, 'auxclick', (ev) => {
+        if (ev.button !== 1 || !node || !node.path) return;
+        const link = opts._nodeLink?.(node);
+        if (!link) return;
+        ev.preventDefault();
+        window.open(link, '_blank', 'noopener');
+      });
 
       // Context menu
       if (opts.contextMenu) {
@@ -230,6 +250,9 @@ var AppUITreeRendering = (() => {
         row?.setAttribute('aria-expanded', 'false');
       }
 
+      opts._restoreVisible?.(row, node, () => {
+        if (!_isExpanded(node.path) && node.hasChildren !== false) _toggleNode(node, children, twist, depth, false, row);
+      });
       return wrap;
     }
 

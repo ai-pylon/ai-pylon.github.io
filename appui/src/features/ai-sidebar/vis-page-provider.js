@@ -32,7 +32,7 @@
   }
   function _visUri(path) {
     var p = String(path || '').replace(/^\/+|\/+$/g, '');
-    return 'vis://' + PROVIDER + (p ? ('/' + p) : '');
+    return 'vis://' + PROVIDER + '://' + p;              // canonical (AppUIProviderUri grammar)
   }
 
   // Map a page-introspect node ({label,value,children:[{key,label,hint}]}) at
@@ -99,7 +99,7 @@
 
     // VIS primitive: children(path) → {ok, children:[VIS node…], total}
     function children(path) {
-      var p = String(path || '').replace(/^vis:\/\/page\/?/, '').replace(/^\/+|\/+$/g, '');
+      var p = String(path || '').replace(/^vis:\/\/page(:\/\/|\/)?/, '').replace(/^\/+|\/+$/g, '');
       var vn = _toVisNode(p, _nodes(p));
       if (!vn.ok) return { ok: false, error: vn.error, children: [], total: 0 };
       return { ok: true, children: vn.children, total: vn.children.length };
@@ -107,7 +107,7 @@
 
     // VIS primitive: node(path) → opened node (content + children + routing).
     function node(path) {
-      var p = String(path || '').replace(/^vis:\/\/page\/?/, '').replace(/^\/+|\/+$/g, '');
+      var p = String(path || '').replace(/^vis:\/\/page(:\/\/|\/)?/, '').replace(/^\/+|\/+$/g, '');
       return _toVisNode(p, _nodes(p));
     }
 
