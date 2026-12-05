@@ -396,7 +396,9 @@ class LocalServer:
                'PYLON_AGENT_TOKEN_SHA256': hashlib.sha256(self.token.encode()).hexdigest(),
                'PYLON2_SERVER_HOST': self.host,
                'PYLON2_SERVER_PORT': str(self.port),
+               'PYLON2_SUPERVISOR_PID': str(os.getpid()),
                'PYTHONUNBUFFERED': '1'}
+        env.setdefault('PYLON_LINK_BASE', self.http_url)     # links in notifications open this server
         if self.host in ('127.0.0.1', 'localhost', '::1') and not env.get('PYLON_DEPLOY_TOKEN_SHA256'):
             try:
                 tok = ensure_local_api_token()
@@ -408,6 +410,8 @@ class LocalServer:
 
     def _spawn(self):
         argv = [sys.executable, '-m', 'uvicorn', 'main:app', '--host', self.host, '--port', str(self.port)]
+        if os.name == 'nt':             # the same quiet handler for the gateway's own loop (WinError 10054 noise)
+            argv += ['--loop', 'framework.hosting.serve:quiet_proactor_loop_factory']
         if sys.platform.startswith('linux'):
             extra = {'preexec_fn': _die_with_parent}
         elif os.name == 'nt':

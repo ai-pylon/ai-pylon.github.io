@@ -249,6 +249,73 @@ def search(args, ctx):
         days = 0
     extended = bool(args.get("extended"))                       # + to / size per row
 
+    def _table_search(box, dasl_filter, lim):
+        """Fast Outlook MAPI Table read via Folder.GetTable (NEXT5 #25)."""
+        try:
+            tbl = box.GetTable(dasl_filter) if dasl_filter else box.GetTable()
+        except Exception:
+            return None
+        try:
+            cols = tbl.Columns
+            cols.RemoveAll()
+            col_specs = [
+                "EntryID",
+                "Subject",
+                "http://schemas.microsoft.com/mapi/proptag/0x0C1A001F",
+                "http://schemas.microsoft.com/mapi/proptag/0x0C1F001F",
+                "ReceivedTime",
+                "UnRead",
+                "http://schemas.microsoft.com/mapi/proptag/0x0E1B000B",
+                "http://schemas.microsoft.com/mapi/proptag/0x3FD9001F",
+                "ConversationID",
+            ]
+            if extended:
+                col_specs.extend(["To", "Size"])
+            for cs in col_specs:
+                try:
+                    cols.Add(cs)
+                except Exception:
+                    pass
+            try:
+                tbl.Sort("ReceivedTime", True)
+            except Exception:
+                pass
+            rows = tbl.GetArray(lim)
+            if not rows:
+                return []
+            out_rows = []
+            for row in rows:
+                if not row or len(row) < 5:
+                    continue
+                eid = str(row[0] or "")
+                subj = str(row[1] or "")
+                sender = str(row[2] or "")
+                sender_addr = str(row[3] or "")
+                rec = _fmt_time(row[4]) if len(row) > 4 else ""
+                unread = bool(row[5]) if len(row) > 5 else False
+                has_att = bool(row[6]) if len(row) > 6 else False
+                prev = str(row[7] or "").replace("\r", " ").replace("\n", " ").strip()[:160] if len(row) > 7 else ""
+                conv = str(row[8] or "") if len(row) > 8 else ""
+                d = {
+                    "id": eid,
+                    "entry_id": eid,
+                    "subject": subj,
+                    "from": sender or sender_addr,
+                    "from_addr": sender_addr,
+                    "received": rec,
+                    "unread": unread,
+                    "has_attachments": has_att,
+                    "conversation_id": conv,
+                    "preview": prev,
+                }
+                if extended and len(row) > 10:
+                    d["to"] = str(row[9] or "")
+                    d["size"] = int(row[10] or 0)
+                out_rows.append(d)
+            return out_rows
+        except Exception:
+            return None
+
     def _row(it):
         r = _msg_view_light(it)
         if extended:
@@ -307,8 +374,20 @@ def search(args, ctx):
         for props in passes:
             if len(out) >= limit:
                 break
+            dasl_q = _dasl(props)
+            # NEXT5 #25: fast Folder.GetTable path avoids per-item Body/Attachments COM reads
+            if days <= 0:
+                trows = _table_search(box, dasl_q, limit - len(out))
+                if trows is not None:
+                    npass += 1
+                    for row in trows:
+                        rid = row.get("id") or row.get("entry_id")
+                        if not rid or rid not in seen_ids:
+                            seen_ids.add(rid)
+                            out.append(row)
+                    continue
             try:
-                restricted = items.Restrict(_dasl(props))
+                restricted = items.Restrict(dasl_q)
             except Exception:
                 native = False
                 break

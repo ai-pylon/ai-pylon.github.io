@@ -190,6 +190,7 @@ def eval_on_target_pooled(target, expr, timeout=15):
     if not ws_url:
         return {"ok": False, "error": "target has no debugger url",
                 "error_category": "unavailable"}
+    started = time.monotonic()
     ent = _pool_get(ws_url, timeout=timeout)
     try:
         with ent["lock"]:
@@ -198,12 +199,19 @@ def eval_on_target_pooled(target, expr, timeout=15):
                                 "awaitPromise": True}, timeout=timeout)
         if "exceptionDetails" in res:
             return {"ok": False,
-                    "error": str(res["exceptionDetails"].get("text", "JS error")),
-                    "error_category": "application"}
+                    "error": js_error(res["exceptionDetails"], target),
+                    "error_category": "script_error"}
         return {"ok": True, "value": res.get("result", {}).get("value")}
-    except Exception:  # noqa: BLE001 — wedged/closed socket: drop + retry once fresh
+    except Exception as exc:  # noqa: BLE001 — drop broken pooled connections
         _pool_drop(ws_url)
-        return eval_on_target(target, expr, timeout=timeout)
+        # A timed-out expression may still be executing in the browser. Never
+        # run it twice; other connection failures share the original budget.
+        import websocket
+        remaining = timeout - (time.monotonic() - started)
+        if isinstance(exc, (TimeoutError, websocket.WebSocketTimeoutException)) or remaining <= 0:
+            return {"ok": False, "error": "CDP Runtime.evaluate timed out",
+                    "error_category": "timeout"}
+        return eval_on_target(target, expr, timeout=remaining)
 
 
 _MSG_ID = 0
@@ -219,12 +227,39 @@ def ws_send_recv(ws, method, params=None, timeout=15):
         _MSG_ID += 1
         mid = _MSG_ID
     ws.send(json.dumps({"id": mid, "method": method, "params": params or {}}))
-    deadline = time.time() + timeout
-    while time.time() < deadline:
+    deadline = time.monotonic() + timeout
+    while time.monotonic() < deadline:
+        # Reused sockets retain the previous command's timeout. Bound each
+        # receive to this call's remaining budget, including unsolicited events.
+        ws.settimeout(max(0.001, deadline - time.monotonic()))
         resp = json.loads(ws.recv())
         if resp.get("id") == mid:
             return resp.get("result", {}) or {}
     raise TimeoutError(f"CDP {method} timed out after {timeout}s")
+
+
+def js_error(details, target=None):
+    """A Runtime.evaluate exceptionDetails -> one traceable line: the thrown error's description (its message + the
+    first stack frames, not just CDP's bare "Uncaught"), where it was thrown and the tab's page url."""
+    d = details or {}
+    text = str(d.get("text") or "JS error")
+    exc = d.get("exception") or {}
+    desc = str(exc.get("description") or exc.get("value") or "").strip()
+    stack = []
+    if desc:
+        lines = desc.splitlines()
+        if lines[0] not in text:
+            text = "%s %s" % (text, lines[0])
+        stack = [ln.strip() for ln in lines[1:4] if ln.strip().startswith("at ")]
+    if stack:
+        text += " | " + " | ".join(stack)
+    elif d.get("lineNumber") is not None:
+        text += " (at %s:%s:%s)" % (d.get("url") or "<eval>", int(d.get("lineNumber") or 0) + 1,
+                                    int(d.get("columnNumber") or 0) + 1)
+    page = (target or {}).get("url")
+    if page:
+        text += " [page %s]" % str(page)[:200]
+    return text[:2000]
 
 
 def eval_on_target(target, expr, timeout=15):
@@ -236,8 +271,8 @@ def eval_on_target(target, expr, timeout=15):
                             "awaitPromise": True}, timeout=timeout)
         if "exceptionDetails" in res:
             return {"ok": False,
-                    "error": str(res["exceptionDetails"].get("text", "JS error")),
-                    "error_category": "application"}
+                    "error": js_error(res["exceptionDetails"], target),
+                    "error_category": "script_error"}
         return {"ok": True, "value": res.get("result", {}).get("value")}
     finally:
         try:

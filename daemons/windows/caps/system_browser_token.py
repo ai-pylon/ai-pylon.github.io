@@ -36,11 +36,20 @@ except Exception:  # noqa: BLE001
     _edge = None
 
 _TEAMS_URL = "https://teams.microsoft.com/v2/"
+# seconds to wait for a staged tab to mint its token (the poll returns as soon as one shows).
+# Teams / Graph / Outlook: a staged Teams tab that finds only EXPIRED tokens (idle profile) needs ~10-25 s to renew them via MSAL;
+# a 6 s look + one 6 s calendar nudge gave up too early, the caller got "no unexpired token" and the capability's circuit
+# breaker opened after repeated failures (Teams chat unreadable until someone signed in by hand). The poll still returns the
+# moment a token shows, so a warm profile is as fast as before.
+_STAGE_WAIT = {"teams": 25, "graph": 25, "outlook": 25}
+_STAGE_WAIT_CALLER = 30   # a caller staging page: a full MSAL redirect round trip (page -> login -> #code= -> token)
 # Microsoft web-app origins that keep MSAL tokens in localStorage/sessionStorage.
 # We scan any open tab on these origins (the token lives in the origin that
 # acquired it — e.g. a Graph token in the signed-in Outlook tab; a company SPA's
 # token in that SPA's tab, whose origin the caller passes as `origins`), not just Teams.
-_MS_HOSTS = ("teams.microsoft.com", "outlook.cloud.microsoft", "outlook.office.com",
+# teams.cloud.microsoft: Teams web moved there (teams.microsoft.com/v2/ redirects) - without it the signed-in Teams tab
+# was invisible ("no signed-in Microsoft tab"), every ask staged a new tab and the breaker opened.
+_MS_HOSTS = ("teams.microsoft.com", "teams.cloud.microsoft", "outlook.cloud.microsoft", "outlook.office.com",
              "m365.cloud.microsoft", "office.com", "microsoft365.com",
              "portal.azure.com", "login.microsoftonline.com")
 # Audience substrings for the common targets (any other audience is matched as given).
@@ -332,20 +341,36 @@ def get(args, ctx):
             o = cdp.open_tab(stage_url)
             opened = o.get("id")
             cdp.wait_for_ws(opened, timeout=10)
-            time.sleep(6)
-            tgt = cdp.target_by_id(opened)
+            # Poll for the token instead of one look after a fixed 6 s: a caller's SPA does a full MSAL redirect round
+            # trip (~15 s) and an idle Teams profile needs ~10-25 s to renew expired tokens; the poll returns as soon as
+            # a token shows, so a warm profile is as fast as before.
+            wait = _STAGE_WAIT.get(audience.lower(), 6) if stage_url == _TEAMS_URL else _STAGE_WAIT_CALLER
+            deadline = time.time() + wait
+            sec, tgt = None, None
+            while True:
+                time.sleep(2)
+                tgt = cdp.target_by_id(opened) or tgt
+                if tgt:
+                    toks, err = _collect_tokens(tgt)
+                    sec = _pick(toks, needle, require_scope=req_scope) if not err else None
+                    if sec:
+                        break
+                if time.time() >= deadline:
+                    break
             if tgt:
-                toks, err = _collect_tokens(tgt)
-                sec = _pick(toks, needle, require_scope=req_scope) if not err else None
                 if not sec and stage_url == _TEAMS_URL:
                     cdp.eval_on_target(
                         tgt, "window.location.href='https://teams.microsoft.com/v2/calendar'")
-                    time.sleep(6)
-                    toks, err = _collect_tokens(cdp.target_by_id(opened) or tgt)
-                    sec = _pick(toks, needle, require_scope=req_scope) if not err else None
+                    end2 = time.time() + 10
+                    while True:                       # the calendar view renews graph / outlook scopes: poll, do not sleep blind
+                        time.sleep(2)
+                        toks, err = _collect_tokens(cdp.target_by_id(opened) or tgt)
+                        sec = _pick(toks, needle, require_scope=req_scope) if not err else None
+                        if sec or time.time() >= end2:
+                            break
                 if sec:
-                    _cache_put(ckey, sec, _TEAMS_URL)
-                    return _ok(sec, _TEAMS_URL)
+                    _cache_put(ckey, sec, stage_url)
+                    return _ok(sec, stage_url)
         return {"ok": False,
                 "error": f"no unexpired token for audience '{audience}' in the signed-in browser "
                          "(sign in to a Microsoft web app, or open the right tab)",
@@ -383,7 +408,13 @@ def _pick(toks, needle, require_scope=None):
     returned the wrong one for the room-booking WRITE, #24). Falls back to the
     first aud-match when none carries the scope (so read-only asks are unchanged)."""
     want = (require_scope or "").lower()
-    matches = [t for t in (toks or []) if needle.lower() in (t.get("aud") or "").lower()]
+    # a token that expires within _EXP_SKEW_S is NOT a match: handed out with 15 s left it 401'd on the caller's next
+    # request, the retries failed and the capability's breaker opened (Teams unreadable). None here sends get() on to
+    # the reload / stage paths, which make MSAL renew it. The longest-lived match first.
+    now = int(time.time())
+    matches = [t for t in (toks or []) if needle.lower() in (t.get("aud") or "").lower()
+               and not (t.get("exp") and int(t.get("exp")) - now <= _EXP_SKEW_S)]
+    matches.sort(key=lambda t: -int(t.get("exp") or 0))
     if want:
         for t in matches:
             if want in _decode_scp(t.get("secret") or ""):

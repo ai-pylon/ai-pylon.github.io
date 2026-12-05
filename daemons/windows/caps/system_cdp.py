@@ -78,7 +78,11 @@ def tabs(args, ctx):
         return {"ok": False, "error": str(exc), "error_category": "application"}
 
 
+_LAST_NAVIGATED_TAB_ID: str | None = None
+
+
 def navigate(args, ctx):
+    global _LAST_NAVIGATED_TAB_ID
     bad = cdp.ensure_available()
     if bad:
         return bad
@@ -92,6 +96,7 @@ def navigate(args, ctx):
     try:
         if not tab_id:
             t = cdp.open_tab(url)
+            _LAST_NAVIGATED_TAB_ID = t.get("id") or _LAST_NAVIGATED_TAB_ID
             if args.get("capture"):
                 _tgt = cdp.target_by_id(t.get("id"))
                 if _tgt:
@@ -108,6 +113,7 @@ def navigate(args, ctx):
             cdp.ws_send_recv(ws, "Page.navigate", {"url": url})
         finally:
             ws.close()
+        _LAST_NAVIGATED_TAB_ID = str(tab_id)
         if args.get("capture"):
             _record_probe(t, args.get("label") or ("navigate: " + url[:60]),
                           {"type": "navigate", "url": url})
@@ -118,11 +124,14 @@ def navigate(args, ctx):
 
 def close(args, ctx):
     """Close only the explicitly named tab; never default to the user's active tab."""
+    global _LAST_NAVIGATED_TAB_ID
     tab_id = args.get("tab_id")
     if not tab_id:
         return {"ok": False, "error": "tab_id required"}
     try:
         cdp.close_tab(str(tab_id))
+        if _LAST_NAVIGATED_TAB_ID == str(tab_id):
+            _LAST_NAVIGATED_TAB_ID = None
         return {"ok": True, "tab_id": tab_id}
     except Exception as exc:
         return {"ok": False, "error": str(exc)}
@@ -188,6 +197,14 @@ def _record_probe(tgt, label, action):
 
 
 def eval_js(args, ctx):
+    import math
+    try:
+        timeout = float(args.get("timeout_s", 15))
+        if not math.isfinite(timeout) or not 1 <= timeout <= 180:
+            raise ValueError()
+    except (TypeError, ValueError):
+        return {"ok": False, "error": "timeout_s must be between 1 and 180 seconds",
+                "error_category": "application"}
     bad = cdp.ensure_available()
     if bad:
         return bad
@@ -196,11 +213,16 @@ def eval_js(args, ctx):
         return {"ok": False, "error": "expr required", "error_category": "application"}
     tab_id = args.get("tab_id")
     try:
-        tgt = cdp.target_by_id(tab_id) if tab_id else (cdp.page_tabs() or [None])[0]
+        if tab_id:
+            tgt = cdp.target_by_id(tab_id)
+        else:
+            tgt = cdp.target_by_id(_LAST_NAVIGATED_TAB_ID) if _LAST_NAVIGATED_TAB_ID else None
+            if not tgt:
+                tgt = (cdp.page_tabs() or [None])[0]
         if not tgt or "webSocketDebuggerUrl" not in tgt:
             return {"ok": False, "error": "no debuggable page tab available",
                     "error_category": "unavailable"}
-        res = cdp.eval_on_target_pooled(tgt, expr)
+        res = cdp.eval_on_target_pooled(tgt, expr, timeout=timeout)
         # #6: opt-in — record this manual eval + a screenshot into the probe trail.
         if args.get("capture"):
             _record_probe(tgt, args.get("label") or ("eval: " + expr[:60]),
@@ -400,6 +422,28 @@ def _seed_bundle():
     }
 
 
+def _profile_cdp(profile, headful=True):
+    """CDP client bound to a NAMED isolated managed-browser profile (same browser the system/cdp
+    sign-in viewer mirrors for that profile). The Client owns the per-profile browser (tabs, ws
+    urls); every helper that only needs a target's websocket (pooled eval, cookies, network capture,
+    ws_send_recv) is served by the shared module, so device_login can use either interchangeably.
+    A headful profile is the default: Google refuses sign-in in a headless browser."""
+    from ._browser_profiles import Client
+    return _ProfileCdp(Client(profile, headful=bool(headful)))
+
+
+class _ProfileCdp:
+    def __init__(self, client):
+        self._client = client
+
+    def __getattr__(self, name):
+        # the profile's own browser first (page_tabs/target_by_id/open_tab/close_tab/wait_for_ws/...)
+        try:
+            return getattr(self._client, name)
+        except AttributeError:
+            return getattr(cdp, name)       # target-only helpers of the shared module
+
+
 def device_login(args, ctx):
     """Generic CASE INTERPRETER for a browser login/consent flow driven over the
     managed (signed-in) Edge. The RULES — screen classification, selectors, and
@@ -425,6 +469,18 @@ def device_login(args, ctx):
     mfa_number, human_pending, final_text}."""
     import time as _t
     import json as _json
+    # PROFILE: a caller (page_automation.run with a `profile`) drives the login inside a NAMED
+    # isolated managed-browser profile - the same one the system/cdp sign-in viewer mirrors - instead
+    # of the shared default managed Edge. Rebinding `cdp` here makes every closure below use it;
+    # without a profile it stays the shared module (behaviour unchanged).
+    cdp = globals()["cdp"]
+    _profile = str(args.get("profile") or "").strip()
+    if _profile:
+        try:
+            cdp = _profile_cdp(_profile, bool(args.get("headful", True)))
+        except Exception as exc:  # noqa: BLE001
+            return {"ok": False, "error": "could not start browser profile %r: %s" % (_profile, exc),
+                    "error_category": "unavailable"}
     bad = cdp.ensure_available()
     if bad:
         return bad
@@ -494,7 +550,7 @@ def device_login(args, ctx):
     # never touch the mode again during this flow.
     try:
         from . import _edge_profile as _edge
-        _dbg = _edge.ensure_mode(headless=False)
+        _dbg = None if _profile else _edge.ensure_mode(headless=False)
         if _dbg:
             cdp.configure(_dbg)
     except Exception:  # noqa: BLE001
@@ -822,6 +878,10 @@ def device_login(args, ctx):
                     return bool(selmap[sel])
                 return _selector_present(sel)
             _cur = (current_url() or "").lower()
+            _page_url = _cur.split('?', 1)[0].split('#', 1)[0]
+            if case.get('id') == 'google_web_login' and (
+                    '/trynow' in _page_url or '/signin/accountchooser' in _page_url):
+                return {'name': 'google_entry', 'detail': 'Choose the Google account or sign in in the attached viewer'}, 'needs_human'
             for sc in case.get("screens", []):
                 when = sc.get("when", {}) or {}
                 # suppression guard first
@@ -842,7 +902,7 @@ def device_login(args, ctx):
                     # the reCAPTCHA challenge renders in an iframe but the page
                     # URL is /signin/challenge/recaptcha).
                     ua = when.get("url_any")
-                    if ua and any(str(s).lower() in _cur for s in ua):
+                    if ua and any(str(s).lower() in (_page_url if str(s).startswith('://') else _cur) for s in ua):
                         hit = True
                     ta = when.get("text_any")
                     if not hit and ta and any(s.lower() in low for s in ta):

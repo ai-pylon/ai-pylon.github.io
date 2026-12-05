@@ -18,6 +18,7 @@ Methods:
   scan({path, limit?})                   -> {ok, folder, files:[{name,status,size,...}], count}
   stat({path})                           -> {ok, file, status, ...}
   set_online_only({path})                -> {ok, path, status}   (attrib +U -P)
+  release_many({paths, confirm:true})    -> {ok, released, already_online, pinned_kept, errors}
   pin({path})                            -> {ok, path, status}   (attrib +P -U)
   move({src, dest, online_only?})        -> {ok, src, dest, ...}
 
@@ -28,6 +29,7 @@ from __future__ import annotations
 import os
 import shutil
 import subprocess
+import stat as stat_module
 
 _WIN = (os.name == "nt")
 
@@ -195,6 +197,83 @@ def set_online_only(args, ctx):
     return _action(args, ["+U", "-P"], "set online-only")
 
 
+def _unpin_api():
+    """Open attribute-only handles; never hydrate content just to unpin it.
+
+    https://learn.microsoft.com/windows/win32/api/cfapi/nf-cfapi-cfsetpinstate
+    CfSetPinState synchronizes with the provider; unpinning requests asynchronous
+    dehydration, just like attrib +U -P. No recursive flags or wildcards.
+    """
+    import ctypes
+    from ctypes import wintypes
+    kernel = ctypes.WinDLL("kernel32", use_last_error=True)
+    cloud = ctypes.WinDLL("cldapi", use_last_error=True)
+    create = kernel.CreateFileW
+    create.argtypes = [wintypes.LPCWSTR, wintypes.DWORD, wintypes.DWORD,
+                       ctypes.c_void_p, wintypes.DWORD, wintypes.DWORD, wintypes.HANDLE]
+    create.restype = wintypes.HANDLE
+    close = kernel.CloseHandle
+    close.argtypes = [wintypes.HANDLE]
+    close.restype = wintypes.BOOL
+    unpin = cloud.CfSetPinState
+    unpin.argtypes = [wintypes.HANDLE, ctypes.c_int, ctypes.c_uint, ctypes.c_void_p]
+    unpin.restype = ctypes.c_long
+
+    def apply(path):
+        # WRITE_DAC satisfies CfSetPinState's access check without READ_DATA.
+        handle = create(path, 0x40000, 7, None, 3, 0, None)
+        if handle == ctypes.c_void_p(-1).value:
+            raise ctypes.WinError(ctypes.get_last_error())
+        try:
+            result = unpin(handle, 2, 0, None)  # UNPINNED, NONE
+            if result < 0:
+                raise OSError("CfSetPinState failed: 0x%08X" % (result & 0xffffffff))
+        finally:
+            close(handle)
+    return apply
+
+
+def release_many(args, ctx):
+    """Release selected files in one RPC, without per-file attrib processes."""
+    if not _WIN:
+        return _na()
+    paths = args.get("paths")
+    if not isinstance(paths, list) or not paths or len(paths) > 1000:
+        return {"ok": False, "error": "paths must contain 1..1000 files",
+                "error_category": "application"}
+    if args.get("confirm") is not True:
+        return {"ok": False, "error": "confirm=true required", "error_category": "application"}
+    out = {"released": 0, "already_online": 0, "pinned_kept": 0, "errors": []}
+    apply = None
+    seen = set()
+    for raw in paths:
+        path = str(raw)
+        key = os.path.normcase(os.path.abspath(path))
+        if key in seen:
+            continue
+        seen.add(key)
+        try:
+            info = os.stat(path)
+            if not stat_module.S_ISREG(info.st_mode):
+                raise ValueError("not a file")
+            attrs = info.st_file_attributes
+            # Pinned wins even when Windows also reports OFFLINE.
+            if attrs & 0x80000:
+                out["pinned_kept"] += 1
+            elif attrs & 0x1000:
+                out["already_online"] += 1
+            else:
+                if apply is None:
+                    apply = _unpin_api()
+                apply(path)
+                out["released"] += 1
+        except (OSError, ValueError, AttributeError) as exc:
+            out["errors"].append("%s: %s" % (path, exc))
+    out["error_count"] = len(out["errors"])
+    out["errors"] = out["errors"][:20]
+    return {"ok": not out["error_count"], **out}
+
+
 def pin(args, ctx):
     return _action(args, ["+P", "-U"], "pin always-available")
 
@@ -221,7 +300,8 @@ def move(args, ctx):
 
 
 METHODS = {"status": status, "roots": roots, "scan": scan, "stat": stat,
-           "set_online_only": set_online_only, "pin": pin, "move": move}
+           "set_online_only": set_online_only, "release_many": release_many,
+           "pin": pin, "move": move}
 CAPABILITY = "cap:desktop.onedrive"
 VARIANT = None
 ATTRS = {"desktop": True, "windows": True}

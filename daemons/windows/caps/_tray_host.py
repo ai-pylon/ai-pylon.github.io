@@ -42,11 +42,27 @@ _BASE = os.path.splitext(os.environ.get("PYLON2_TRAY_PORT_FILE")
                          or os.path.join(os.environ.get("TEMP") or ".", "pylon2-tray.port"))[0]
 # The product this tray belongs to (pylon-server sets it in server mode).
 NAME = os.environ.get("PYLON2_TRAY_NAME") or "pylon-daemon"
+# the tray's "Restart server..." entry (shown only when the script exists): daemons\windows\restart-server.cmd
+_RESTART_CMD = os.path.abspath(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "restart-server.cmd"))
 _PORT_FILE = _BASE + ".port"
 _PID_FILE = _BASE + ".pid"
 # Last-known tray aggregate (level + unread), so a restart restores it instead
 # of flashing 'ok'. Small, in TEMP (same dir as the port/pid sidecars).
 _STATE_FILE = _BASE + ".state"
+
+
+def _owner_token():
+    """The host's local API token (data dir) for POST ops through the gateway, or ''."""
+    data_dir = os.environ.get("PYLON2_DATA_DIR") or ""
+    for parts in (("framework", "daemons"), ("host-config", "daemons")):
+        path = os.path.join(data_dir, *parts, ".local-api-token") if data_dir else ""
+        try:
+            if path and os.path.isfile(path):
+                with open(path, encoding="utf-8") as fh:
+                    return fh.read().strip()
+        except OSError:
+            pass
+    return ""
 
 
 def _kill_other_tray_hosts(fw=None):
@@ -235,8 +251,30 @@ class TrayHost:
         if not is_client:
             items.append(pystray.MenuItem("Copy Local API Token", self._click(self._copy_local_api_token)))
         items.append(pystray.MenuItem("Restart", self._click(self._restart)))
+        if not is_client and os.path.isfile(_RESTART_CMD):
+            items.append(pystray.MenuItem("Restart server...", self._click(self._do_restart_server)))
         items.append(pystray.MenuItem("Quit", self._quit))
         return pystray.Menu(*items)
+
+    def _do_restart_server(self):
+        """Restart the whole local stack (daemons\\windows\\restart-server.cmd) after a Yes/No confirm. The script stops
+        this daemon too, so it runs DETACHED (its own console, not a child that dies with us)."""
+        try:
+            import ctypes
+            # MB_YESNO | MB_ICONQUESTION | MB_TOPMOST; IDYES = 6
+            if ctypes.windll.user32.MessageBoxW(None, "Restart pylon-server (daemon, gateway and framework)?\n"
+                                                "Running jobs and open chats are interrupted.",
+                                                NAME, 0x04 | 0x20 | 0x40000) != 6:
+                return
+            import subprocess
+            flags = getattr(subprocess, "CREATE_NEW_CONSOLE", 0x10) | getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0x200)
+            subprocess.Popen(["cmd.exe", "/c", _RESTART_CMD], cwd=os.path.dirname(_RESTART_CMD),
+                             creationflags=flags, close_fds=True)
+        except Exception as exc:  # noqa: BLE001
+            try:
+                self._icon.notify("could not restart: %s" % str(exc)[:80], NAME)
+            except Exception:  # noqa: BLE001
+                pass
 
     def _render_items(self, defs, make_first_default=False):
         """Recursively turn [{label, children|op|url, confirm?}] into pystray
@@ -319,9 +357,13 @@ class TrayHost:
             body["confirm"] = True
         try:
             import urllib.request
+            hdrs = {"Content-Type": "application/json"}
+            tok = _owner_token()
+            if tok:
+                hdrs["Authorization"] = "Bearer " + tok
             req = urllib.request.Request(
                 op_url, data=json.dumps(body).encode("utf-8"),
-                headers={"Content-Type": "application/json"}, method="POST")
+                headers=hdrs, method="POST")
             with urllib.request.urlopen(req, timeout=15) as response:
                 result = json.loads(response.read().decode("utf-8"))
             if isinstance(result, dict) and result.get("ok") is False:

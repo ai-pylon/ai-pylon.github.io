@@ -74,6 +74,23 @@ class _TrayController:
         self._sock = None
         self._sock_port = 0
         self._send_lock = threading.Lock()
+        import atexit
+        atexit.register(self.shutdown)
+
+    def shutdown(self):
+        """Terminate the spawned _tray_host.py process when the daemon exits (#23)."""
+        with self._lock:
+            p = self._proc
+            self._proc = None
+            if p is not None and p.poll() is None:
+                try:
+                    p.terminate()
+                    p.wait(timeout=3)
+                except Exception:  # noqa: BLE001
+                    try:
+                        p.kill()
+                    except Exception:  # noqa: BLE001
+                        pass
 
     # --- host lifecycle -----------------------------------------------------
     def _alive(self):

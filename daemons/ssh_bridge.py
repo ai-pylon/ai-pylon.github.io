@@ -10,7 +10,11 @@ from logging.handlers import RotatingFileHandler
 from pathlib import Path
 import socket
 import time
+import os
 import urllib.request
+
+DEFAULT_GATEWAY_PORT = int(os.environ.get("PYLON_PORT", "8910"))
+DEFAULT_REMOTE_PORT = int(os.environ.get("PYLON_BRIDGE_REMOTE_PORT", "18900"))   # the VM listener (linux/README.md)
 
 
 # Retry policy. A fixed 15 s retry against an unreachable host (or an sshd that forbids -R) produced ~400 identical
@@ -48,9 +52,10 @@ def write_state(path, **state):
 
 
 def ensure(config):
-    url = config.get('framework_url', 'http://127.0.0.1:8910') + '/v1/apps/platform/auth_ssh/reverse_open'
-    args = {'host': config['host'], 'remote_port': config.get('remote_port', 18900),
-            'local_port': config.get('local_port', 8910), 'confirm': True}
+    local_port = int(config.get('local_port', DEFAULT_GATEWAY_PORT))
+    url = config.get('framework_url', f'http://127.0.0.1:{local_port}') + '/v1/apps/platform/auth_ssh/reverse_open'
+    args = {'host': config['host'], 'remote_port': int(config.get('remote_port', DEFAULT_REMOTE_PORT)),
+            'local_port': local_port, 'confirm': True}
     from urllib.parse import urlsplit
     headers = {'Content-Type': 'application/json'}
     parsed = urlsplit(url)
