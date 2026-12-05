@@ -164,6 +164,7 @@ window.AppUIReady.then(function () {
     r.querySelector("#url").addEventListener("keydown", function (e) { if (e.key === "Enter") navigate(app, r); });
     mountLinuxViewer(r);
     loadStatus(app, r);
+    listTabs(app, r);
     app.setStatus("Driving the endpoint's browser via cap:system.cdp.");
   }
   wire();
