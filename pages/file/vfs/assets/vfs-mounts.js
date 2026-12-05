@@ -99,8 +99,8 @@
     if (box.style.display !== "none") { box.style.display = "none"; return; }
     box.style.display = "block";
     var examples = [
-      ["GitLab repo (any namespace / public)", "vfs://https://host14.example.invalid/other-group/repo"],
-      ["Gerrit project (not root-expandable)", "vfs://https://host12.example.invalid/my/project"],
+      ["GitLab repo (any namespace / public)", "vfs://https://gitlab.example.com/other-group/repo"],
+      ["Gerrit project (not root-expandable)", "vfs://https://gerrit.example.com/my/project"],
       ["Public GitHub repo", "vfs://https://github.com/pallets/flask"],
       ["VIS node", "vis://mom"],
       ["SSH path", "vfs://ssh://host/home/you"],

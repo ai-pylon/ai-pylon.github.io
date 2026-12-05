@@ -2,9 +2,9 @@
 
 The authenticated-page fetcher for sites that a plain `requests` GET can't reach:
 sites gated by HTTP Basic AND/OR Microsoft Entra SSO behind an internal gateway
-(e.g. the MUM publishing portal `host15.example.invalid`).
+(e.g. a corporate documentation portal behind an AD-basic + SSO gateway).
 
-Why a browser (and why NON-HEADLESS) — proven during the MUM investigation:
+Why a browser (and why NON-HEADLESS) — proven on such a portal:
   * The gateway host chrome-errors under HEADLESS Edge; a NON-HEADLESS Chromium
     reaches it. So this cap forces a non-headless managed Edge (ensure_mode).
   * The site challenges HTTP Basic first. An automated browser can't type into

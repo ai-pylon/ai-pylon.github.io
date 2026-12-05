@@ -13,7 +13,7 @@
         '<div class="aui-acct-row" style="justify-content:flex-end">' +
         '<button type="button" id="aui-acct-signout" class="aui-acct-save">Sign out</button>' +
         '</div>' +
-        '<p class="aui-acct-note">Signed in with your vendor signum (LDAP session).</p>';
+        '<p class="aui-acct-note">Signed in with your company account (LDAP session).</p>';
     } else {
       identityHtml =
         '<label class="aui-acct-lbl" for="aui-acct-input">Account id</label>' +

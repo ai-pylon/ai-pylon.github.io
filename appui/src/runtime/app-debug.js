@@ -58,7 +58,7 @@
     // Send a chat message (bypasses internal state issues with synthetic events)
     sendChat: function(prompt, opts) {
       opts = opts || {};
-      var backend = opts.backend || localStorage.getItem('ai-chat-backend') || 'corpai';
+      var backend = opts.backend || localStorage.getItem('ai-chat-backend') || '';
       var model = opts.model || localStorage.getItem('ai-chat-model') || '';
       var system = opts.system || 'You are a helpful AI assistant.';
       var tools = opts.tools || [];

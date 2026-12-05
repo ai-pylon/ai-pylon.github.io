@@ -36,7 +36,7 @@ window.AppUIChatSurfaceBackends = (() => {
       });
       // Prefer, in order: the HOST's explicit backend (getPreferredBackend —
       // e.g. a chat_profile's `backend`, a deliberate per-mount choice that must
-      // win so an embedded sidebar can default to corpai), then the SERVER
+      // win so an embedded sidebar can default to its own backend), then the SERVER
       // default (beats a stale per-browser saved backend), then a ready backend,
       // then available, then first. An explicit host choice is NOT stale, so it
       // ranks above the global server default.

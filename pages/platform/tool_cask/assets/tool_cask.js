@@ -32,15 +32,15 @@ import { createArtifactBrowser } from "./cask/artifact-browser.js?v=2";
       content: {
         render: function (root) {
           root.innerHTML = "";
-          var host = "site";
+          var host = "";   // empty = the server's configured cask host
           var loginCooldownUntil = 0; // #5: rate-limit debounce for Login
 
           // --- host + status row ---
           var top = el("div", { style: "display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-bottom:10px" });
           top.appendChild(el("label", null, "host:"));
-          var hostInput = el("input", { value: host, style: "width:120px" });
+          var hostInput = el("input", { value: host, placeholder: "configured host", style: "width:120px" });
           hostInput.value = host;
-          hostInput.oninput = function () { host = hostInput.value.trim() || "site"; };
+          hostInput.oninput = function () { host = hostInput.value.trim(); };
           top.appendChild(hostInput);
           top.appendChild(mkBtn("Status", function () {
             return api("status", {}).then(show);
@@ -221,12 +221,12 @@ import { createArtifactBrowser } from "./cask/artifact-browser.js?v=2";
           // --- DOWNLOAD panel (the main feature) ---
           root.appendChild(el("h3", { style: "margin:16px 0 6px" }, "Download marketplace artifact"));
           root.appendChild(el("p", { style: "color:#888;font-size:12px;margin:0 0 8px" },
-            "Paste a <code>host3.example.invalid</code> URL (e.g. " +
-            "<code>https://host3.example.invalid/agents/fia-agent/latest</code>). " +
+            "Paste a CASK marketplace artifact URL (e.g. " +
+            "<code>https://&lt;market host&gt;/agents/example-agent/latest</code>). " +
             "It's fetched on the host where the Cloudflare Access SSO lives, then your browser saves it."));
           var dlRow = el("div", { style: "display:flex;gap:8px;flex-wrap:wrap;align-items:center" });
           var urlInput = el("input", {
-            placeholder: "https://host3.example.invalid/agents/fia-agent/latest",
+            placeholder: "https://<market host>/agents/example-agent/latest",
             style: "flex:1;min-width:340px",
           });
           dlRow.appendChild(urlInput);

@@ -65,7 +65,7 @@ function renderFetch(el){
   el.innerHTML =
     '<div class="dl-h1">Fetch a URL</div>' +
     '<div class="dl-card">' +
-      '<div class="dl-row"><input id="dl-url" class="grow" placeholder="https:// or ftp:// or corpdoc/wiki/fpt URL…"></div>' +
+      '<div class="dl-row"><input id="dl-url" class="grow" placeholder="https:// or ftp:// or document-store/wiki URL…"></div>' +
       '<div class="dl-row">' +
         '<select id="dl-ws"><option value="">— default (~/Downloads) —</option></select>' +
         '<input id="dl-sub" placeholder="subfolder (optional)">' +

@@ -183,7 +183,7 @@ function mountContent(el) {
     '<div class="mounts-box">' +
       '<div class="mounts-head"><b>References</b>' +
         '<span class="spacer"></span>' +
-        '<input id="mnt-url" placeholder="target vfs url — e.g. vfs://https://host14.example.invalid/group/repo, vis://mom, vfs://ssh://host/path">' +
+        '<input id="mnt-url" placeholder="target vfs url — e.g. vfs://https://gitlab.example.com/group/repo, vis://mom, vfs://ssh://host/path">' +
         '<input id="mnt-name" class="mnt-name" placeholder="alias name (optional)" title="Alias name — a short handle (e.g. ai-pylon). Auto-derived from the url if left blank.">' +
         '<button id="mnt-wizard" class="sec">Examples</button>' +
         '<button id="mnt-add" class="sec">Add alias</button>' +

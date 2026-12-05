@@ -1,5 +1,5 @@
 """capability: cap:remote.cdp — run a page_automation GATHER case against headless
-Chrome on a REMOTE host (site) over SSH.
+Chrome on a REMOTE host over SSH.
 
 This is the first concrete brick of PAGE_AUTOMATION_TODO #31 (the remote runtime
 that will eventually let page_automation drive logins on a remote per-service
@@ -180,16 +180,15 @@ def _load_remote_session():
 
 
 def _remote_host(args):
-    """Resolve the remote host: explicit arg wins, else REMOTE_WS_HOST env, else
-    the documented site FQDN. User: arg, else REMOTE_WS_USER, else $USER."""
-    host = (args.get("host") or _os.environ.get("REMOTE_WS_HOST")
-            or "host17.example.invalid").strip()
+    """Resolve the remote host: explicit arg wins (platform/page_automation fills in its configured host), else
+    REMOTE_WS_HOST env; none is built in. User: arg, else REMOTE_WS_USER, else $USER."""
+    host = (args.get("host") or _os.environ.get("REMOTE_WS_HOST") or "").strip()
     user = (args.get("user") or _os.environ.get("REMOTE_WS_USER")
             or _os.environ.get("USER") or _os.environ.get("USERNAME") or "").strip()
     return host, user
 
 
-# --- the remote agent (stdlib-only; runs ON site via `python3 - <json>`) ----
+# --- the remote agent (stdlib-only; runs ON the remote host via `python3 - <json>`) ----
 # It reads ONE base64 JSON arg: {bundle, inputs}. It drives the bundle's screens
 # (navigate/extract only) against a fresh headless Chrome via chromedriver's W3C
 # API and prints ONE json line: {ok, state, collected, trace, error?}.
@@ -478,9 +477,9 @@ def status(args, ctx):
     if bad:
         return {"ok": True, "available": False, "detail": bad["error"]}
     host, user = _remote_host(args)
-    if not user:
+    if not (host and user):
         return {"ok": True, "available": False, "host": host,
-                "detail": "no remote user (set REMOTE_WS_USER or pass user=)"}
+                "detail": "no remote host or user (set REMOTE_WS_HOST / REMOTE_WS_USER or pass host= / user=)"}
     if not args.get("fresh"):
         cached = _probe_cache_get(host, user)
         if cached is not None:
@@ -513,7 +512,7 @@ def gather(args, ctx):
       bundle   — the resolved case bundle {id, defaults, screens[]} (gather case:
                  navigate + extract screens only). REQUIRED.
       inputs   — {url?, ...} substituted into ${...} placeholders.
-      host/user— remote target (defaults: REMOTE_WS_HOST/site, REMOTE_WS_USER/$USER).
+      host/user— remote target (defaults: REMOTE_WS_HOST, REMOTE_WS_USER/$USER).
       port     — chromedriver port on the remote (default 9711).
       timeout_s— overall SSH exec budget (default 120).
       profile  — optional persistent profile dir on the remote (reserved for the
@@ -540,8 +539,8 @@ def gather(args, ctx):
                         "enrollment+viewer still open in PAGE_AUTOMATION_TODO #31",
                         "error_category": "application"}
     host, user = _remote_host(args)
-    if not user:
-        return {"ok": False, "error": "no remote user (set REMOTE_WS_USER or pass user=)",
+    if not (host and user):
+        return {"ok": False, "error": "no remote host or user (set REMOTE_WS_HOST / REMOTE_WS_USER or pass host= / user=)",
                 "error_category": "application"}
     port = int(args.get("port") or 9711)
     timeout_s = int(args.get("timeout_s") or 120)
@@ -716,7 +715,7 @@ def _load_sso_login():
 _LOGIN_TUNNELS = {}
 _LOGIN_TUNNEL_LOCK = _threading.Lock()
 # #3: idle TTL so a long-lived framework process can't accumulate half-open
-# direct-tcpip channels to site across many logins (e.g. if a login raises before
+# direct-tcpip channels to the remote host across many logins (e.g. if a login raises before
 # _close_login_tunnels, or a target is used once and never again). Each poke
 # stamps `last`; _reap_idle_tunnels (called at login start) closes any past TTL.
 _LOGIN_TUNNEL_IDLE_S = 300
@@ -848,9 +847,9 @@ def login(args, ctx):
       domain_filter  — comma-list of cookie-domain substrings to keep (optional).
       mode           — 'cookie' (default) captures the cookie set; 'bearer' (#20)
                        instead captures an Authorization: Bearer token the page's
-                       own XHR sends to host_filter (outlook/graph/fpt/… services).
+                       own XHR sends to host_filter (outlook/graph/company … services).
       host_filter    — (bearer mode) API host substring the Bearer token targets.
-      host/user      — remote target (defaults site / $USER).
+      host/user      — remote target (defaults REMOTE_WS_HOST / $USER).
       human_timeout_s— how long to wait at the 2FA gate (default 180).
 
     Returns {ok, authed, url, cookies:{name:value}, count, token, mode, idp_error,
@@ -868,8 +867,8 @@ def login(args, ctx):
     if not start_url:
         return {"ok": False, "error": "start_url required", "error_category": "application"}
     host, user = _remote_host(args)
-    if not user:
-        return {"ok": False, "error": "no remote user (set REMOTE_WS_USER or pass user=)",
+    if not (host and user):
+        return {"ok": False, "error": "no remote host or user (set REMOTE_WS_HOST / REMOTE_WS_USER or pass host= / user=)",
                 "error_category": "application"}
     profile = (args.get("profile") or "_pa_login").strip()
     email = (args.get("account") or args.get("email") or "").strip()
@@ -1091,7 +1090,7 @@ def enrolled(args, ctx):
     (ws_services._opener_for) gate on the CAP instead of importing cdp_session.
 
     args: profile (REQUIRED — the service profile name, e.g. 'sharepoint'),
-          host/user (defaults site / $USER). Returns {ok, enrolled, profile}."""
+          host/user (defaults REMOTE_WS_HOST / $USER). Returns {ok, enrolled, profile}."""
     rs, bad = _ensure_rs()
     if bad:
         return bad
@@ -1099,8 +1098,8 @@ def enrolled(args, ctx):
     if not profile:
         return {"ok": False, "error": "profile required", "error_category": "application"}
     host, user = _remote_host(args)
-    if not user:
-        return {"ok": False, "error": "no remote user (set REMOTE_WS_USER or pass user=)",
+    if not (host and user):
+        return {"ok": False, "error": "no remote host or user (set REMOTE_WS_HOST / REMOTE_WS_USER or pass host= / user=)",
                 "error_category": "application"}
     # Tiny stdlib checker shipped+run on the remote. Resolves the SAME profile
     # root cdp_session uses (/repo/$USER/remote-ws/cdp_profile, else ~/.remote_ws

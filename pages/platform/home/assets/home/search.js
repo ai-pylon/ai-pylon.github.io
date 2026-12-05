@@ -41,7 +41,7 @@ function paletteCommands(){
   });
   cmds.push({ name: '↻  Refresh', category: 'Actions', action: function(){ refreshAll(true); } });
   cmds.push({ name: '▦  Toggle grid / list view', category: 'Actions', action: toggleView });
-  cmds.push({ name: '🗂️  Browse the vendor MOM (VIS)', category: 'Actions', action: function(){ if (page.explorer) page.explorer.open('vis://mom'); } });
+  cmds.push({ name: '🗂️  Browse the MOM (VIS)', category: 'Actions', action: function(){ if (page.explorer) page.explorer.open('vis://mom'); } });
   cmds.push({ name: '🛠️  Build a new app (AppUI Guide)', category: 'Actions', action: function(){ window.open('/apps/platform/appui_guide/', '_blank', 'noopener'); } });
   return cmds;
 }

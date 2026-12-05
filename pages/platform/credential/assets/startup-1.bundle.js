@@ -86,7 +86,16 @@ async function saveCred(app, root) {
   if (!f.name) { app.setStatus("Name is required."); return; }
   // Keep existing token if the field is blank on an edit.
   var existing = deps.getCredentials().filter(function (x) { return x.name === f.name; })[0];
-  if (!f.token && existing) { delete f.token; }
+  if (!f.token && existing) {
+    if (["url","type","user","product"].some(function(k){return (f[k]||"") !== (existing[k]||"");})) {
+      app.setStatus("Enter a token again before changing the destination or authentication metadata of an existing credential."); return;
+    }
+    delete f.token;
+  }
+  if (!f.token && !existing) { app.setStatus("Token is required for a new credential."); return; }
+  var message=document.createElement("p");message.textContent="Save credential "+f.name+" for "+(f.url || "(no URL)")+"?";
+  if (!await AppUIDialog.confirmAsync(message)) return;
+  f.confirm=true;
   app.setStatus("Saving " + f.name + " …");
   var r = await api("set", f);
   if (!r.ok || (r.data && r.data.error)) {
@@ -373,10 +382,10 @@ function mountContent(el) {
       '<h3>Shared master account</h3>' +
       '<div class="master-status" id="master-status">Checking…</div>' +
       '<div class="grid">' +
-        '<label for="m-user">User</label><input id="m-user" placeholder="AD signum, e.g. owner">' +
+        '<label for="m-user">User</label><input id="m-user" placeholder="AD account, e.g. alice">' +
         '<label for="m-pass">Password</label><input id="m-pass" type="password" placeholder="AD password">' +
       '</div>' +
-      '<div class="master-hint">One id+password reused by AD-basic services (SSH password, corpdoc, wiki, Kerberos). ' +
+      '<div class="master-hint">One id+password reused by AD-basic services (SSH password, document store, wiki, Kerberos). ' +
         'Sealed with the store; the password is never shown back or sent to the browser.</div>' +
       '<div class="actions">' +
         '<button id="m-save">Set master</button>' +
@@ -510,17 +519,24 @@ window.AppUIReady.then(function () {
     contentEl.querySelector("#save").addEventListener("click", function () { saveCred(app, contentEl); });
     var provSel = contentEl.querySelector("#f-provider");
     if (provSel) provSel.addEventListener("change", function () { applyProvider(contentEl, provSel.value); });
-    loadProviders(contentEl).then(function () {
-      // #16: a "sign-in needed" banner elsewhere deep-links here with ?product=
-      // (e.g. ?product=cpistore). Pre-select that provider in the add form so the
-      // user lands ready to enter the missing credential.
-      try {
-        var _wantP = new URLSearchParams(window.location.search).get("product");
-        if (_wantP && formController.hasProvider(_wantP) && provSel) {
-          provSel.value = _wantP; applyProvider(contentEl, _wantP);
-          var nf = contentEl.querySelector("#f-name"); if (nf && !nf.value) nf.value = _wantP;
-        }
-      } catch (e) {}
+    // Wait for provider defaults before applying explicit deep-link values once.
+    // Keep users' edits if provider discovery takes time.
+    var dirty = false;
+    var form = contentEl.querySelector("#f-name").closest(".cred-form");
+    form.addEventListener("input", function(){ dirty = true; });
+    form.addEventListener("change", function(){ dirty = true; });
+    var initial = AppUIUrlFields.read(AppUIUrlFields.credentialSchema);
+    loadProviders(contentEl).catch(function(){ }).then(function(){
+      if (dirty || !Object.keys(initial).length) return;
+      if (initial.service !== "custom" && initial.product && formController.hasProvider(initial.product)) {
+        provSel.value=initial.product; applyProvider(contentEl,initial.product);
+      }
+      var applied=AppUIUrlFields.prefill(form,AppUIUrlFields.credentialSchema,{focus:"#f-token"});
+      if(applied.length){
+        contentEl.querySelector("#provider-hint").textContent="Prefilled from link. Review the destination and fields before entering your token and saving.";
+        form.scrollIntoView({block:"center"});
+        app.setStatus("Review prefilled fields; no changes saved.");
+      }
     });
     contentEl.querySelector("#fetch-go").addEventListener("click", function () { doFetch(app, contentEl); });
     contentEl.querySelector("#m-save").addEventListener("click", function () { saveMaster(app, contentEl); });

@@ -294,7 +294,7 @@
     body.appendChild(f);
   }
 
-  // MCP registries (catalogs: the vendor bnew allowlist + user-added); their servers enable like .kiro ones
+  // MCP registries (catalogs: those app packs contribute + user-added); their servers enable like .kiro ones
   function viewRegistries() {
     var sec = el("div"); body.appendChild(sec);
     op("registries").then(function (r) {
@@ -311,7 +311,7 @@
                     return a;
                   }}]});
       var f = el("div", null, "tk-form");
-      var host = el("input"); host.value = r.registry_host || ""; host.placeholder = "site (an auth_ssh host/alias; empty = this machine)";
+      var host = el("input"); host.value = r.registry_host || ""; host.placeholder = "an auth_ssh host/alias (empty = this machine)";
       host.setAttribute("aria-label", "Host registry stdio servers run on");
       f.appendChild(el("label", "Run registry stdio servers on")); f.appendChild(host);
       var b = el("div", null, "tk-btns"); f.appendChild(b);

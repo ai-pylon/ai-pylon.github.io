@@ -355,7 +355,7 @@
     const out = [];
     toolCalls.forEach(tc => {
       // #30: a transport may carry the retrieval block DIRECTLY on the tool
-      // record ({retrieval, citations}) — e.g. the workspace corpai chat, whose
+      // record ({retrieval, citations}) — e.g. the workspace LLM chat, whose
       // `output` is a capped (often truncated) text summary.
       if (tc && tc.retrieval && typeof tc.retrieval === 'object') {
         const cites = (Array.isArray(tc.citations) ? tc.citations : [])

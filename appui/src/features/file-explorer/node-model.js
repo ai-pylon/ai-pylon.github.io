@@ -101,7 +101,7 @@ const AppUIFileExplorerNodeModel = (() => {
       const _gl = (entry.data && entry.data.gitlabLink) || entry.gitlabLink || null;
       const _virt = !!(entry.data && entry.data.virtual);
       // REFERENCE/LINK metadata — a mount/link node (chat link, http/gerrit/
-      // gitlab/corpdoc/path/ssh pointer). Computed for BOTH dirs and files so a
+      // gitlab/docs/path/ssh pointer). Computed for BOTH dirs and files so a
       // DIRECTORY link (e.g. an ssh folder that is a git repo) keeps its ref
       // fields on node.data — previously the dir branch dropped them, so a linked
       // folder reached the context menu as a plain local folder (no link/git

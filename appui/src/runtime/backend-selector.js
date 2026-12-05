@@ -9,7 +9,7 @@
  */
 class AppUIBackendSelector {
     constructor(opts = {}) {
-        this.priority = opts.priority || ['kiro', 'corpai', 'playground', 'copilot'];
+        this.priority = opts.priority || ['kiro', 'playground', 'copilot'];
         this.backends = [];
         this.selected = null;
         this.llmUrl = opts.llmUrl || '/api/llm';
@@ -33,7 +33,8 @@ class AppUIBackendSelector {
             const b = this.backends.find(x => x.id === id);
             if (b && b.available) return id;
         }
-        return this.priority[0];
+        const any = this.backends.find(x => x.available);   // any backend the server offers
+        return any ? any.id : this.priority[0];
     }
 
     render(container) {

@@ -12,8 +12,11 @@ requested audience and is unexpired. If a Teams tab isn't open it stages one
 (off to the side) and closes it after (unless the caller asked to keep it).
 
 Methods:
-  get(audience='graph', tab_id?, stage=True) -> {ok, token, aud, exp, source}
+  get(audience='graph', tab_id?, stage=True, stage_url?, origins?) -> {ok, token, aud, exp, source}
       audience: 'graph' | 'teams' | 'outlook' | a substring to match in aud
+      stage_url: the https page to open when no tab holds the token (default: Teams)
+      origins:  extra host substrings whose tabs may hold it (a company SPA)
+      The caller (platform/auth_http) supplies stage_url/origins for company apps; none is built in.
   list(tab_id?) -> {ok, tokens:[{aud, exp, preview}]}  (inventory, no secrets leaked beyond preview)
 
 Reuses _cdp_common for the HTTP+WS plumbing. ctx.user maps to the one local
@@ -33,32 +36,18 @@ except Exception:  # noqa: BLE001
     _edge = None
 
 _TEAMS_URL = "https://teams.microsoft.com/v2/"
-_FPT_URL = "https://host11.example.invalid/"
-# corpai web app (SPA) — the eristatus dashboard is the real signed-in SPA that
-# mints the corpai API token via MSAL in the browser (the API root `/` is not a
-# UI). Staging THIS origin lets us grab the bearer with zero clicks once the
-# managed, signed-in Edge can reach corpai.
-_corpai_URL = "https://host16.example.invalid/eristatus/?loaded=true"
-# Where to stage (open) a tab to mint a token for an audience that has none open.
-_STAGE_URL = {"fpt": _FPT_URL, "corpai": _corpai_URL}
 # Microsoft web-app origins that keep MSAL tokens in localStorage/sessionStorage.
 # We scan any open tab on these origins (the token lives in the origin that
-# acquired it — e.g. a Graph token in the signed-in Outlook tab; an FPT token in
-# the FPT SPA tab), not just Teams.
+# acquired it — e.g. a Graph token in the signed-in Outlook tab; a company SPA's
+# token in that SPA's tab, whose origin the caller passes as `origins`), not just Teams.
 _MS_HOSTS = ("teams.microsoft.com", "outlook.cloud.microsoft", "outlook.office.com",
              "m365.cloud.microsoft", "office.com", "microsoft365.com",
-             "portal.azure.com", "login.microsoftonline.com",
-             "host11.example.invalid", "host16.example.invalid")
-# Audience substrings for the common targets. 'fpt' matches the FPT
-# access_as_user token (aud carries the FPT app client-id / 'access_as_user').
-# 'corpai' matches the corpai backend API app (aud = api://<backend-id> or the
-# bare backend client-id GUID).
+             "portal.azure.com", "login.microsoftonline.com")
+# Audience substrings for the common targets (any other audience is matched as given).
 _AUD = {
     "graph": "graph.microsoft",
     "teams": "ic3.teams",
     "outlook": "outlook.office",
-    "fpt": "access_as_user",
-    "corpai": "00000000-0000-4000-8000-000000000000",
 }
 
 # JS: collect every unexpired MSAL access token as {aud, exp, secret}. Scans
@@ -100,7 +89,7 @@ def _decode_exp(tok):
 # get() otherwise re-scans every MS tab's localStorage on EVERY call. An MSAL
 # access token is valid for ~60-90 min and already carries its own `exp`; cache
 # the last good token per audience and reuse it until exp - skew, so repeated
-# graph/fpt/outlook asks don't each drive CDP. Cleared implicitly by expiry.
+# graph/outlook/company-app asks don't each drive CDP. Cleared implicitly by expiry.
 _TOKEN_CACHE = {}          # cache-key -> {"secret", "exp", "source"}
 _EXP_SKEW_S = 120          # treat a token as expired this early
 
@@ -161,17 +150,32 @@ def _collect_tokens(target):
     return toks, None
 
 
-def _ms_tabs():
-    """Open page tabs on a known Microsoft origin (most-likely token holders)."""
+def _origins(args):
+    """The caller's extra token-holding origins (host substrings), bounded."""
+    raw = args.get("origins") or []
+    if isinstance(raw, str):
+        raw = [raw]
+    return tuple(str(o).strip().lower() for o in raw if str(o).strip())[:8]
+
+
+def _stage_url(args):
+    """The caller's staging page (https only), else Teams."""
+    u = str(args.get("stage_url") or "").strip()
+    return u if u.lower().startswith("https://") else _TEAMS_URL
+
+
+def _ms_tabs(extra=()):
+    """Open page tabs on a known Microsoft origin or a caller-named one (most-likely token holders)."""
+    hosts = _MS_HOSTS + tuple(extra)
     out = []
     for t in cdp.page_tabs():
         url = (t.get("url") or "").lower()
-        if any(h in url for h in _MS_HOSTS) and t.get("webSocketDebuggerUrl"):
+        if any(h in url for h in hosts) and t.get("webSocketDebuggerUrl"):
             out.append(t)
     return out
 
 
-def _scan_for_audience(needle, require_scope=None):
+def _scan_for_audience(needle, require_scope=None, extra=()):
     """Scan every open MS tab's localStorage for an unexpired token matching the
     audience. When ``require_scope`` is given, this is authoritative ACROSS tabs:
     a scope-bearing token in a LATER tab beats a scope-missing aud-match in an
@@ -184,7 +188,7 @@ def _scan_for_audience(needle, require_scope=None):
     short-circuits on the first aud-match (unchanged, one scan)."""
     want = (require_scope or "").lower()
     first_match = None          # (secret, url) fallback when no tab has the scope
-    for t in _ms_tabs():
+    for t in _ms_tabs(extra):
         toks, err = _collect_tokens(t)
         if err:
             continue
@@ -205,13 +209,13 @@ def _scan_for_audience(needle, require_scope=None):
     return None, None
 
 
-def _nudge_and_rescan(needle, settle_s=12, require_scope=None):
+def _nudge_and_rescan(needle, settle_s=12, require_scope=None, extra=()):
     """When a scan found only EXPIRED tokens, reload an already-open MS tab so its
     MSAL silently re-acquires, then rescan once. Reloads the tab IN PLACE (does
     not open a new Teams/session) → non-disruptive. Returns (secret, url) or
     (None, None). Picks the tab most likely to hold the audience: prefer an
     Outlook/Office tab for graph/outlook, any MS tab otherwise."""
-    tabs = _ms_tabs()
+    tabs = _ms_tabs(extra)
     if not tabs:
         return None, None
     # Prefer a non-Teams MS tab (Outlook/Office) so we don't reload a Teams tab
@@ -225,7 +229,7 @@ def _nudge_and_rescan(needle, settle_s=12, require_scope=None):
         return None, None
     time.sleep(settle_s)
     # Rescan (the reloaded tab's target id/url is stable across a reload).
-    return _scan_for_audience(needle, require_scope=require_scope)
+    return _scan_for_audience(needle, require_scope=require_scope, extra=extra)
 
 
 def _ensure_endpoint():
@@ -266,6 +270,7 @@ def _ensure_endpoint():
 def get(args, ctx):
     audience = (args.get("audience") or "graph").strip()
     needle = _AUD.get(audience.lower(), audience)
+    extra = _origins(args)
     # #24: a caller can require a specific scope (e.g. 'Calendars.ReadWrite' for a
     # booking WRITE) — MSAL may hold several tokens for one audience with
     # different scope sets, so pick one that actually carries it. The cache key
@@ -297,7 +302,7 @@ def get(args, ctx):
                         return _ok(sec)
         # 2) scan every already-open Microsoft tab (the common case: the token
         #    lives in the signed-in Outlook/Teams/Office tab).
-        sec, src = _scan_for_audience(needle, require_scope=req_scope)
+        sec, src = _scan_for_audience(needle, require_scope=req_scope, extra=extra)
         if sec:
             _cache_put(ckey, sec, src)
             return _ok(sec, src)
@@ -309,13 +314,13 @@ def get(args, ctx):
         #      then rescan once. This self-heals the common "tokens went stale
         #      after an hour idle" case (the getSchedule organizer path).
         if not args.get("no_nudge"):
-            sec, src = _nudge_and_rescan(needle, require_scope=req_scope)
+            sec, src = _nudge_and_rescan(needle, require_scope=req_scope, extra=extra)
             if sec:
                 _cache_put(ckey, sec, src)
                 return _ok(sec, src)
         # 3) stage a tab for this audience, let MSAL populate, and rescan. Only
-        #    if the caller allows staging. The staged URL is audience-aware
-        #    (FPT → the FPT SPA; graph/teams/outlook → Teams, which mints MS
+        #    if the caller allows staging. The staged URL is the caller's
+        #    (a company SPA's stage_url; graph/teams/outlook → Teams, which mints MS
         #    tokens and — via the calendar nudge — graph/outlook scopes).
         #    NOTE: staging opens a tab in the DEDICATED managed Edge profile
         #    (separate from the user's own Edge/desktop Teams session), and no
@@ -323,7 +328,7 @@ def get(args, ctx):
         #    _ensure_endpoint) — so it doesn't kill a live session. Teams supports
         #    concurrent sessions, so a staged web login is not disruptive by itself.
         if stage:
-            stage_url = _STAGE_URL.get(audience.lower(), _TEAMS_URL)
+            stage_url = _stage_url(args)
             o = cdp.open_tab(stage_url)
             opened = o.get("id")
             cdp.wait_for_ws(opened, timeout=10)

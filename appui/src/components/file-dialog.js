@@ -7,7 +7,7 @@
  * Usage:
  *   AppUIFileDialog.open({
  *     title: 'Open Document',
- *     startPath: 'C:/Users/owner/Downloads',
+ *     startPath: 'C:/Users/alice/Downloads',
  *     filter: ['.docx', '.pptx'],   // file extensions to show
  *     onSelect: (path) => loadTemplate(path),
  *     allowFolders: true,           // optional: a "Use this folder" button
@@ -100,7 +100,7 @@ const AppUIFileDialog = (function() {
       const data = await resp.json();
       if(!owner.current())return;
       const plugins = data.plugins || [];
-      const icons = {local: '📁', ssh: '🔗', gitlab: '🦊', gerrit: '🔀', http: '🌐', corpdoc: '📚'};
+      const icons = {local: '📁', ssh: '🔗', gitlab: '🦊', gerrit: '🔀', http: '🌐'};
       selectEl.innerHTML = plugins.map(p =>
         `<option value="${_escape(p.id)}">${icons[p.id] || '📄'} ${_escape(p.name || p.id)}</option>`
       ).join('');

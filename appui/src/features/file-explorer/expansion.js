@@ -68,7 +68,7 @@ const AppUIFileExplorerExpansion = (() => {
           const ext = entry.name.match(/\.[^.]+$/)?.[0] || '';
           const _cs = entry.cloud_state || (entry.cloud ? 'online' : null);
           const _cbadge = _cs === 'online' ? '\u2601' : (_cs === 'local' ? '\u2713' : null);
-          // REFERENCE/LINK file (VFS mount: chat link, http/gerrit/gitlab/corpdoc/
+          // REFERENCE/LINK file (VFS mount: chat link, http/gerrit/gitlab/docs/
           // path pointer): the backend entry carries link/mount/ref + a per-kind
           // badge + ref metadata. Preserve them so the node renders as a 🔗 link
           // (badge icon) and onSelect/the context menu can detect it. Previously

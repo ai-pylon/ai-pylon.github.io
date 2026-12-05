@@ -1,5 +1,5 @@
 # daemons/windows TODO
-<!-- todo-next-id: 9 -->
+<!-- todo-next-id: 10 -->
 
 ## Continuous improvement
 - [#6] [wip P2] [folder-window-foreground] Provide a confirmed native folder-open capability that identifies the exact Explorer folder, reuses its window, restores and foregrounds it, and verifies the foreground HWND

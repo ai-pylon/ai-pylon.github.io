@@ -751,7 +751,7 @@
       "name": "downloader",
       "title": "Downloader",
       "category": "platform/connect",
-      "description": "Fetch a document from an internal SOURCE (corpdoc, MediaWiki, …) by URL and return its bytes + resolved filename + metadata. Each source is a PLUGIN (framework.plugins) that claims URLs by pattern and fetches with auth borrowed app-to-app from the platform/credential app. Portable: no win32; stdlib HTTP + the credential app. New sources are drop-in plugin modules — the app and its ops never change.",
+      "description": "Fetch a document from an internal SOURCE (a document store, MediaWiki, …) by URL and return its bytes + resolved filename + metadata. Each source is a PLUGIN (framework.plugins) that claims URLs by pattern and fetches with auth borrowed app-to-app from the platform/credential app. Portable: no win32; stdlib HTTP + the credential app. New sources are drop-in plugin modules — the app and its ops never change.",
       "tags": [
         "connection"
       ],
@@ -821,7 +821,7 @@
       "name": "home",
       "title": "Home",
       "category": "platform/shell",
-      "description": "The pylon-server launchpad served at /: a live, VIS-driven home that browses every app and LLM tool (vis://tool_catalog groups → apps → tools, plus any other VIS provider such as the vendor MOM), with search, a command palette, pinned/recent apps, a fleet pulse, endpoint status, a right-click app tree, and a Try-it runner for read-only tools. Also the pylon-server project registry and handoff (projects page: TODO, services, checkpoints, resume briefs, the operations view and VM-only private-GitHub sync), merged from ProjectHub.",
+      "description": "The pylon-server launchpad served at /: a live, VIS-driven home that browses every app and LLM tool (vis://tool_catalog groups → apps → tools, plus any other VIS provider such as a vendor MOM), with search, a command palette, pinned/recent apps, a fleet pulse, endpoint status, a right-click app tree, and a Try-it runner for read-only tools. Also the pylon-server project registry and handoff (projects page: TODO, services, checkpoints, resume briefs, the operations view and VM-only private-GitHub sync), merged from ProjectHub.",
       "tags": [],
       "workspace": {
         "role": "infra"
@@ -973,7 +973,7 @@
       "name": "remote_runner",
       "title": "Remote Runner",
       "category": "platform/connect",
-      "description": "Remote command / file-copy / OS-tag detection + DETACHED durable jobs on configured hosts, layered on platform/auth_ssh (one SSH stack, one credential path, one host-alias registry — no parallel ssh). run adds the site 'module add' prelude + a done/connect phase; os_tag maps uname→RHEL8-x86_64 for per-OS build trees; copy uploads/downloads a file over SFTP. Detached jobs (job_launch/status/log/cancel/list) run a setsid process that SURVIVES the ssh channel, recording pid/log/rc/status under a per-user job root — the durable-job fabric seqdiag_harvester / cask_manager need. Ported from ai-pylon v1 remote_runner, step 1 of 2 (step 2 adds the port-forwarding fabric: tcp_pipe / run_pushing / persistent -L tunnel).",
+      "description": "Remote command / file-copy / OS-tag detection + DETACHED durable jobs on configured hosts, layered on platform/auth_ssh (one SSH stack, one credential path, one host-alias registry — no parallel ssh). run adds the env-modules 'module add' prelude + a done/connect phase; os_tag maps uname→RHEL8-x86_64 for per-OS build trees; copy uploads/downloads a file over SFTP. Detached jobs (job_launch/status/log/cancel/list) run a setsid process that SURVIVES the ssh channel, recording pid/log/rc/status under a per-user job root — the durable-job fabric seqdiag_harvester / cask_manager need. Ported from ai-pylon v1 remote_runner, step 1 of 2 (step 2 adds the port-forwarding fabric: tcp_pipe / run_pushing / persistent -L tunnel).",
       "tags": [
         "connection",
         "remote-exec"
@@ -1037,7 +1037,7 @@
       "name": "tool_cask",
       "title": "Tool Cask",
       "category": "platform/tools",
-      "description": "The CASK marketplace (skills + agents) as a platform tool source: search, install into a host's .kiro, uninstall, submit/publish a skill folder, download + browse artifacts, and a VIS tree (vis://cask). Every cask command runs with the cask CLI ON the SSH host (platform/auth_ssh) where the Cloudflare Access session lives. Also: login (one-click, or fully automatic via the managed Edge), an unattended CASK_API_KEY, publish of the sysdoc-converter bundle, and sync. Formerly vendor/cask_manager; absorbed the Workspace's mcp_cask.",
+      "description": "The CASK marketplace (skills + agents) as a platform tool source: search, install into a host's .kiro, uninstall, submit/publish a skill folder, download + browse artifacts, and a VIS tree (vis://cask). Every cask command runs with the cask CLI ON the SSH host (platform/auth_ssh) where the Cloudflare Access session lives. Also: login (one-click, or fully automatic via the managed Edge), an unattended CASK_API_KEY, publish of the sysdoc-converter bundle, and sync. Absorbed the Workspace's mcp_cask. The marketplace host, install script and default host come from an app pack (platform/tool_cask:site) or env TOOL_CASK_*.",
       "tags": [
         "tools",
         "kiro"
@@ -1110,7 +1110,7 @@
       "name": "tool_kiro",
       "title": "Tool Kiro",
       "category": "platform/tools",
-      "description": "Recognises the .kiro folders - home (~/.kiro), this repo, the active workspace folder and any extra or remote root (file/vfs) - and puts what they declare to work across the platform: MCP servers (settings/mcp.json, agents' mcpServers) become catalog tools mcp/<server>.<tool> once enabled, usable by assistants, the chain builder, Try-It and workflows; skills (skills/*/SKILL.md) become guides in platform/tool_guides; agents (agents/*.json) become chat personas (prompt + resources + tool scope); steering is listed. Browsable as vis://kiro. Nothing is contacted until a server is enabled. Also the platform's MCP registries (the vendor bnew allowlist): its servers are enabled the same way (stdio ones run on the configured SSH host), with per-server env values.",
+      "description": "Recognises the .kiro folders - home (~/.kiro), this repo, the active workspace folder and any extra or remote root (file/vfs) - and puts what they declare to work across the platform: MCP servers (settings/mcp.json, agents' mcpServers) become catalog tools mcp/<server>.<tool> once enabled, usable by assistants, the chain builder, Try-It and workflows; skills (skills/*/SKILL.md) become guides in platform/tool_guides; agents (agents/*.json) become chat personas (prompt + resources + tool scope); steering is listed. Browsable as vis://kiro. Nothing is contacted until a server is enabled. Also the platform's MCP registries (e.g. a company allowlist an app pack contributes): its servers are enabled the same way (stdio ones run on the configured SSH host), with per-server env values.",
       "tags": [
         "tools",
         "kiro"
@@ -1196,7 +1196,7 @@
       "name": "work_runner",
       "title": "Work Runner",
       "category": "platform/operations",
-      "description": "General background job queue: submit-and-poll long-running work instead of blocking a request. A bounded drain loop (max 2 concurrent) runs each job to a terminal state and persists queue + history under data/apps/platform/work_runner/. Jobs target local (subprocess) or remote (via platform/remote_runner), kind run|copy, with optional inline-script / VFS env-file staging (file/vfs). Progress/terminal state is posted to system/notify. Ported from ai-pylon v1 (site/cask composite job kinds deferred). Read ops are read_only; submit/cancel are safety=confirm.",
+      "description": "General background job queue: submit-and-poll long-running work instead of blocking a request. A bounded drain loop (max 2 concurrent) runs each job to a terminal state and persists queue + history under data/apps/platform/work_runner/. Jobs target local (subprocess) or remote (via platform/remote_runner), kind run|copy, with optional inline-script / VFS env-file staging (file/vfs). Progress/terminal state is posted to system/notify. Ported from ai-pylon v1 (remote/cask composite job kinds deferred). Read ops are read_only; submit/cancel are safety=confirm.",
       "tags": [
         "workflow"
       ],

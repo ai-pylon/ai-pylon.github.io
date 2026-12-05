@@ -112,10 +112,10 @@ function mountContent(el) {
       '<h3>Shared master account</h3>' +
       '<div class="master-status" id="master-status">Checking…</div>' +
       '<div class="grid">' +
-        '<label for="m-user">User</label><input id="m-user" placeholder="AD signum, e.g. owner">' +
+        '<label for="m-user">User</label><input id="m-user" placeholder="AD account, e.g. alice">' +
         '<label for="m-pass">Password</label><input id="m-pass" type="password" placeholder="AD password">' +
       '</div>' +
-      '<div class="master-hint">One id+password reused by AD-basic services (SSH password, corpdoc, wiki, Kerberos). ' +
+      '<div class="master-hint">One id+password reused by AD-basic services (SSH password, document store, wiki, Kerberos). ' +
         'Sealed with the store; the password is never shown back or sent to the browser.</div>' +
       '<div class="actions">' +
         '<button id="m-save">Set master</button>' +

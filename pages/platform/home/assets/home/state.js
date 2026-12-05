@@ -39,7 +39,6 @@ function secs(s){ s = Number(s)||0; return s < 60 ? Math.round(s)+'s' : s < 3600
 var GROUPS = {
   ai:        { icon: '🤖', hue: '#8b5cf6', label: 'AI' },
   documents: { icon: '📄', hue: '#3b82f6', label: 'Documents' },
-  vendor:  { icon: '📡', hue: '#0ea5e9', label: 'vendor' },
   file:      { icon: '🗂️', hue: '#f59e0b', label: 'Files' },
   knowledge: { icon: '📚', hue: '#10b981', label: 'Knowledge' },
   office:    { icon: '💼', hue: '#ef4444', label: 'Office' },

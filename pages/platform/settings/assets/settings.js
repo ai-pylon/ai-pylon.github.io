@@ -59,7 +59,6 @@ window.AppUIReady.then(function () {
   var ALL = [];
   var MK_ICON = { confluence: "🗎", onedrive: "☁", gdrive: "📁", gitlab: "🦊" };
   function groupIcon(group) {
-    if (/vendor/.test(group)) return "📡";
     if (/office/.test(group)) return "📧";
     if (/documents/.test(group)) return "📄";
     if (/file/.test(group)) return "🗂";

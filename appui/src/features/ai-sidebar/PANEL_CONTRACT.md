@@ -287,7 +287,7 @@ document pages.
 ### example_prompts double as acceptance tests
 
 Each `example_prompts` entry is `{prompt, expect?, action?}`.
-`tools/verify_chat_profiles.py [profile_id] [--backend kiro|corpai] [--both]
+`tools/verify_chat_profiles.py [profile_id] [--backend kiro|<other>] [--both]
 [--tools vis|scoped] [--static] [--compare-tools] [--host URL]`
 runs every profile's examples through the real chat stream (in the profile's
 declared `tool_mode`; `--compare-tools` A/Bs both modes, `--static` reports each
@@ -317,7 +317,7 @@ prefer the structured form for real output verification):
   Example (the MOM assistant):
   `{"prompt":"what sources are loaded?","expect":{"tool":"mom.sources","tool_output":["GNBDU"],"not_text":["couldn't find"]}}`
 
-`--both` runs each example on kiro AND corpai and DIFFs the pass/fail, so you
+`--both` runs each example on kiro AND another backend and DIFFs the pass/fail, so you
 pick the default backend knowingly. Keep prompts explicit (e.g. "Switch the page
 to the diff view" to exercise a nav action, not "show me the diff" which the
 model reads as "read a diff"). The action-match tolerance (fenced ```json /
@@ -345,7 +345,7 @@ value; a prompt the page cannot fill is not offered). An example may carry
   work on both, but see per-turn variance; kiro needs a clean session (see the
   pool note below) — early "kiro refuses UI actions" reports were actually the
   prompt-contamination bug, now fixed.
-- corpai has occasional per-turn scoped-tool-dispatch flakiness (MIGRATION #170).
+- a hosted backend can have occasional per-turn scoped-tool-dispatch flakiness (MIGRATION #170).
 
 ### ⚠️ Session isolation (`pool`) — one client line still TODO
 
@@ -468,7 +468,7 @@ something is visually off) it emits:
 ```
 
 The page captures a screenshot and POSTs it to the llm app's `describe_image`
-op (corpai `tag:multimodal`); the returned text appears in the NEXT turn under
+op (a backend's `tag:multimodal`); the returned text appears in the NEXT turn under
 "WHAT THE PAGE LOOKS LIKE", so the TEXT model effectively sees the page without
 being multimodal itself. Two capture paths:
 
@@ -538,7 +538,7 @@ AppUIChatPanel.mountProfile(hostEl, 'myapp.assistant', {
 There is ONE canonical format — a fenced `action` block with a `{"type":"page.*",
 …}` JSON object — and both LLM backends are driven THROUGH IT:
 
-- **corpai** can do structured tool-calls, but a page action cannot round-trip
+- **a hosted API backend** can do structured tool-calls, but a page action cannot round-trip
   through a server tool (the server can't await a DOM reply), so page actions go
   through the text stream like everything else.
 - **kiro** is a free-text ACP agent that cannot do structured tool-calls at all
@@ -589,7 +589,7 @@ needs secrets, data capture, or run-to-run branching.
    ```json
    "chat_profile": {
      "id": "myapp.assistant",
-     "backend": "corpai",
+     "backend": "kiro",
      "actions": ["page.inspect","page.see","page.fill","page.click","page.select","page.check","page.read"],
      "page_agent": true,
      "system": "You assist on the MyApp page. To act, emit ONE fenced action block and nothing else, e.g.\n```action\n{\"type\":\"page.fill\",\"selector\":\"#field\",\"value\":\"…\"}\n```\npage.* are ACTIONS (fenced blocks the page performs), NEVER catalog tools. Inspect the page with page.inspect before claiming a control exists."

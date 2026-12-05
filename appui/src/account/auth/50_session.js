@@ -85,7 +85,7 @@
   function signIn() {
     var bodyHtml =
       '<div class="aui-acct">' +
-      '<p class="aui-acct-note">Sign in with your vendor signum. Your password is used once to sign in and is never stored.</p>' +
+      '<p class="aui-acct-note">Sign in with your company account. Your password is used once to sign in and is never stored.</p>' +
       '<label class="aui-acct-lbl" for="aui-si-user">Signum</label>' +
       '<input id="aui-si-user" autocomplete="username" placeholder="e.g. emp01">' +
       '<label class="aui-acct-lbl" for="aui-si-pass" style="margin-top:6px">Password</label>' +

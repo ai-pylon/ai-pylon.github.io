@@ -8,7 +8,7 @@ window._AISidebarLLMModels = {
       option.value = model.id || model.name;
       const unavailable = String(model.status || '').toUpperCase() === 'UNHEALTHY';
       option.textContent = `${model.name || model.id}${unavailable ? ' (unavailable)' : ''}`;
-      // A healthy corpai deployment can be scaled to zero and wake on
+      // A healthy hosted LLM deployment can be scaled to zero and wake on
       // demand.  Its `running` flag is therefore not an availability
       // signal and must not replace the user's selected model.
       option.disabled = unavailable;

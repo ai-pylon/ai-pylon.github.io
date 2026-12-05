@@ -99,8 +99,8 @@
     if (box.style.display !== "none") { box.style.display = "none"; return; }
     box.style.display = "block";
     var examples = [
-      ["GitLab repo (any namespace / public)", "vfs://https://host14.example.invalid/other-group/repo"],
-      ["Gerrit project (not root-expandable)", "vfs://https://host12.example.invalid/my/project"],
+      ["GitLab repo (any namespace / public)", "vfs://https://gitlab.example.com/other-group/repo"],
+      ["Gerrit project (not root-expandable)", "vfs://https://gerrit.example.com/my/project"],
       ["Public GitHub repo", "vfs://https://github.com/pallets/flask"],
       ["VIS node", "vis://mom"],
       ["SSH path", "vfs://ssh://host/home/you"],
@@ -228,15 +228,15 @@
     // under Providers, not here.
     var KNOWN_TRANSPORTS = {
       ssh: { example: "ssh://host/home/you", hint: "A remote host over SSH/SFTP.", credential: "" },
-      gitlab: { example: "https://host13.example.invalid/group/repo", hint: "A GitLab repo/group/host.", credential: "gitlab" },
-      gerrit: { example: "https://host12.example.invalid/project", hint: "A Gerrit project.", credential: "gerrit" },
+      gitlab: { example: "https://gitlab.example.com/group/repo", hint: "A GitLab repo/group/host.", credential: "gitlab" },
+      gerrit: { example: "https://gerrit.example.com/project", hint: "A Gerrit project.", credential: "gerrit" },
       github: { example: "https://github.com/owner/repo", hint: "A GitHub repo.", credential: "github" },
       ftp: { example: "ftp://ftp.example.com/pub", hint: "An FTP(S) host or sub-dir.", credential: "" },
       httpindex: { example: "httpidx://https://ftp.gnu.org/gnu/bash/", hint: "An HTTP directory index.", credential: "" },
       webdav: { example: "webdav://https://host/remote.php/dav/files/user/", hint: "A WebDAV/Nextcloud collection.", credential: "" },
       mediawiki: { example: "mediawiki://wiki.example.com/<title-prefix>", hint: "A MediaWiki page tree.", credential: "wiki" },
       s3: { example: "s3://bucket/prefix", hint: "An S3 / S3-compatible bucket.", credential: "aws" },
-      confluence: { example: "https://host10.example.invalid/pages/viewpage.action?spaceKey=KEY&title=Page", hint: "A Confluence space/page.", credential: "confluence" }
+      confluence: { example: "https://wiki.example.com/pages/viewpage.action?spaceKey=KEY&title=Page", hint: "A Confluence space/page.", credential: "confluence" }
     };
     var _TRANSPORT_ORDER = ["ssh", "gitlab", "gerrit", "github", "ftp", "s3", "webdav", "httpindex", "mediawiki", "confluence"];
 
@@ -660,7 +660,7 @@ function mountContent(el) {
     '<div class="mounts-box">' +
       '<div class="mounts-head"><b>References</b>' +
         '<span class="spacer"></span>' +
-        '<input id="mnt-url" placeholder="target vfs url — e.g. vfs://https://host14.example.invalid/group/repo, vis://mom, vfs://ssh://host/path">' +
+        '<input id="mnt-url" placeholder="target vfs url — e.g. vfs://https://gitlab.example.com/group/repo, vis://mom, vfs://ssh://host/path">' +
         '<input id="mnt-name" class="mnt-name" placeholder="alias name (optional)" title="Alias name — a short handle (e.g. ai-pylon). Auto-derived from the url if left blank.">' +
         '<button id="mnt-wizard" class="sec">Examples</button>' +
         '<button id="mnt-add" class="sec">Add alias</button>' +

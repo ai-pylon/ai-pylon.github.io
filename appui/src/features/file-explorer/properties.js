@@ -103,14 +103,14 @@ const AppUIFileExplorerProperties = (() => {
         ['Path', esc(_vfsPath)],
       ];
       // KIND — distinguish an ACTUAL file from a REFERENCE/LINK (a VFS mount:
-      // chat link, http/gerrit/gitlab/corpdoc/path pointer). The node carries
+      // chat link, http/gerrit/gitlab/docs/path pointer). The node carries
       // link/refKind/origin/target (from the ref-node merge). For a link, show
       // the friendly kind + the REAL target path it points to, and (async) a
       // ref-counter: how many links in the workspace point at the same target.
       const _d = node.data || {};
       const _isLink = !!(_d.link || _d.mount || _d.refKind);
       const _REFLABEL = { path: 'same-host file', ssh: 'SSH folder', http: 'web page', gerrit: 'Gerrit',
-        gitlab: 'GitLab', corpdoc: 'corpdoc', wiki: 'Wiki', upload: 'uploaded source',
+        gitlab: 'GitLab', wiki: 'Wiki', upload: 'uploaded source',
         archive: 'archive member', chat: 'chat conversation' };
       if (_isLink) {
         const _kn = _REFLABEL[_d.refKind] || _d.refKind || 'reference';

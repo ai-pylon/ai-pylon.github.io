@@ -349,7 +349,7 @@
       const r=await api('review_insights',{place_id:id});host.append(node('p',r.notice),pre(r));
       operation(host,'Next analysis batch','analysis_next',{place_id:id,limit:30,context_tokens:16000},{read:true});
       operation(host,'Apply external analysis','analysis_apply',{place_id:id,annotation_revision:(await api('annotations',{place_id:id})).item.revision,rows:[]});
-      operation(host,'Analyze with LLM','analysis_run',{place_id:id,backend:'corpai',batches:10,limit:30,context_tokens:16000},{slow:true});return;
+      operation(host,'Analyze with LLM','analysis_run',{place_id:id,batches:10,limit:30,context_tokens:16000},{slow:true});return;
     }
     if(section==='annotations'){const v=(await api('annotations',{place_id:id})).item;operation(host,'Save notes and tags','annotate',{place_id:id,revision:v.revision,notes:v.notes,tags:v.tags,collections:v.collections,display_name:v.display_name||''});host.append(pre(await api('related',{place_id:id})));return;}
     if(section==='blogs'){

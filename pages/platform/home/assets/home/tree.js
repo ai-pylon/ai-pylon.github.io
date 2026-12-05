@@ -257,7 +257,7 @@ function syncTree(reveal){
   if (!path) return;
   // a tool '<app>.<op>' or a namespace '<app>:<ns>' — both live inside an app (tool ids keep the APP ID even
   // when the app is browsed at a category path); an app node itself arrives at its BROWSE path
-  // ('vendor/docs/cpi' for vendor/cpi), so map a browse path back to its app
+  // ('vendor/docs/manuals' for vendor/manuals), so map a browse path back to its app
   var isNs = path.indexOf(':') > 0;
   var head = isNs ? path.split(':')[0] : path.split('.')[0], isTool = isNs || path.indexOf('.') > 0, changed = false;
   var aHit = byId(head) || S.apps.filter(function(x){ return pathOf(x) === head; })[0] || null;

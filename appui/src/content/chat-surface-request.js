@@ -99,7 +99,7 @@ window.AppUIChatSurfaceRequest = (() => {
       if (state.locationContext) sysParts.push(state.locationContext);
       // Per-turn host context (the page's live view: open source, shown table,
       // filter). ALWAYS sent: the system prompt is rebuilt per request and a
-      // stateless backend (corpai) keeps nothing between turns. The old #26
+      // stateless backend (e.g. a hosted API) keeps nothing between turns. The old #26
       // "skip when unchanged" made every follow-up turn blind to the page (the
       // duckdb assistant searched all tables instead of the one on screen).
       if (state.turnContext) sysParts.push('[Current page view]\n' + state.turnContext);
@@ -117,7 +117,7 @@ window.AppUIChatSurfaceRequest = (() => {
       // id) so the kiro backend gives each app's chat its own warm driver + its
       // own system prompt, with no cross-page prompt leak via the shared pool.
       // Server+transport already consume `?pool=` → pool_id (committed); this is
-      // the last client link. Ignored by backends that don't pool (corpai).
+      // the last client link. Ignored by backends that don't pool.
       if (state.profileId) req.pool = state.profileId;
       if (state.confirmWrites) req.confirm_writes = 1;
       // a .kiro agent chosen in the 🔌 tool wiring: the server applies its prompt, resources and tool scope
