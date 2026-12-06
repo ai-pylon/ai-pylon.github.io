@@ -1084,19 +1084,30 @@ def _render_launcher_html(base_path: str, api_origin: str) -> str:
 
     function updateAuthBar() {{
       const toks = getTokens();
+      const signedCount = servers.filter(o => Boolean(toks[o])).length;
       const hasAny = Object.keys(toks).length > 0;
       const userEl = document.getElementById('signed-user');
       const btn = document.getElementById('btn-auth-action');
-      const uname = localStorage.getItem(AUTH_USER_KEY) || '';
+      const uname = localStorage.getItem(AUTH_USER_KEY) || sessionStorage.getItem(AUTH_USER_KEY) || '';
       if (hasAny) {{
-        userEl.textContent = uname || 'Signed in';
+        const suffix = servers.length > 1 ? ` (${{signedCount}}/${{servers.length}})` : '';
+        userEl.textContent = (uname || 'Signed in') + suffix;
         userEl.style.display = 'inline-block';
+        userEl.style.cursor = 'pointer';
+        userEl.title = signedCount < servers.length
+          ? 'Signed in to ' + signedCount + ' of ' + servers.length + ' servers — click to sign in to another server'
+          : 'Signed in to all ' + servers.length + ' servers — click to manage logins';
         btn.textContent = 'Sign Out';
       }} else {{
         userEl.style.display = 'none';
         btn.textContent = 'Sign In';
       }}
     }}
+    document.getElementById('signed-user').addEventListener('click', () => {{
+      const toks = getTokens();
+      const missing = servers.find(o => !toks[o]);
+      openAuthGate(missing || servers[0] || DEFAULT_VM);
+    }});
 
     function openAuthGate(prefillOrigin) {{
       const gate = document.getElementById('auth-gate');
@@ -1218,6 +1229,7 @@ def _render_launcher_html(base_path: str, api_origin: str) -> str:
         }}
         const remember = document.getElementById('auth-remember').checked;
         setToken(origin, data.token, remember);
+        const signedOrigins = new Set([origin]);
         try {{
           if (remember) localStorage.setItem(AUTH_USER_KEY, data.user || 'owner');
           else sessionStorage.setItem(AUTH_USER_KEY, data.user || 'owner');
@@ -1227,11 +1239,40 @@ def _render_launcher_html(base_path: str, api_origin: str) -> str:
           servers.unshift(origin);
           saveServers();
         }}
+        // When signing in with username/password (e.g. local), also sign in to other configured servers (e.g. VM) in parallel.
+        if (authMode === 'pw') {{
+          const others = servers.filter(o => o !== origin);
+          await Promise.allSettled(others.map(async other => {{
+            const ac = new AbortController();
+            const timer = setTimeout(() => ac.abort(), 5000);
+            try {{
+              const r2 = await fetch(other + '/_pylon/auth/login', {{
+                method: 'POST',
+                mode: 'cors',
+                credentials: 'include',
+                headers: {{ 'Content-Type': 'application/json' }},
+                body: JSON.stringify(body),
+                signal: ac.signal,
+              }});
+              const d2 = await r2.json().catch(() => ({{}}));
+              if (r2.ok && d2 && d2.ok && d2.token) {{
+                setToken(other, d2.token, remember);
+                signedOrigins.add(other);
+              }}
+            }} catch (_) {{
+              // Best-effort: ignore offline or separately configured peer servers.
+            }} finally {{
+              clearTimeout(timer);
+            }}
+          }}));
+        }}
         updateAuthBar();
         closeAuthGate();
-        loadServer(origin);
+        signedOrigins.forEach(o => loadServer(o));
         const frame = document.getElementById('app-frame');
-        if (frame.src && activeKey.startsWith(origin + '::')) frame.src = frame.src;
+        if (frame.src && [...signedOrigins].some(o => activeKey.startsWith(o + '::'))) {{
+          frame.src = frame.src;
+        }}
       }} catch (err) {{
         errEl.textContent = 'Sign in failed: ' + err.message;
       }} finally {{
