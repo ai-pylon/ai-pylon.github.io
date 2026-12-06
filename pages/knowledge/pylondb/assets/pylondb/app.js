@@ -126,14 +126,23 @@
   }
 
   async function init() {
+    // AppUI.init resets the shell regions (#app-content-body included), so the page's own markup is taken out
+    // first and handed back as the content render; if the shell is missing or fails it goes back where it was.
+    var root = document.getElementById('pdb-root');
+    var home = root && root.parentNode;
     try {
       if (global.AppUIReady) await global.AppUIReady;
       if (global.AppUI && typeof global.AppUI.init === 'function') {
-        try { await global.AppUI.init({ title: 'PylonDB Viewer' }); } catch (_e) { /* optional shell */ }
+        if (root) root.remove();
+        try {
+          await global.AppUI.init({ title: 'PylonDB Viewer',
+            content: { render: function (host) { if (root) host.appendChild(root); } } });
+        } catch (_e) { /* optional shell */ }
       }
     } catch (err) {
       P.log('warn', 'AppUIReady partial init', err);
     }
+    if (root && !root.isConnected) (document.getElementById('app-content-body') || home || document.body).appendChild(root);
     bindResizer();
     bindEvents();
     P.bindTreeKeyboard();
