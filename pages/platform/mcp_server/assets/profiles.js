@@ -13,7 +13,7 @@
   ];
   const fields={};
   let draft=null,loaded=false,busy=false,app,root,status,output,save,download,generate,verification;
-  let catalogTools=[],activeEndpoint='chatgpt',pickerTabs={},pickerSearch,pickerList,pickerSummary;
+  let catalogTools=[],readOnlyTools=new Set(),activeEndpoint='chatgpt',pickerTabs={},pickerSearch,pickerList,pickerSummary;
   const node=(tag,value,cls)=>{const el=document.createElement(tag);if(value!=null)el.textContent=value;if(cls)el.className=cls;return el;};
   const btn=(label,fn,primary=false)=>{const b=node('button',label,primary?'btn primary':'btn');b.type='button';b.onclick=fn;return b;};
   const api=async(op,args={})=>{const d=await AppUIApi.operation('platform/mcp_server',op,args,{timeout:20000});if(!d||d.ok!==true)throw Error(d?.error||d?._error||'Request failed');return d;};
@@ -64,10 +64,10 @@
     }
     pickerList.replaceChildren();
     if(pickerSummary){
-      pickerSummary.textContent=`${sel.size} selected for ${labels[activeEndpoint]} · showing ${filtered.length} of ${catalogTools.length} read-only tools`;
+      pickerSummary.textContent=`${sel.size} selected for ${labels[activeEndpoint]} · showing ${filtered.length} of ${catalogTools.length} tools`;
     }
     if(!filtered.length){
-      pickerList.append(node('p',catalogTools.length?'No tools match your filter.':'No read-only tools available yet.','mcp-note'));
+      pickerList.append(node('p',catalogTools.length?'No tools match your filter.':'No tools available yet.','mcp-note'));
       return;
     }
     const sortedApps=[...groups.keys()].sort();
@@ -100,7 +100,8 @@
           renderToolPicker();
         };
         const text=node('span',null,'mcp-tool-meta');
-        text.append(node('code',item.op,'mcp-tool-op'));
+        const opLabel=readOnlyTools.has(item.id)?item.op:`${item.op} [write]`;
+        text.append(node('code',opLabel,'mcp-tool-op'));
         if(item.desc)text.append(node('span',item.desc,'mcp-tool-desc'));
         row.append(cb,text);
         list.append(row);
@@ -137,10 +138,21 @@
       for(const n of names)fields[n].value=(data.profiles[n]?.tools||[]).join('\n');
       catalogTools=(toolsRes?.tools||[]).filter(t=>{
         const id=t?.name||'';
-        return t?.annotations?.readOnlyHint===true&&id&&id!=='platform/mcp_server.rpc'&&!id.startsWith('platform/work_runner.');
+        return id&&id!=='platform/mcp_server.rpc';
       });
+      readOnlyTools=new Set(catalogTools.filter(t=>t?.annotations?.readOnlyHint===true).map(t=>t.name));
+      if(pickerSummary)pickerSummary.className='mcp-note';
       loaded=true;renderVerification(data);invalidate('Saved profiles loaded.');renderToolPicker();
-    }catch(e){tell(e.message);}finally{busy=false;controls();}
+    }catch(e){
+      const msg=e?.message||'Request failed';
+      const hint=/owner|token|auth|401|403/i.test(msg)
+        ? `Sign in to ${apiOrigin()} from the top bar, then click "Load saved profiles".`
+        : `Check that ${apiOrigin()} is reachable, then click "Load saved profiles".`;
+      if(verification){verification.replaceChildren(node('p',`Could not load MCP profiles from ${apiOrigin()}: ${msg}. ${hint}`,'mcp-error'));}
+      if(pickerSummary){pickerSummary.textContent=`Failed to load profiles (${msg}). ${hint}`;pickerSummary.className='mcp-error';}
+      if(pickerList){pickerList.replaceChildren();}
+      tell(msg);
+    }finally{busy=false;controls();}
   }
   function validate(silent=false){
     if(!loaded||busy)return;
@@ -148,8 +160,9 @@
       const config={};
       for(const n of names){
         const tools=[...new Set(fields[n].value.split(/\s+/).filter(Boolean))].sort();
-        if(tools.length>2000||tools.some(t=>t.length>200||!/^[A-Za-z0-9_/-]+\.[A-Za-z0-9_-]+$/.test(t)||t==='platform/mcp_server.rpc'||t.startsWith('platform/work_runner.')))throw Error('Invalid or unavailable tool ID in '+n);
-        config[n]={tools};
+        if(tools.length>2000||tools.some(t=>t.length>200||!/^[A-Za-z0-9_/-]+\.[A-Za-z0-9_-]+$/.test(t)||t==='platform/mcp_server.rpc'))throw Error('Invalid or unavailable tool ID in '+n);
+        const needsWrite=tools.some(t=>t.startsWith('platform/work_runner.')||(readOnlyTools.size>0&&!readOnlyTools.has(t)));
+        config[n]=needsWrite?{tools,allow_writes:true}:{tools};
       }
       draft=JSON.stringify(config,null,2);
       output.textContent=draft;
@@ -229,6 +242,6 @@
     root.append(bar,status,output);host.append(root);controls();void load();
   }
 
-  const style=node('style');style.textContent=`.mcp-main{padding:16px 20px;max-width:1100px;margin:auto}.mcp-main h2{font-size:var(--font-lg,16px);margin:20px 0 8px}.mcp-note{color:var(--text-muted);line-height:1.5}.mcp-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,320px),1fr));gap:12px}.mcp-panel,.mcp-picker{border:1px solid var(--border);border-radius:var(--radius-md,8px);padding:12px;min-width:0;background:var(--bg-primary)}.mcp-panel label{display:block;font-weight:600;margin-bottom:4px}.mcp-panel textarea,.mcp-url input,.mcp-search{box-sizing:border-box;width:100%;min-width:0;background:var(--bg-primary);color:var(--text-primary);border:1px solid var(--border);border-radius:var(--radius-sm,4px);padding:8px;font:inherit}.mcp-search{flex:1 1 260px;width:auto}.mcp-panel textarea{font-family:var(--font-mono,monospace);resize:vertical}.mcp-url,.mcp-bar,.mcp-tabs{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin:8px 0}.mcp-url input{flex:1 1 250px}.mcp-tab.active{background:var(--accent,#2563eb);color:#fff;border-color:var(--accent,#2563eb)}.mcp-tool-picker{max-height:380px;overflow:auto;display:flex;flex-direction:column;gap:8px;padding-right:4px}.mcp-app-group{border:1px solid var(--border);border-radius:var(--radius-sm,6px);padding:8px 10px}.mcp-app-head{display:flex;align-items:center;gap:8px;font-weight:600;cursor:pointer;margin-bottom:6px}.mcp-app-count{margin-left:auto;font-size:11px;color:var(--text-muted)}.mcp-tool-rows{display:grid;grid-template-columns:repeat(auto-fill,minmax(260px,1fr));gap:4px 12px;padding-left:20px}.mcp-tool-row{display:flex;align-items:flex-start;gap:6px;cursor:pointer;padding:2px 0;font-size:12.5px}.mcp-tool-meta{display:flex;flex-direction:column;min-width:0}.mcp-tool-op{font-family:var(--font-mono,monospace);font-size:12px}.mcp-tool-desc{font-size:11px;color:var(--text-muted);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.mcp-main th{text-align:left;color:var(--text-muted);padding:8px 6px}.mcp-main button:disabled{opacity:.5;cursor:default}.mcp-main pre:empty{display:none}`;document.head.append(style);
+  const style=node('style');style.textContent=`.mcp-main{padding:16px 20px;max-width:1100px;margin:auto}.mcp-main h2{font-size:var(--font-lg,16px);margin:20px 0 8px}.mcp-note{color:var(--text-muted);line-height:1.5}.mcp-error{color:var(--danger,#dc2626);font-weight:500;line-height:1.5}.mcp-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,320px),1fr));gap:12px}.mcp-panel,.mcp-picker{border:1px solid var(--border);border-radius:var(--radius-md,8px);padding:12px;min-width:0;background:var(--bg-primary)}.mcp-panel label{display:block;font-weight:600;margin-bottom:4px}.mcp-panel textarea,.mcp-url input,.mcp-search{box-sizing:border-box;width:100%;min-width:0;background:var(--bg-primary);color:var(--text-primary);border:1px solid var(--border);border-radius:var(--radius-sm,4px);padding:8px;font:inherit}.mcp-search{flex:1 1 260px;width:auto}.mcp-panel textarea{font-family:var(--font-mono,monospace);resize:vertical}.mcp-url,.mcp-bar,.mcp-tabs{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin:8px 0}.mcp-url input{flex:1 1 250px}.mcp-tab.active{background:var(--accent,#2563eb);color:#fff;border-color:var(--accent,#2563eb)}.mcp-tool-picker{max-height:380px;overflow:auto;display:flex;flex-direction:column;gap:8px;padding-right:4px}.mcp-app-group{border:1px solid var(--border);border-radius:var(--radius-sm,6px);padding:8px 10px}.mcp-app-head{display:flex;align-items:center;gap:8px;font-weight:600;cursor:pointer;margin-bottom:6px}.mcp-app-count{margin-left:auto;font-size:11px;color:var(--text-muted)}.mcp-tool-rows{display:grid;grid-template-columns:repeat(auto-fill,minmax(260px,1fr));gap:4px 12px;padding-left:20px}.mcp-tool-row{display:flex;align-items:flex-start;gap:6px;cursor:pointer;padding:2px 0;font-size:12.5px}.mcp-tool-meta{display:flex;flex-direction:column;min-width:0}.mcp-tool-op{font-family:var(--font-mono,monospace);font-size:12px}.mcp-tool-desc{font-size:11px;color:var(--text-muted);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.mcp-main th{text-align:left;color:var(--text-muted);padding:8px 6px}.mcp-main button:disabled{opacity:.5;cursor:default}.mcp-main pre:empty{display:none}`;document.head.append(style);
   window.AppUIReady.then(()=>{app=AppUI.createApp({id:'platform-mcp-server',title:'MCP Endpoint Manager',menu:{View:[{id:'refresh',label:'Refresh connection status'},{id:'reload',label:'Load saved profiles'}]},onAction:(_menu,id)=>{if(id==='refresh')void refreshVerification();if(id==='reload')void load();},content:{render:mount},statusbar:{}});}).catch(e=>{document.getElementById('app-content-body').textContent='AppUI failed to load: '+e.message;});
 })();
