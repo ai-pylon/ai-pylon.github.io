@@ -35,6 +35,11 @@
         const cur = res.peer_name || peerSel.value;
         peerSel.replaceChildren(...res.peers.map((p) => Object.assign(el('option', p), { value: p, selected: p === cur })));
       }
+      if (repoSel && res.repos) {
+        const curRepo = repoSel.value || 'server';
+        const rnames = Object.keys(res.repos);
+        repoSel.replaceChildren(...rnames.map((r) => Object.assign(el('option', r), { value: r, selected: r === curRepo })));
+      }
       renderOverview(res);
       const selected = repoSel?.value || 'server';
       const detail = res.repos?.[selected] || Object.values(res.repos || {})[0];
@@ -54,7 +59,12 @@
       const card = el('div', null, 'gs-ov-card' + (name === curRepo ? ' active' : ''));
       card.onclick = () => {
         if (repoSel) repoSel.value = name;
-        renderOverview(res);
+        if (repoSel && res.repos) {
+        const curRepo = repoSel.value || 'server';
+        const rnames = Object.keys(res.repos);
+        repoSel.replaceChildren(...rnames.map((r) => Object.assign(el('option', r), { value: r, selected: r === curRepo })));
+      }
+      renderOverview(res);
         if (d && d.ok) render(d);
       };
       const head = el('div', null, 'gs-ov-head');
@@ -234,7 +244,19 @@
     bar.append(
       el('strong', 'Peer:'), peerSel,
       el('strong', 'Repo:'), repoSel,
-      btn('Refresh All Repos', refresh, true),
+      btn('Refresh All Repos', refresh),
+      btn('Auto Sync All Repos', async () => {
+        if (!await AppUIDialog.confirmAsync(`Auto-sync ALL discovered Git repos with peer "${peerSel.value || 'vm'}"? (Commits dirty peer edits, merges clean branches, pushes main, and updates peer. Conflicts/dirty local repos are safely skipped.)`)) return;
+        tell('Auto-syncing all Git repos…');
+        try {
+          const r = await api('sync_all', { peer: peerSel.value || 'vm', confirm: true });
+          const summary = Object.entries(r.results || {}).map(([k, v]) => `${k}: ${v.skipped ? 'skipped (' + v.reason + ')' : (v.ok ? (v.steps || ['ok']).join(' → ') : 'ERR: ' + v.error)}`).join(' | ');
+          tell(summary || 'Auto sync complete.');
+          await refresh();
+        } catch (e) {
+          tell('Auto sync failed: ' + e.message);
+        }
+      }, true),
     );
     statusEl = el('div', 'Loading…', 'gs-status');
     overviewEl = el('div', null, 'gs-overview');
