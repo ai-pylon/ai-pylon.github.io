@@ -648,7 +648,7 @@ def _render_launcher_html(base_path: str, api_origin: str) -> str:
       span.className = 'leaf-title';
       span.textContent = app.title;
       a.appendChild(span);
-      if (app.pack) {{
+      if (app.pack && /^pylon-apps-/.test(app.pack)) {{
         const pb = document.createElement('span');
         pb.className = 'badge';
         pb.textContent = app.pack.replace(/^pylon-apps-/, '');
