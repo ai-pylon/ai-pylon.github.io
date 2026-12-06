@@ -213,9 +213,7 @@
       "page": "/pages/analytics/data_ledger/",
       "has_page": true,
       "needs_apps": [
-        "analytics/trace_manager",
-        "analytics/report",
-        "analytics/run_compare"
+        "analytics/report"
       ]
     },
     {
@@ -308,8 +306,7 @@
       "needs_apps": [
         "file/vfs",
         "analytics/duckdb_viewer",
-        "platform/knowhow_manager",
-        "analytics/charts"
+        "platform/knowhow_manager"
       ]
     },
     {
@@ -1515,7 +1512,6 @@
       "page": "/pages/personal/web-youtube/",
       "has_page": true,
       "needs_apps": [
-        "personal/google_vm_mcp",
         "file/vfs",
         "platform/work_runner",
         "personal/web_archive",
@@ -1962,9 +1958,7 @@
       "has_api": true,
       "page": "/pages/platform/knowhow_manager/",
       "has_page": true,
-      "needs_apps": [
-        "analytics/charts"
-      ]
+      "needs_apps": []
     },
     {
       "id": "platform/layers",
@@ -2600,7 +2594,6 @@
       "page": null,
       "has_page": false,
       "needs_apps": [
-        null,
         "system/tray"
       ]
     },

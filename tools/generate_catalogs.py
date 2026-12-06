@@ -89,6 +89,10 @@ def generate(
                         "needs_apps": [],
                     }
 
+    # The public catalog names only the apps it lists: an optional needs_apps entry for an app that is not here
+    # (a host-only pack app) stays in the private server manifest.
+    for entry in discovered.values():
+        entry["needs_apps"] = [i for i in entry["needs_apps"] if i in discovered]
     apps_list = [discovered[k] for k in sorted(discovered.keys())]
 
     config = {
