@@ -179,8 +179,45 @@
   function mount(host){
     root=node('div',null,'mcp-main');
     root.append(node('h2','Live connection verification'),node('p','Connect each URL in its corresponding client using OAuth. Gateway owner login is separate from OAuth approval.','mcp-note'));
+    const pwBar=node('div',null,'mcp-url');
+    pwBar.append(node('strong','OAuth approval password:'));
+    const pwInput=document.createElement('input');
+    pwInput.type='password';pwInput.readOnly=true;pwInput.placeholder='Click Reveal or Copy to fetch';
+    pwInput.setAttribute('aria-label','OAuth owner approval password');
+    let cachedOwnerPw='';
+    const fetchOwnerPw=async()=>{
+      const r=await api('owner_password_get');
+      cachedOwnerPw=r.password||'';
+      pwInput.value=cachedOwnerPw;
+      return cachedOwnerPw;
+    };
+    const revealBtn=btn('Reveal',async()=>{
+      if(pwInput.type==='text'){pwInput.type='password';revealBtn.textContent='Reveal';return;}
+      try{
+        const pw=await fetchOwnerPw();
+        if(!pw){tell('No OAuth approval password configured yet. Click Rotate password to generate one.');return;}
+        pwInput.type='text';revealBtn.textContent='Hide';tell('OAuth approval password loaded.');
+      }catch(e){tell('Failed to fetch OAuth password: '+e.message);}
+    });
+    const copyPwBtn=btn('Copy',async()=>{
+      try{
+        const pw=cachedOwnerPw||await fetchOwnerPw();
+        if(!pw){tell('No OAuth approval password configured yet. Click Rotate password to generate one.');return;}
+        await AppUICore.copyText(pw);tell('Copied OAuth approval password.');
+      }catch(e){tell('Failed to copy OAuth password: '+e.message);}
+    });
+    const rotatePwBtn=btn('Rotate password',async()=>{
+      if(!await AppUIDialog.confirmAsync('Generate a new OAuth owner approval password? Existing authorized clients stay connected, and future OAuth approvals will require the new password.'))return;
+      try{
+        const r=await api('owner_password_rotate',{confirm:true});
+        cachedOwnerPw=r.password||'';pwInput.value=cachedOwnerPw;pwInput.type='text';revealBtn.textContent='Hide';
+        try{await AppUICore.copyText(cachedOwnerPw);tell('Rotated and copied new OAuth approval password.');}
+        catch{tell('Rotated OAuth approval password.');}
+      }catch(e){tell('Failed to rotate OAuth password: '+e.message);}
+    });
+    pwBar.append(pwInput,revealBtn,copyPwBtn,rotatePwBtn);
     verification=node('div','Loading…');verification.id='verification';verification.setAttribute('role','status');
-    root.append(btn('Refresh connection status',refreshVerification),verification);
+    root.append(pwBar,btn('Refresh connection status',refreshVerification),verification);
 
     root.append(node('h2','Exposed tool selector'),node('p','Select which read-only tools each MCP endpoint exposes. Changes sync immediately with the allowlist below and take effect on Save without restarting the server.','mcp-note'));
     const picker=node('section',null,'mcp-picker');
