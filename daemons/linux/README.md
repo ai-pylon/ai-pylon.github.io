@@ -59,7 +59,7 @@ systemctl --user disable --now ai-pylon2-linux
 
 The framework's `/v1/endpoints` and `/v1/endpoints/caps` show registration and methods. Google VM exposes `daemon.status`, confirm-gated `daemon.run`, and read-only `daemon.files` as HTTP, in-process and AI tools. Its page has **Daemon status**. Defaults are recorded in `data/apps/personal/google_vm/daemon.json`. All operations target the configured Linux endpoint explicitly; existing Terminal SSH links continue to work independently.
 
-Hermetic tests live in `dev/daemons/linux/test_linux.py`. Run them on Linux with `PYLON_TEST_DAEMON=<deployed-path> <venv>/bin/python <test-path> -v`; PTY/process tests are skipped on Windows.
+Hermetic tests live in `daemons/linux/tests/test_linux.py`. Run them on Linux with `PYLON_TEST_DAEMON=<deployed-path> <venv>/bin/python <test-path> -v`; PTY/process tests are skipped on Windows.
 
 ## Endpoint compute capability
 The daemon discovers caps/workload.py (cap:system.workload), using shared daemons/workload_runtime.py. The standalone installation includes workload_runtime.py beside agent.py. The endpoint owns a local receipt and job working directory under ~/.pylon2/endpoint-workloads; one concurrent compute, bounded 16 KiB output tails, up to one hour, 512 MiB admission reserve, 256 job records. No automatic deletion of output directories. Update both shim and shared module together. Windows uses the same shared runtime; Windows execution/descendant cleanup needs native acceptance.

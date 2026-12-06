@@ -4,7 +4,7 @@ A stored notification link is page-relative ('/apps/platform/log/?...'). The pan
 and the toast passed it straight to os.startfile, which cannot open a bare path. They now resolve it against the
 framework URL the daemon talks to.
 
-Run: py -3 dev/daemons/windows/test_notification_links.py
+Run: py -3 daemons/windows/tests/test_notification_links.py
 """
 import importlib
 import os

@@ -66,7 +66,7 @@
     bits.push(r.blocks + " block" + (r.blocks === 1 ? "" : "s"));
     if (r.mtime) bits.push(ago(r.mtime));
     var meta = el("span", {class: "rpt-s-meta", style: "margin-left:8px;font-size:11px;color:var(--text-muted,#888);white-space:nowrap", text: bits.join(" \u00B7 ")});
-    if (r.legacy) meta.appendChild(el("span", {class: "rpt-s-legacy", title: "the retired markdown format - convert it to html (dev/apps/analytics/report/port_md_to_html.py)", style: "margin-left:6px;border:1px solid currentColor;border-radius:9px;padding:0 6px;color:var(--color-warning,#e65100)", text: "legacy - convert"}));
+    if (r.legacy) meta.appendChild(el("span", {class: "rpt-s-legacy", title: "the retired markdown format - convert it to html (pylon-server/api/analytics/report/tests/port_md_to_html.py)", style: "margin-left:6px;border:1px solid currentColor;border-radius:9px;padding:0 6px;color:var(--color-warning,#e65100)", text: "legacy - convert"}));
     row.setAttribute("data-report", r.id);
     row.setAttribute("title", r.path);
     row.appendChild(meta);
@@ -190,7 +190,7 @@
   }
   function frameUrl(r) {
     if (r.legacy) return "data:text/html;charset=utf-8," + encodeURIComponent("<p style=\"font:14px system-ui;padding:16px\">" + String(r.url).replace(/[<&]/g, "") +
-      " is a markdown report (.report.md). The markdown report engine is retired: convert it once with <code>py -3 dev/apps/analytics/report/port_md_to_html.py &lt;x.report.md&gt; &lt;x.report.htm&gt;</code> and open the .report.htm.</p>");
+      " is a markdown report (.report.md). The markdown report engine is retired: convert it once with <code>py -3 pylon-server/api/analytics/report/tests/port_md_to_html.py &lt;x.report.md&gt; &lt;x.report.htm&gt;</code> and open the .report.htm.</p>");
     return VIEW + "?spec=" + encodeURIComponent(r.url) + viewOpts() + location.hash;
   }
   function open(r) {

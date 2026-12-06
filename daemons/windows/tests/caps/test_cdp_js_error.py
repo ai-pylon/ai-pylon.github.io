@@ -1,7 +1,7 @@
 """_cdp_common.js_error: a script error from cdp.eval carries the thrown error, its first stack frames and the tab's page
 url instead of CDP's bare "Uncaught" (CODE_EXPLAINERS_NEXT2 #5).
 
-    py -3.10 -m pytest dev/daemons/windows/caps/test_cdp_js_error.py -q
+    py -3.10 -m pytest daemons/windows/tests/caps/test_cdp_js_error.py -q
 """
 import importlib.util
 import os
