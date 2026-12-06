@@ -1,0 +1,62 @@
+<!DOCTYPE html>
+<html lang="en">
+<head><meta charset="UTF-8"><title>workspace outline/related QA</title></head>
+<body>
+<!-- Hermetic BROWSER QA for NEXT5 #14: the workspace FILE TREE context menu
+     offers "📑 Outline" + "🔀 Related" for a workspace FILE (not a folder, not an
+     endpoint node), and the pure renderers for workspace_rag.outline /
+     .neighbors results produce openable, level-indented rows. Loads the REAL
+     built app.js (stubbing only the load-time shell globals). No backend. -->
+<div id="host"></div>
+<script>
+window.AppUIStorage = window.AppUIStorage || {
+  _m: {}, getJSON: function (k, d) { return (k in this._m) ? this._m[k] : (d || {}); },
+  setJSON: function (k, v) { this._m[k] = v; }
+};
+window.AppUI = window.AppUI || { toast: function () {} };
+window.EventSource = window.EventSource || function () { return { addEventListener: function(){}, close: function(){} }; };
+</script>
+<script src="../app.js" onerror="window.__APP_LOAD_ERR=1"></script>
+<script>
+(function () {
+  var be = { __id: "vfs:wsfolder:qa", absPath: function (n) { return "/w/RRP/" + n.path; } };
+  function labels(node, kind, backend) {
+    try {
+      var items = window._wsTreeContextMenu(node, kind, backend || be, { folderExtras: true }) || [];
+      // the menu is GROUPED into submenus (36_workspace_menu _groupWsMenu):
+      // flatten so an entry is found whichever group it landed in
+      var flat = [];
+      (function walk(list) { (list || []).forEach(function (i) {
+        if (!i) return; if (i.label) flat.push(i.label); if (i.submenu) walk(i.submenu); }); })(items);
+      return flat;
+    } catch (e) { return ["THREW: " + (e && e.message || e)]; }
+  }
+  var OUTLINE = { ok: true, outline: [
+    { node_id: 1, level: 1, title: "Intro", type: "section", line: 3 },
+    { node_id: 2, level: 2, title: "Partition weights", type: "section", line: 12 },
+    { node_id: 3, level: 3, title: "", type: "paragraph", line: null } ] };
+  var NEIGH = { ok: true, group: [{ rel: "docs/a.docx", original: true }, { rel: "docs/a.md", original: false }],
+                references: [{ title: "SFN spec", file: "docs/sfn.md", line: 40 }], callers: [], callees: [] };
+  window.__qa = {
+    appLoadErr: function () { return !!window.__APP_LOAD_ERR; },
+    hasMenu: function () { return typeof window._wsTreeContextMenu === "function"; },
+    hasRenderers: function () { return typeof window._wsOutlineHTML === "function" && typeof window._wsRelatedHTML === "function"; },
+    fileLabels: function () { return JSON.stringify(labels({ name: "a.md", path: "docs/a.md", data: {} }, "file")); },
+    folderLabels: function () { return JSON.stringify(labels({ name: "docs", path: "docs", type: "dir", data: {} }, "folder")); },
+    endpointLabels: function () {
+      return JSON.stringify(labels({ name: "x.md", path: "x.md", data: {} }, "file",
+        { __id: "vfs:ep:the remote host", absPath: function () { return "vfs://ssh://buildhost/proj/x.md"; } }));
+    },
+    outlineHTML: function () { var d = document.createElement("div"); d.innerHTML = window._wsOutlineHTML(OUTLINE);
+      return JSON.stringify([].map.call(d.querySelectorAll(".ws-outline-row"), function (r) {
+        return { text: r.textContent, line: r.getAttribute("data-line"), pad: r.style.paddingLeft }; })); },
+    outlineEmpty: function () { return window._wsOutlineHTML({ ok: true, outline: [], note: "no document with that rel" }); },
+    relatedHTML: function () { var d = document.createElement("div"); d.innerHTML = window._wsRelatedHTML(NEIGH);
+      return JSON.stringify({ text: d.textContent, rows: [].map.call(d.querySelectorAll(".ws-related-row"), function (r) {
+        return { rel: r.getAttribute("data-rel"), line: r.getAttribute("data-line") }; }) }); },
+    relatedEmpty: function () { return window._wsRelatedHTML({ ok: true, group: [], references: [], callers: [], callees: [] }); }
+  };
+})();
+</script>
+</body>
+</html>

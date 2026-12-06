@@ -1,0 +1,2 @@
+  return { backupRestoreDialog, syncDialog, amBackupDialog };
+}

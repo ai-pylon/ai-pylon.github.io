@@ -1,0 +1,415 @@
+/* Shell chrome for the de-AppUI'd SysDoc viewer.
+ *
+ * Replaces the ai-pylon AppUI "foundation" stylesheet with the minimal layout
+ * the app expects: a top menubar, a main row (left sidebar / content / right
+ * sidebar), and a status bar; plus styling for the shim's menus and tabs.
+ * style.css (the app's own rules) layers on top of this.
+ */
+
+:root {
+  color-scheme: light;   /* predictable light chrome; the doc surface is scoped separately */
+  --shell-bg: #ffffff;
+  --shell-fg: #1c1d1f;
+  --shell-border: #d9dce1;
+  --shell-muted: #6b7076;
+  --shell-accent: #1257b8;
+  --shell-hover: #eef2f8;
+  --shell-chrome: #f5f6f8;
+  /* Convergence: alias the platform `pylon/appui` CSS vars (used by the
+     vendored shared components — file-explorer, etc.) onto the pod palette, so
+     a vendored component themes correctly without the platform stylesheet.
+     See CONVERGENCE_SPIKE.md. */
+  --bg-elevated: var(--shell-chrome);
+  --bg-base: var(--shell-bg);
+  --bg-hover: var(--shell-hover);
+  --border: var(--shell-border);
+  --border-light: var(--shell-border);
+  --text-primary: var(--shell-fg);
+  --text-muted: var(--shell-muted);
+  --accent: var(--shell-accent);
+  --color-error: #c0392b;
+  --shadow-md: 0 6px 20px rgba(0,0,0,.18);
+  --shadow-lg: 0 12px 40px rgba(0,0,0,.28);
+
+  /* --- Additional component vars (previously UNDEFINED → components fell back
+     to their hardcoded DARK hex, which read as BLACK against this LIGHT chrome:
+     the "appui components with black backgrounds" bug). Alias them onto the
+     light palette so every surface themes consistently. --bg-primary is the
+     main content surface (white); --bg-secondary a faint zebra band; --bg-subtle
+     a slightly elevated band; status colors match the toast palette. ---------- */
+  --bg: var(--shell-bg);
+  --bg-primary: #ffffff;                        /* main content surface          */
+  --bg-secondary: #f2f4f7;                      /* faint alternate / zebra band  */
+  --bg-subtle: #eef1f5;                         /* slightly elevated band        */
+  --border-subtle: #e4e7ec;
+  --text-dim: var(--shell-muted);
+  --accent-bg: rgba(18, 87, 184, .12);          /* selection tint (matches accent) */
+  --color-danger: #c0392b;
+  --danger: #c0392b;
+  --color-success: #2e7d32;
+  --color-warning: #b26a00;
+  --warn: #b26a00;
+  --color-warning-bg: rgba(178, 106, 0, .12);
+}
+
+* { box-sizing: border-box; }
+
+html, body {
+  height: 100%;
+  margin: 0;
+  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+  color: var(--shell-fg);
+  background: var(--shell-bg);
+}
+
+body {
+  display: flex;
+  flex-direction: column;
+}
+
+/* Menubar ----------------------------------------------------------------- */
+.ai-app-menu {
+  display: flex;
+  align-items: stretch;
+  gap: 2px;
+  padding: 0 8px;
+  background: var(--shell-chrome);
+  border-bottom: 1px solid var(--shell-border);
+  min-height: 34px;
+  position: relative;
+  z-index: 40;
+}
+
+.ai-menu-group { position: relative; display: flex; }
+
+/* Account area — right-aligned in the menubar (AppUI shim's ai-app-menu-right). */
+.ai-app-menu-right { margin-left: auto; display: flex; align-items: center; }
+.ai-account { display: flex; align-items: center; gap: 8px; padding: 0 4px; }
+.ai-account-btn {
+  font: inherit; font-size: 12px; cursor: pointer;
+  padding: 3px 10px; border: 1px solid var(--shell-border, #ccc);
+  border-radius: 4px; background: var(--shell-chrome, #fff); color: inherit;
+}
+.ai-account-btn:hover { background: var(--shell-border, #eee); }
+.ai-account-signin { background: #2563eb; color: #fff; border-color: #2563eb; }
+.ai-account-signin:hover { background: #1d4ed8; }
+.ai-account-user {
+  cursor: pointer; font: inherit; font-size: 13px; color: var(--shell-fg, #333);
+  background: none; border: none; padding: 2px 4px; white-space: nowrap;
+}
+.ai-account-user:hover { text-decoration: underline; }
+.fs-signin-err { color: #b91c1c; font-size: 12px; padding: 2px 0; }
+.fs-profile { border-collapse: collapse; width: 100%; font-size: 13px; }
+.fs-profile th { text-align: left; color: #666; font-weight: 500; padding: 4px 12px 4px 0; white-space: nowrap; vertical-align: top; }
+.fs-profile td { padding: 4px 0; }
+
+/* AppUIDialog — one consistent modal for all app dialogs. */
+.ai-dialog-ov { position: fixed; inset: 0; background: rgba(0,0,0,.42); z-index: 9999; display: flex; align-items: center; justify-content: center; }
+.ai-dialog { background: var(--shell-chrome, #fff); color: var(--shell-fg, #1e1e1e); border: 1px solid var(--shell-border, #ddd); border-radius: 10px; min-width: 380px; max-width: 92vw; box-shadow: 0 12px 40px rgba(0,0,0,.35); display: flex; flex-direction: column; max-height: 88vh; }
+.ai-dialog-head { display: flex; align-items: center; justify-content: space-between; padding: 14px 16px 8px; }
+.ai-dialog-title { margin: 0; font-size: 15px; font-weight: 600; }
+.ai-dialog-x { border: none; background: none; font-size: 16px; cursor: pointer; color: var(--shell-muted, #888); padding: 2px 6px; border-radius: 4px; }
+.ai-dialog-x:hover { background: var(--shell-border, #eee); }
+.ai-dialog-body { padding: 4px 16px 8px; overflow: auto; }
+.ai-dialog-hint { margin: 0 0 10px; font-size: 12px; color: var(--shell-muted, #6b7076); }
+.ai-dialog-field { display: flex; flex-direction: column; gap: 4px; margin: 8px 0; }
+.ai-dialog-label { font-size: 12px; color: var(--shell-muted, #6b7076); }
+.ai-dialog-field input, .ai-dialog-field textarea { padding: 7px 9px; border: 1px solid var(--shell-border, #ccc); border-radius: 5px; font: inherit; background: var(--shell-bg, #fff); color: inherit; box-sizing: border-box; width: 100%; }
+.ai-dialog-field textarea { min-height: 90px; font-family: monospace; font-size: 11px; }
+.ai-dialog-err { color: #b91c1c; font-size: 12.5px; padding: 4px 16px; }
+.ai-dialog-foot { display: flex; justify-content: flex-end; gap: 8px; padding: 10px 16px 14px; }
+.ai-dialog-btn { font: inherit; font-size: 13px; cursor: pointer; padding: 6px 14px; border: 1px solid var(--shell-border, #ccc); border-radius: 5px; background: var(--shell-chrome, #fff); color: inherit; }
+.ai-dialog-btn:hover { background: var(--shell-border, #eee); }
+.ai-dialog-primary { background: #2563eb; color: #fff; border-color: #2563eb; }
+.ai-dialog-primary:hover { background: #1d4ed8; }
+.ai-dialog-danger { background: #dc2626; color: #fff; border-color: #dc2626; }
+.ai-dialog-danger:hover { background: #b91c1c; }
+
+.ai-menu-title {
+  border: 0;
+  background: transparent;
+  padding: 6px 12px;
+  font-size: 13px;
+  color: var(--shell-fg);
+  cursor: pointer;
+}
+.ai-menu-title:hover { background: var(--shell-hover); }
+
+.ai-menu-list {
+  position: absolute;
+  top: 100%;
+  left: 0;
+  min-width: 200px;
+  background: var(--shell-bg);
+  border: 1px solid var(--shell-border);
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.12);
+  padding: 4px 0;
+  z-index: 50;
+}
+
+.ai-menu-item {
+  display: block;
+  width: 100%;
+  text-align: left;
+  border: 0;
+  background: transparent;
+  padding: 6px 14px;
+  font-size: 13px;
+  white-space: pre;
+  cursor: pointer;
+  color: var(--shell-fg);
+}
+.ai-menu-item:hover { background: var(--shell-hover); }
+/* Right-aligned keyboard-shortcut hint (parity with the real AppUI menu). */
+.ai-menu-item.has-shortcut { display: flex; align-items: center; gap: 24px; }
+.ai-menu-item.has-shortcut .ai-menu-item-label { flex: 1 1 auto; }
+.ai-menu-item-shortcut { color: var(--shell-muted, #6b7076); font-size: 11px;
+  opacity: 0.85; white-space: nowrap; }
+.ai-menu-sep { height: 1px; background: var(--shell-border); margin: 4px 0; }
+
+/* Main row ---------------------------------------------------------------- */
+.ai-app-main {
+  flex: 1 1 auto;
+  display: flex;
+  min-height: 0;
+  overflow: hidden;
+}
+
+.ai-app-left,
+.ai-app-right {
+  flex: 0 0 auto;
+  position: relative;               /* anchor the resize handle */
+  background: var(--shell-chrome);
+  /* Vertical scroll only — a file tree with long names must NOT force a
+     horizontal scrollbar on the whole sidebar; rows clip/ellipsis instead. */
+  overflow-y: auto;
+  overflow-x: hidden;
+  display: flex;
+  flex-direction: column;
+}
+.ai-app-left { border-right: 1px solid var(--shell-border); }
+.ai-app-right { border-left: 1px solid var(--shell-border); }
+.ai-app-hidden { display: none !important; }
+
+.ai-app-content {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: auto;
+  display: flex;
+  flex-direction: column;
+}
+
+/* Sidebar tabs ------------------------------------------------------------ */
+.ai-tab-strip {
+  display: flex;
+  gap: 2px;
+  padding: 6px 6px 0;
+  border-bottom: 1px solid var(--shell-border);
+}
+
+.ai-tab {
+  border: 0;
+  background: transparent;
+  padding: 6px 10px;
+  font-size: 12px;
+  color: var(--shell-muted);
+  cursor: pointer;
+  border-bottom: 2px solid transparent;
+}
+.ai-tab:hover { color: var(--shell-fg); }
+.ai-tab.is-active {
+  color: var(--shell-accent);
+  border-bottom-color: var(--shell-accent);
+  font-weight: 600;
+}
+
+.ai-tab-panel { flex: 1 1 auto; overflow-y: auto; overflow-x: hidden; padding: 8px; }
+
+/* Status bar -------------------------------------------------------------- */
+.ai-app-status {
+  flex: 0 0 auto;
+  min-height: 26px;
+  display: flex;
+  align-items: center;
+  padding: 0 12px;
+  font-size: 12px;
+  color: var(--shell-muted);
+  background: var(--shell-chrome);
+  border-top: 1px solid var(--shell-border);
+}
+
+/* Drag-over affordance (app.js toggles body.drag-over) -------------------- */
+body.drag-over::after {
+  content: "Drop to open";
+  position: fixed;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 20px;
+  color: var(--shell-accent);
+  background: rgba(18, 87, 184, 0.08);
+  border: 3px dashed var(--shell-accent);
+  z-index: 100;
+  pointer-events: none;
+}
+
+/* Draggable sidebar resize handle (shim) --------------------------------- */
+.ai-resize-handle {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 6px;
+  cursor: col-resize;
+  z-index: 20;
+}
+.ai-resize-handle:hover { background: rgba(18, 87, 184, 0.25); }
+.ai-resize-left { right: -3px; }
+.ai-resize-right { left: -3px; }
+
+/* Session Files tab ------------------------------------------------------- */
+.files-list { padding: 6px; height: 100%; overflow: auto; }
+.files-list { padding: 8px 6px; height: 100%; overflow: auto; display: flex; flex-direction: column; gap: 4px; }
+.files-list .file-item {
+  display: grid;
+  grid-template-columns: 20px 1fr;
+  grid-template-rows: auto auto;
+  column-gap: 8px; align-items: center;
+  width: 100%; text-align: left; border: 1px solid transparent; border-radius: 7px;
+  padding: 8px 10px; background: none; cursor: pointer; color: inherit;
+}
+.files-list .file-item::before {
+  content: "\1F4C4";                     /* page emoji as a lightweight doc icon */
+  grid-row: 1 / span 2; font-size: 15px; opacity: .7; line-height: 1;
+}
+.files-list .file-item:hover { background: var(--shell-hover); border-color: var(--shell-border); }
+.files-list .file-item.is-current { background: rgba(18,87,184,.10); border-color: var(--shell-accent); }
+.files-list .file-name { grid-column: 2; font-size: 13px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.files-list .file-path { grid-column: 2; font-size: 11px; color: var(--shell-muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+/* Share-file consent dialog (Help -> Share file) -------------------------- */
+.share-overlay {
+  position: fixed; inset: 0; z-index: 200;
+  display: flex; align-items: center; justify-content: center;
+  background: rgba(0,0,0,.35);
+}
+.share-dialog {
+  width: min(480px, 92vw); background: var(--shell-bg);
+  border: 1px solid var(--shell-border); border-radius: 10px;
+  padding: 18px 20px; box-shadow: 0 12px 40px rgba(0,0,0,.25);
+}
+.share-dialog h3 { margin: 0 0 8px; font-size: 16px; }
+.share-disclosure { margin: 0 0 12px; font-size: 13px; color: var(--shell-muted); }
+.share-consent { display: flex; align-items: flex-start; gap: 8px; font-size: 13px; cursor: pointer; }
+.share-actions { margin-top: 14px; display: flex; justify-content: flex-end; gap: 10px; }
+.share-actions button { padding: 6px 14px; }
+.share-actions button:disabled { opacity: .5; cursor: not-allowed; }
+.share-result { margin: 10px 0 0; font-size: 12px; color: var(--shell-muted); min-height: 1em; }
+
+/* Print: show only the converted document (printDocument adds body.printing-doc). */
+@media print {
+  body.printing-doc .ai-app-menu,
+  body.printing-doc .ai-app-left,
+  body.printing-doc .ai-app-right,
+  body.printing-doc .ai-app-status,
+  body.printing-doc #open-bar,
+  body.printing-doc .viewer-toolbar,
+  body.printing-doc #doc-toolbar,
+  body.printing-doc #progress { display: none !important; }
+  body.printing-doc #output { overflow: visible !important; height: auto !important; border: 0 !important; margin: 0 !important; }
+  body.printing-doc .ai-app-main { display: block !important; }
+}
+
+/* Inline document preview (vendored renderSysdocHtml) — page framing/centering.
+   Copied from file_storage style.css so converter HTML (pptx/docx slides) renders
+   framed + fit-to-width in the remote_ws content pane (no iframe). */
+.fs-doc { width: 100%; }
+.fs-doc-body { width: 100%; box-sizing: border-box; padding: 10px 0; }
+.fs-doc-page { margin: 18px auto; background: #fff; box-shadow: 0 1px 6px rgba(0,0,0,.18); border: 1px solid var(--shell-border, #d8dce1); border-radius: 2px; overflow: hidden; position: relative; }
+/* a FLOWING (continuous) document page wider than the pane - a wide table or figure of a docx/htm twin - is not
+   clipped: it overflows its page, and the preview pane (#ws-prevbox, overflow:auto) gets a horizontal scrollbar
+   at its bottom edge (always visible; a scrollbar on the page itself sat at the end of a 100-screen document).
+   Paged slides / pdf pages keep the clip (their scaled content must not leak). */
+.fs-doc-page:has(> .docx-continuous) { overflow: visible; }
+.fs-doc-body:has(.docx-continuous) { width: max-content; min-width: 100%; }
+.fs-doc-page:first-child { margin-top: 6px; }
+.fs-doc-page > * { height: auto; }
+.fs-doc-status { padding: 24px; text-align: center; color: var(--shell-muted, #6b7076); font-size: 13px; }
+
+/* Converted EMAIL (.msg/.rtf → html) rendered through the sysdoc .fs-doc path:
+   Word emails carry 100+ fixed width="NNN" attrs + nowrap cells + nested tables
+   that overflow the pane (the .fs-doc-page frame clips them → content cut off,
+   no side margins). Force the email block + its tables/cells/images to FIT the
+   pane and wrap, overriding the inline presentational widths. Scoped to
+   .msg-email so only the email content is affected (slides/docx pages unchanged). */
+.fs-doc .msg-email { max-width: 100%; width: 900px; margin: 0 auto; padding: 14px 18px; box-sizing: border-box;
+  color: #222; font-size: 14px; line-height: 1.5; word-break: break-word; overflow-x: auto; }
+.fs-doc .msg-email table { max-width: 100% !important; width: auto !important; table-layout: auto !important; }
+.fs-doc .msg-email td, .fs-doc .msg-email th { max-width: 100% !important; white-space: normal !important;
+  word-break: break-word; overflow-wrap: anywhere; }
+.fs-doc .msg-email img { max-width: 100% !important; height: auto !important; cursor: zoom-in; }
+/* An image still waiting for its freshly-converted bytes (first-time convert:
+   the asset write can trail the page frame by tens of ms). Suppress the broken-
+   image glyph and show a faint pulsing placeholder so it reads as "loading",
+   not "broken", during the brief retry window. Cleared on successful load. */
+.ws-img-loading { color: transparent !important;
+  background: color-mix(in srgb, var(--border, #3f4147) 40%, transparent) !important;
+  border-radius: 3px; min-width: 24px; min-height: 16px;
+  animation: ws-img-pulse 1s ease-in-out infinite; }
+@keyframes ws-img-pulse { 0%, 100% { opacity: .4; } 50% { opacity: .75; } }
+.fs-doc .msg-email [width] { max-width: 100% !important; }
+.fs-doc .msg-email [nowrap] { white-space: normal !important; }
+.fs-doc .msg-email pre { white-space: pre-wrap; word-wrap: break-word; }
+/* The email's page frame should let content flow (not clip) + not force a
+   fixed page height, since an email is a single flowing doc, not a scaled page. */
+.fs-doc-page:has(.msg-email) { overflow: visible; }
+
+
+/* File-preview SOURCE pane: the vendored CodeMirror editor. CM defaults to a
+ * fixed 300px box with its OWN horizontal scroller; pin it to fill the pane and
+ * suppress the horizontal scrollbar (lineWrapping:true makes it unnecessary and
+ * the stray x-scroll was the "unnecessary horizontal scroll" in the source). */
+#ws-src { overflow: hidden; }
+#ws-src .CodeMirror { height: 100%; width: 100%; font-size: 12px; }
+#ws-src .CodeMirror-scroll { overflow-x: hidden !important; }
+#ws-src .CodeMirror-hscrollbar { display: none !important; }
+#ws-src .CodeMirror pre.CodeMirror-line,
+#ws-src .CodeMirror pre.CodeMirror-line-like { white-space: pre-wrap !important; word-break: break-word; }
+
+
+/* AppUITree row layout — vendored from pylon/appui/assets/styles/ui-components.css
+   so the filetree aligns on the AppForge pod (which has no platform CSS). A FIXED
+   twisty width + icon width means a FILE (no disclosure arrow) and a FOLDER (with
+   arrow) in the same folder have their icons at the SAME x position. Without
+   these rules the twisty collapses to zero width for leaves and file icons shift
+   left of folder icons. Keep in sync with the platform ui-components.css. */
+.tree-row { display: flex; align-items: center; min-width: 0; gap: 4px; min-height: 24px; padding-right: 6px; border-radius: 3px; color: var(--text-primary, #ccc); cursor: pointer; }
+.tree-row:hover { background: var(--bg-hover, #2a2d2e); }
+.tree-row.active { background: var(--accent-bg, rgba(79, 195, 247, .14)); color: var(--text-primary, #fff); }
+.tree-row .twisty { flex: 0 0 10px; width: 10px; text-align: center; color: var(--text-muted, #888); font-size: 10px; }
+.tree-row .tree-icon { flex: 0 0 18px; width: 18px; text-align: center; line-height: 1; }
+.tree-row .tree-name { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* Drag/drop affordance — the drop TARGET row (updates as the cursor moves over
+   each folder) + the row being dragged. Canonical: pylon/appui/src/shell/styles.css. */
+.tree-row.drag-over { background: var(--accent-bg, rgba(79, 195, 247, .14)); outline: 2px solid var(--accent, #4fc3f7); outline-offset: -2px; border-radius: 3px; }
+.tree-row.dragging { opacity: .4; }
+.tree-children { overflow: hidden; }
+
+/* Shared AppUI status-log button (bottom-right of the status bar) + text. */
+.aui-status-text { font-size: 11px; color: var(--shell-muted, #949ba4); padding: 2px 8px; }
+.aui-status-log-btn { border: 0; background: transparent; cursor: pointer; font-size: 13px;
+  padding: 2px 8px; border-radius: 4px; color: inherit; }
+.aui-status-log-btn:hover { background: var(--shell-hover, rgba(0,0,0,.08)); }
+
+/* Shared AppUI toast (warnings/errors) - transient, top-right. */
+.aui-toast-host { position: fixed; bottom: 44px; left: 50%; transform: translateX(-50%);
+  z-index: 2147483600; display: flex; flex-direction: column; align-items: center;
+  gap: 8px; pointer-events: none; }
+.aui-toast { pointer-events: auto; max-width: 360px; padding: 9px 13px; border-radius: 8px;
+  font-size: 13px; color: #fff; box-shadow: 0 4px 16px rgba(0,0,0,.28);
+  opacity: 0; transform: translateY(6px); transition: opacity .2s, transform .2s; }
+.aui-toast.is-shown { opacity: 1; transform: none; }
+.aui-toast-info { background: #334155; }
+.aui-toast-success { background: #2e7d32; }
+.aui-toast-warn { background: #b26a00; }
+.aui-toast-error { background: #b1232a; }

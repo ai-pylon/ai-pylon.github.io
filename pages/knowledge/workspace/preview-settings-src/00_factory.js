@@ -1,0 +1,2 @@
+export function createPreviewSettings(host) {
+  const { esc, status, state, BASE, _rendererDefaults, _rendererDefault, _applicablePreviewers, _defaultPreviewer, _previewerOpts, _urlBool, _urlTemplate, _credAlwaysConfirm, _netrcIdentityPref, commonHidden, guestHidden, _setRendererDefault, _setPreviewerOpt, _rememberPreviewer, previewFile, _setCredAlwaysConfirm, _setNetrcIdentityPref, renderWorkspace, _ls, _dlgOpen } = host;

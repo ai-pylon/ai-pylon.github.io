@@ -1,0 +1,109 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <title>workspace action-surfaces QA</title>
+</head>
+<body>
+<!-- Hermetic BROWSER QA for NEXT4 #14: declared workspace_surfaces of
+     kind:file_handler + kind:action are folded into the Open-with menu. Loads
+     the REAL built app.js (stubbing only the load-time browser-shell globals),
+     then drives window.RemoteWsFileSurfaceTargets(ctx, catalog) — the exported
+     pure builder — with a stub surface catalog and asserts the right entries are
+     produced (ext-matched file_handler, on:file action, ext-filtered via
+     accepts). Also asserts RemoteWsSurfaceInvoke is exported. No backend. -->
+<div id="host"></div>
+<pre id="report">running…</pre>
+<script>
+window.AppUIStorage = window.AppUIStorage || {
+  _m: {}, getJSON: function (k, d) { return (k in this._m) ? this._m[k] : (d || {}); },
+  setJSON: function (k, v) { this._m[k] = v; }
+};
+window.AppUI = window.AppUI || { toast: function () {} };
+window.EventSource = window.EventSource || function () { return { addEventListener: function(){}, close: function(){} }; };
+</script>
+<script src="../app.js" onerror="window.__APP_LOAD_ERR=1"></script>
+<script>
+(function () {
+  // A stub surface catalog (the shape workspace.surfaces / GET /v1/ws/surfaces
+  // returns), with a file_handler for .elxl, a file action (no accepts), and a
+  // file action restricted via accepts to .md — so we can assert ext filtering.
+  var CAT = { ok: true, by_kind: {
+    file_handler: [
+      { kind: "file_handler", app_id: "vendor/cpi", ext: [".elxl", ".elxc"],
+        action: "convert", op: "vendor/cpi.convert", label: "Open in CPI", icon: "📘" }
+    ],
+    action: [
+      { kind: "action", app_id: "demo/x", id: "x.any", label: "Any-file action",
+        op: "demo/x.any", on: "file" },
+      { kind: "action", app_id: "demo/y", id: "y.mdonly", label: "MD-only action",
+        op: "demo/y.mdonly", on: "file", accepts: [".md"] },
+      { kind: "action", app_id: "platform/downloader", id: "download-here",
+        label: "Download a URL here…", op: "platform/downloader.fetch", on: "folder" }
+    ],
+    panel: [], tree_root: []
+  }};
+  function labels(ctx) {
+    var t = (window.RemoteWsFileSurfaceTargets || function () { return []; })(ctx, CAT) || [];
+    return t.map(function (x) { return x.label; });
+  }
+  window.__qa = {
+    appLoadErr: function () { return !!window.__APP_LOAD_ERR; },
+    hasBuilder: function () { return typeof window.RemoteWsFileSurfaceTargets === "function"; },
+    hasInvoke: function () { return typeof window.RemoteWsSurfaceInvoke === "function"; },
+    // Open-with targets for an .elxl file (CPI handler + the any-file action,
+    // but NOT the md-only action, and NOT the folder action).
+    elxlLabels: function () { return JSON.stringify(labels({ ext: "elxl", name: "x.elxl", path: "/r/x.elxl" })); },
+    // Open-with targets for a .md file (the any-file action + the md-only action;
+    // NOT the .elxl file_handler).
+    mdLabels: function () { return JSON.stringify(labels({ ext: "md", name: "n.md", path: "/r/n.md" })); },
+    // #13: the per-link index-state badge. Stub window.__wsLinkState, then run
+    // the exported _decorateLinkChild on a link child and read back the badge.
+    hasDecorator: function () { return typeof window._decorateLinkChild === "function"; },
+    badgeFor: function (state) {
+      try {
+        window.__wsLinkState = { ebb: { name: "ebb", code: true, role: "code",
+                                        state: state, nodes: 10, vectors: (state === "embedded" ? 10 : (state === "symbols" ? 4 : 0)) } };
+        var ch = { name: "ebb", data: {} };
+        window._decorateLinkChild(ch, { name: "ebb", target: "vfs://ssh://h/repo/ebb", refKind: "ssh" });
+        return JSON.stringify({ badge: ch.iconBadge || "", cls: ch.iconBadgeClass || "",
+                                role: ch.data.role || "", linkState: ch.data.linkState || "",
+                                title: ch.title || "" });
+      } catch (e) { return JSON.stringify({ err: String(e) }); }
+    }
+  };
+})();
+</script>
+<script>
+(function () {
+  var lines = [];
+  function ok(name, cond, extra) { lines.push((cond ? "PASS " : "FAIL ") + name + ((!cond && extra) ? ("  :: " + extra) : "")); return !!cond; }
+  function run() {
+    var all = true;
+    try {
+      all &= ok("app.js loaded without a load error", !window.__qa.appLoadErr());
+      all &= ok("#14 RemoteWsFileSurfaceTargets exported", window.__qa.hasBuilder());
+      all &= ok("#14 RemoteWsSurfaceInvoke exported", window.__qa.hasInvoke());
+      if (window.__qa.hasBuilder()) {
+        var el = window.__qa.elxlLabels();
+        all &= ok("#14 .elxl shows the CPI file_handler", el.indexOf("Open in CPI") >= 0, el);
+        all &= ok("#14 .elxl shows the any-file action", el.indexOf("Any-file action") >= 0, el);
+        all &= ok("#14 .elxl does NOT show the md-only action", el.indexOf("MD-only action") < 0, el);
+        all &= ok("#14 .elxl does NOT show the folder action", el.indexOf("Download a URL here") < 0, el);
+        var md = window.__qa.mdLabels();
+        all &= ok("#14 .md shows the md-only action (accepts matched)", md.indexOf("MD-only action") >= 0, md);
+        all &= ok("#14 .md shows the any-file action", md.indexOf("Any-file action") >= 0, md);
+        all &= ok("#14 .md does NOT show the .elxl file_handler", md.indexOf("Open in CPI") < 0, md);
+      }
+    } catch (e) {
+      lines.push("FAIL threw: " + (e && e.message || e));
+      all = false;
+    }
+    lines.push("RESULT: " + (all ? "PASS" : "FAIL"));
+    document.getElementById("report").textContent = lines.join("\n");
+  }
+  setTimeout(run, 50);
+})();
+</script>
+</body>
+</html>

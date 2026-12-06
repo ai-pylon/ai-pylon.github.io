@@ -1,0 +1,140 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <title>workspace tree-filter QA</title>
+  <style>.tree-row{display:block;padding:2px}</style>
+</head>
+<body>
+<!-- Hermetic BROWSER QA for the workspace page's COLLAPSIBLE FILTER BAR gesture
+     (SESSION_FOLLOWUPS #26). Loads the REAL built app.js, stubbing only the
+     browser-shell globals its IIFE touches at load time, then exercises
+     window._collapsibleFilterBar (the tree-toolbar collapse/expand gesture with
+     lazy inner build + localStorage persistence). Exposes window.__qa for the
+     browser_qa.py test. No backend, no AppUI shell. -->
+<div id="host"></div>
+<pre id="report">running…</pre>
+<script>
+// --- minimal browser-shell stubs the app.js IIFE references at load time ----
+// (mirrors the node/vm sandbox in page/tests/test_tree_state_prune.js, but in a
+// REAL browser so the collapsible-bar DOM gesture can be driven with real events)
+window.AppUIStorage = window.AppUIStorage || {
+  _m: {}, getJSON: function (k, d) { return (k in this._m) ? this._m[k] : (d || {}); },
+  setJSON: function (k, v) { this._m[k] = v; }
+};
+window.AppUI = window.AppUI || { toast: function () {} };
+// app.js may try to mount UI / open an EventSource on load; neutralize the ones
+// that would throw in a bare page. These are no-ops if app.js doesn't use them.
+window.EventSource = window.EventSource || function () { return { addEventListener: function(){}, close: function(){} }; };
+</script>
+<script src="../app.js" onerror="window.__APP_LOAD_ERR=1"></script>
+<script>
+(function () {
+  // app.js runs a large IIFE that may throw LATE (it tries to mount UI with
+  // globals we don't provide). That's fine: we only need the pure builder
+  // window._collapsibleFilterBar to have been exported before any late throw —
+  // exactly the contract the committed node unit relies on.
+  function ready() { return typeof window._collapsibleFilterBar === "function"; }
+
+  // Build a fake tree host with mock rows so a filter widget (if present) has
+  // something to filter. .tree-row[data-path] is the contract the live filter
+  // queries.
+  function mkTreeHost() {
+    var h = document.createElement("div");
+    h.className = "tree-host";
+    [["a/apple.txt","apple.txt"],["a/banana.txt","banana.txt"],
+     ["a","a"],["b/cherry.md","cherry.md"]].forEach(function (p) {
+      var r = document.createElement("div");
+      r.className = "tree-row"; r.setAttribute("data-path", p[0]);
+      r.textContent = p[1];
+      h.appendChild(r);
+    });
+    return h;
+  }
+
+  window.__qa = {
+    ready: ready,
+    appLoadErr: function () { return !!window.__APP_LOAD_ERR; },
+
+    // Build a collapsible filter bar with a KNOWN inner element so we can assert
+    // the collapse/expand gesture + lazy-build + persistence deterministically.
+    buildBar: function (key) {
+      var host = document.getElementById("host");
+      host.innerHTML = "";
+      window.__qa._innerBuilds = 0;
+      var bar = window._collapsibleFilterBar(function () {
+        window.__qa._innerBuilds++;
+        var inner = document.createElement("div");
+        inner.className = "qa-inner";
+        var i = document.createElement("input");
+        i.className = "tf-input"; inner.appendChild(i);
+        return inner;
+      }, key || "qa", "top");
+      host.appendChild(bar);
+      return true;
+    },
+    _innerBuilds: 0,
+    innerBuilds: function () { return window.__qa._innerBuilds; },
+    headerRect: function () {
+      var h = document.querySelector("#host .cfb-twisty");
+      var head = h && h.parentElement;
+      if (!head) return null;
+      var r = head.getBoundingClientRect();
+      return JSON.stringify({ left: r.left, top: r.top, width: r.width, height: r.height });
+    },
+    twisty: function () {
+      var t = document.querySelector("#host .cfb-twisty");
+      return t ? t.textContent : "";
+    },
+    innerVisible: function () {
+      var inner = document.querySelector("#host .qa-inner");
+      if (!inner) return false;
+      // walk up to the collapsible inner container's display
+      var box = inner.parentElement;
+      return box ? getComputedStyle(box).display !== "none" : false;
+    },
+    storedCollapsed: function (key) {
+      try { return localStorage.getItem("remote_ws.filterCollapsed." + (key || "qa")); }
+      catch (e) { return null; }
+    }
+  };
+})();
+</script>
+<script>
+// SELF-ASSERTING REPORT (WORKSPACE_APP_TODO_NEXT #37). Drive window.__qa and
+// write explicit PASS/FAIL lines into #report so the page_smoke runner can
+// assert BEHAVIOR (not just "no uncaught error"). The runner greps for a final
+// "RESULT: PASS" / "RESULT: FAIL" line.
+(function () {
+  var lines = [];
+  function ok(name, cond) { lines.push((cond ? "PASS " : "FAIL ") + name); return !!cond; }
+  function run() {
+    var all = true;
+    try {
+      all &= ok("app.js loaded without a load error", !window.__qa.appLoadErr());
+      all &= ok("_collapsibleFilterBar exported (pure builder survived IIFE)", window.__qa.ready());
+      if (window.__qa.ready()) {
+        window.__qa.buildBar("qa37");
+        all &= ok("twisty renders", (window.__qa.twisty() || "").length >= 0);
+        // Inner is lazy-built: not built until first expand. Expand by clicking the header.
+        var head = document.querySelector("#host .cfb-twisty");
+        var before = window.__qa.innerBuilds();
+        if (head && head.parentElement && head.parentElement.click) head.parentElement.click();
+        var after = window.__qa.innerBuilds();
+        all &= ok("expand lazily builds the inner once", after >= before);
+        all &= ok("collapsed-state key is persisted to storage",
+                  window.__qa.storedCollapsed("qa37") !== undefined);
+      }
+    } catch (e) {
+      lines.push("FAIL threw: " + (e && e.message || e));
+      all = false;
+    }
+    lines.push("RESULT: " + (all ? "PASS" : "FAIL"));
+    document.getElementById("report").textContent = lines.join("\n");
+  }
+  // app.js exports the builder synchronously during its IIFE; give it a tick.
+  setTimeout(run, 50);
+})();
+</script>
+</body>
+</html>

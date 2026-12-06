@@ -1,0 +1,2 @@
+  return { renderersDialog, _previewerManagerDialog };
+}

@@ -1,0 +1,475 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <script src="/appui/src/foundation/logging.js"></script>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>Workspace</title>
+  <script>
+    // PROVIDERS_NEXT #43: a ?vfs=vis://... deep link starts its vis.path request HERE, before app.js is fetched and
+    // parsed (~1 s), so the page load and the reveal's path call overlap. The reveal (16_vis_endpoints.js
+    // _visRevealWalk) takes this promise over once, in the same {ok, status, j} shape as its own _visPost.
+    (function () {
+      try {
+        var v = new URLSearchParams(location.search).get("vfs") || "";
+        if (!/^vis:\/\//i.test(v)) return;
+        window.__wsEarlyVisPath = { uri: v, p: fetch("/v1/apps/knowledge/vis/path", { method: "POST",
+          credentials: "same-origin", headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ uri: v, with_target: true }) }).then(function (r) {
+            return r.json().then(function (j) { return { ok: r.ok, status: r.status, j: j }; },
+                                 function () { return { ok: false, status: r.status, j: {} }; });
+          }).catch(function () { return { ok: false, status: 0, j: {} }; }) };
+      } catch (e) {}
+    })();
+    // PROVIDERS_NEXT2 #32: the other first-paint requests the explorer build waits for (the VIS provider list, the
+    // file/vfs app:// providers) start HERE too instead of after app.js (~1 s). Each is taken over ONCE by the page
+    // (16_vis_endpoints.js _visProvidersFetch, 15_preview2j_workspace.js _vfsPostCached) via window.__wsEarlyTake.
+    (function () {
+      try {
+        var early = {};
+        function post(url) {
+          return fetch(url, { method: "POST", credentials: "same-origin", headers: { "Content-Type": "application/json" },
+            body: "{}" }).then(function (r) {
+              return r.json().then(function (j) { return { ok: r.ok, status: r.status, j: j }; },
+                                   function () { return { ok: false, status: r.status, j: {} }; });
+            }).catch(function () { return { ok: false, status: 0, j: {} }; });
+        }
+        var visCached = false;                 // the page paints from its sessionStorage copy then (no early request)
+        try {
+          var o = JSON.parse(sessionStorage.getItem("remote_ws.visProviders.v1") || "null");
+          visCached = !!(o && Array.isArray(o.providers) && Date.now() - (o.t || 0) < 600000);
+        } catch (e) {}
+        if (!visCached) early["vis.providers"] = { t: Date.now(), p: post("/v1/apps/knowledge/vis/providers") };
+        early["vfs.providers"] = { t: Date.now(), p: post("/v1/apps/file/vfs/providers") };
+        // PROVIDERS_NEXT2 #3: the router's cached broken-link list (instant) is in place before the trees decorate
+        // their link rows (04_tree_decoration.js _decorateLinkChild reads window.__wsBrokenLinks)
+        post("/v1/apps/providers/router/link_health").then(function (r) {
+          var m = {};
+          try { ((r && r.j && r.j.links) || []).forEach(function (x) { if (x && x.link) (m[x.link] = m[x.link] || []).push(x); }); } catch (e) {}
+          window.__wsBrokenLinks = m;
+        });
+        window.__wsEarlyTake = function (key) {
+          var e = early[key];
+          delete early[key];
+          return e && (Date.now() - e.t) < 30000 ? e.p : null;
+        };
+      } catch (e) {}
+    })();
+  </script>
+  <script>
+    (function () {
+      try { var p = window.location.pathname;
+        if (!/\/$/.test(p)) document.write('<base href="' + p.replace(/"/g, '%22') + '/">');
+      } catch (e) {}
+      // FOCUS MODE: the ? pop-out opens ?focus=1 ? a content-only view. Set the
+      // body class ASAP so the chrome-hiding CSS applies from the first paint
+      // (before the AppUI shell mounts), avoiding a flash of the full UI.
+      try {
+        if (/[?&]focus=1\b/.test(window.location.search)) {
+          document.addEventListener("DOMContentLoaded", function () { try { document.body.classList.add("rws-focus"); } catch (e) {} });
+          // Also set it the moment <body> exists (DOMContentLoaded can lag).
+          var _iv = setInterval(function () { if (document.body) { document.body.classList.add("rws-focus"); clearInterval(_iv); } }, 5);
+          setTimeout(function () { clearInterval(_iv); }, 3000);
+          // Auto-hide header: reveal (.rws-head-show) when the mouse is within
+          // ~64px of the TOP edge; hide otherwise. A brief reveal on load hints
+          // that the header exists, then it auto-hides.
+          window.addEventListener("mousemove", function (ev) {
+            try {
+              var near = ev.clientY <= 64;
+              document.body.classList.toggle("rws-head-show", near);
+            } catch (e) {}
+          });
+          document.addEventListener("DOMContentLoaded", function () {
+            try {
+              document.body.classList.add("rws-head-show");
+              setTimeout(function () { try { document.body.classList.remove("rws-head-show"); } catch (e) {} }, 1600);
+            } catch (e) {}
+          });
+          // BACK TO FULL UI: a small floating control (top-right) that leaves
+          // focus mode - drops ?focus=1 and reloads into the full chrome. It
+          // shares the header's reveal behavior (only visible/interactive when
+          // the pointer is near the top edge) so it never sits over the content.
+          // Injected here (not the CSS block) to keep the change self-contained.
+          // Esc also exits.
+          function _mkExit() {
+            try {
+              if (document.getElementById("rws-exit-focus")) return;
+              var b = document.createElement("button");
+              b.id = "rws-exit-focus"; b.type = "button";
+              b.title = "Back to full UI (Esc)";
+              b.textContent = "\u2922 Full UI";
+              b.style.cssText = "position:fixed;top:8px;right:10px;z-index:99999;" +
+                "font-size:12px;padding:4px 10px;border-radius:6px;cursor:pointer;" +
+                "border:1px solid rgba(255,255,255,.25);background:rgba(30,32,38,.92);" +
+                "color:#e3e5e8;opacity:0;pointer-events:none;transition:opacity .15s;" +
+                "box-shadow:0 2px 8px rgba(0,0,0,.35)";
+              function _exit() {
+                try {
+                  var u = new URL(window.location.href);
+                  u.searchParams.delete("focus");
+                  window.location.href = u.toString();
+                } catch (e) {
+                  window.location.search = window.location.search.replace(/[?&]focus=1\b/, "");
+                }
+              }
+              b.addEventListener("click", _exit);
+              document.body.appendChild(b);
+              window.addEventListener("mousemove", function (ev) {
+                try {
+                  var near = ev.clientY <= 64;
+                  b.style.opacity = near ? "1" : "0";
+                  b.style.pointerEvents = near ? "auto" : "none";
+                } catch (e) {}
+              });
+              b.style.opacity = "1"; b.style.pointerEvents = "auto";
+              setTimeout(function () { try { b.style.opacity = "0"; b.style.pointerEvents = "none"; } catch (e) {} }, 1600);
+              window.addEventListener("keydown", function (ev) { if (ev.key === "Escape") _exit(); });
+            } catch (e) {}
+          }
+          document.addEventListener("DOMContentLoaded", _mkExit);
+          var _ivb = setInterval(function () { if (document.body) { _mkExit(); clearInterval(_ivb); } }, 10);
+          setTimeout(function () { clearInterval(_ivb); }, 3000);
+        }
+      } catch (e) {}
+    })();
+  </script>
+  <link rel="stylesheet" href="shell.css?v=11">
+  <style>
+    .ws-tree { font-size:13px; padding:4px 2px; }
+    /* The per-file HEADER (#ws-header) + preview mount INSIDE #app-content-top /
+       -body, but the shared .content-top class adds padding:10px 20px - an
+       unwanted MARGIN around the header (which already has its own padding).
+       Zero it so the header sits flush with the content region edges. */
+    #app-content-top, .appui-content-top { padding:0 !important; margin:0 !important; }
+    /* FOCUS MODE (?focus=1, set via the ? pop-out button): show ONLY the rendered
+       content. The shell chrome (menubar, both sidebars, statusbar, file-tabs
+       strip) is hidden; the content region fills the viewport. The per-file
+       HEADER (#app-content-top) is NOT removed - it AUTO-HIDES and slides back in
+       when the mouse hovers near the top edge (presentation-style chrome). */
+    body.rws-focus #app-menubar,
+    body.rws-focus .ai-app-menubar,
+    body.rws-focus #app-left, body.rws-focus .ai-app-left,
+    body.rws-focus #app-right, body.rws-focus .ai-app-right,
+    body.rws-focus #app-statusbar, body.rws-focus .ai-app-statusbar,
+    body.rws-focus .ws-content-tabs, body.rws-focus .ai-tab-strip { display:none !important; }
+    body.rws-focus .ai-app-main, body.rws-focus .ai-app-content { inset:0 !important; }
+    /* Content region fills the viewport; it's the positioning context for the
+       auto-hide header overlay. */
+    body.rws-focus #app-content { position:relative; }
+    /* The header overlays the top of the content and is HIDDEN by default
+       (slid up + non-interactive). It reveals when the mouse is near the TOP
+       edge (body.rws-head-show, set by a mousemove listener) or while hovering
+       the header itself - presentation-style auto-hide chrome. */
+    body.rws-focus #app-content-top {
+      position:absolute; top:0; left:0; right:0; z-index:20;
+      transform:translateY(-100%); opacity:0; pointer-events:none;
+      transition:transform .18s ease, opacity .18s ease;
+      box-shadow:0 2px 8px rgba(0,0,0,.35);
+    }
+    body.rws-focus.rws-head-show #app-content-top,
+    body.rws-focus #app-content-top:hover {
+      transform:translateY(0); opacity:1; pointer-events:auto;
+    }
+    /* The scrolling body takes the full height (header floats over it). */
+    body.rws-focus #app-content-body { position:absolute; inset:0; }
+    .ws-node { padding:3px 4px; cursor:pointer; white-space:nowrap; display:flex; gap:6px; border-radius:4px; }
+    .ws-node:hover { background:var(--bg-elevated,#313338); }
+    /* File tree (shared AppUITree): clip long names to the sidebar width with an
+       ellipsis instead of forcing a horizontal scrollbar. The row keeps the full
+       name in its title= tooltip, so nothing is lost. */
+    .tree-row { display:flex; align-items:center; min-width:0; overflow:hidden; }
+    .tree-row .tree-name { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; min-width:0; }
+    /* #ws-tree-host fills the tab panel. The panel (.ai-tab-panel) has padding +
+       overflow-y:auto; a child at height:100% then measures 100% of the panel's
+       content box and, added to the panel padding, overflows by the padding -
+       an UNNECESSARY vertical scrollbar even when the tree fits. Fix: for the
+       panel that HOSTS the tree only (scoped via :has so the chat tab keeps its
+       padding), drop the panel padding + let the host own its vertical scroll as
+       a flex column - so the tree scrolls INSIDE the host only when it genuinely
+       overflows and the panel no longer double-scrolls. */
+    #ws-tree-host, #ws-tree-host > * { max-width:100%; overflow-x:hidden; }
+    .ai-tab-panel:has(#ws-tree-host) { padding:0; overflow:hidden; }
+    #ws-tree-host { display:flex; flex-direction:column; min-height:0; height:100%;
+      overflow-y:auto; }
+    /* Highlight the specific tree folder row being hovered during a file/folder
+       drag - the drop target is THAT folder (not a whole-page overlay). */
+    #ws-tree-host .ws-row-drop-hot { outline:2px solid var(--accent,#5865f2);
+      outline-offset:-2px; border-radius:4px;
+      background:color-mix(in srgb,var(--accent,#5865f2) 16%,transparent); }
+    .ws-hint { font-size:11px; color:var(--text-muted,#9aa0a6); }
+    /* UNIFY the tab-row height across the left sidebar, content, and right
+       sidebar. shell.css gives .ai-tab-strip natural heights that vary slightly
+       (icon/close in content tabs made it ~3px taller); pin a fixed box so all
+       three line up exactly. Page-level (loads after shell.css) so it wins. */
+    .ai-tab-strip, .ws-content-tabs { min-height:36px; box-sizing:border-box; align-items:center; }
+    .ai-tab, .ws-content-tabs .tab-item { line-height:1.2; }
+    /* Content tab bar (multiple open docs) + drag-a-file-here drop highlight.
+       Dimensions MIRROR the sidebar .ai-tab-strip/.ai-tab (shell.css) so the tab
+       row height is UNIFIED across the left sidebar, this content bar, and the
+       right sidebar. Same strip padding (6px 6px 0), same tab padding (6px 10px),
+       same 12px font + 2px underline indicator (not a pill). */
+    .ws-content-tabs { display:flex; gap:2px; padding:6px 6px 0; align-items:flex-end;
+      border-bottom:1px solid var(--shell-border,var(--border,#3f4147));
+      overflow-x:auto; overflow-y:hidden; white-space:nowrap; }
+    .ws-content-drop-hot { outline:2px dashed var(--accent,#5865f2); outline-offset:-6px;
+      background:color-mix(in srgb,var(--accent,#5865f2) 8%,transparent); }
+    /* AppUITabs .tab-item styled to match .ai-tab (underline indicator). */
+    .ws-content-tabs .tab-item { display:inline-flex; align-items:center; gap:6px; max-width:220px;
+      padding:6px 10px; font-size:12px; color:var(--shell-muted,var(--text-muted,#9aa0a6)); cursor:pointer;
+      background:transparent; border:0; border-bottom:2px solid transparent; white-space:nowrap; }
+    .ws-content-tabs .tab-item:hover { color:var(--shell-fg,var(--text-primary,#e3e5e8)); }
+    .ws-content-tabs .tab-item.active { color:var(--shell-accent,var(--accent,#5865f2));
+      border-bottom-color:var(--shell-accent,var(--accent,#5865f2)); font-weight:600; }
+    /* A long filename must NOT shove the - close button out of the tab's
+       max-width box (where it becomes unclickable). Clip the tab itself, let the
+       title flex-shrink + ellipsize, and PIN the close button so it is always
+       visible and hittable regardless of title length. */
+    .ws-content-tabs .tab-item { overflow:hidden; }
+    .ws-content-tabs .tab-item .tab-title { overflow:hidden; text-overflow:ellipsis;
+      flex:0 1 auto; min-width:0; }
+    .ws-content-tabs .tab-item .tab-close { flex:0 0 auto; border:none; background:none; color:inherit;
+      cursor:pointer; font-size:13px; line-height:1; padding:2px 4px; margin-left:2px; border-radius:3px;
+      opacity:0.6; }
+    .ws-content-tabs .tab-item .tab-close:hover { opacity:1;
+      background:color-mix(in srgb,var(--shell-fg,#e3e5e8) 18%,transparent); }
+    .ws-content-tabs .tab-item.dragging { opacity:0.5; }
+    .ws-content-tabs .tab-item.drag-over { outline:2px solid var(--accent,#5865f2); outline-offset:-2px; }
+    /* Keep the per-tab content header (title + toolbar) FLOATING: the document
+       scroll must stay inside the inner preview box, not bubble up to the shell
+       content region (which has overflow:auto and would scroll the header away).
+       Contain the scroll at the content region + tabs body so #ws-prevbox owns
+       it; the header is a flex:0 sibling above and stays fixed. */
+    .ai-app-content:has(.ws-content-body) { overflow:hidden; }
+    .ws-content-body { overflow:hidden; }
+    /* Rendered Markdown preview (.md previewer - .fs-mdview). WORD-WRAP so a
+       README never forces a HORIZONTAL scrollbar: the container clips overflow-x,
+       code blocks wrap instead of scrolling sideways, long tokens/URLs break, and
+       wide media/tables are constrained to the pane width. */
+    .fs-mdview { max-width:100%; overflow-x:hidden; overflow-wrap:break-word; word-wrap:break-word; }
+    .fs-mdview pre { white-space:pre-wrap; word-break:break-word; overflow-x:auto; max-width:100%; }
+    .fs-mdview code { white-space:pre-wrap; overflow-wrap:break-word; word-break:break-word; }
+    .fs-mdview p, .fs-mdview li, .fs-mdview h1, .fs-mdview h2, .fs-mdview h3,
+    .fs-mdview h4, .fs-mdview blockquote { overflow-wrap:break-word; word-break:break-word; }
+    .fs-mdview a { word-break:break-all; }
+    .fs-mdview img, .fs-mdview svg, .fs-mdview video { max-width:100%; height:auto; }
+    .fs-mdview table { display:block; max-width:100%; overflow-x:auto; }
+    .fs-mdview .fs-md-uml svg { max-width:100%; height:auto; }
+    /* MediaWiki (.wiki) rendered preview. */
+    .wiki-view { overflow-wrap:break-word; word-break:break-word; }
+    .wiki-view .wiki-h { border-bottom:1px solid var(--border,#3f4147); padding-bottom:3px; margin:1.1em 0 .5em; font-weight:600; }
+    .wiki-view h2.wiki-h { font-size:1.5em; } .wiki-view h3.wiki-h { font-size:1.25em; } .wiki-view h4.wiki-h { font-size:1.1em; }
+    .wiki-view p { margin:.6em 0; }
+    .wiki-view a { color:var(--accent,#5865f2); text-decoration:none; word-break:break-all; }
+    .wiki-view a:hover { text-decoration:underline; }
+    .wiki-view .wiki-link { color:var(--accent,#5865f2); border-bottom:1px dotted color-mix(in srgb,var(--accent,#5865f2) 60%,transparent); cursor:help; }
+    .wiki-view .wiki-tmpl { color:var(--text-muted,#949ba4); background:var(--bg-elevated,#313338); border:1px solid var(--border,#3f4147); border-radius:4px; padding:0 4px; font-size:.85em; font-family:ui-monospace,monospace; }
+    .wiki-view .wiki-list { margin:.4em 0 .4em 1.4em; } .wiki-view .wiki-dl { margin:.3em 0; }
+    .wiki-view hr { border:none; border-top:1px solid var(--border,#3f4147); margin:1em 0; }
+    .wiki-view .wiki-table { border-collapse:collapse; margin:.8em 0; display:block; max-width:100%; overflow-x:auto; }
+    .wiki-view .wiki-table th, .wiki-view .wiki-table td { border:1px solid var(--border,#3f4147); padding:4px 8px; text-align:left; vertical-align:top; }
+    .wiki-view .wiki-table th { background:var(--bg-elevated,#313338); font-weight:600; }
+    .ws-msg { margin:6px 0; padding:7px 9px; border-radius:8px; white-space:pre-wrap; line-height:1.5; font-size:13px; }
+    .ws-msg.user { background:color-mix(in srgb,var(--accent,#5865f2) 15%,transparent); border:1px solid color-mix(in srgb,var(--accent,#5865f2) 35%,transparent); }
+    .ws-msg.bot { background:var(--bg-elevated,#313338); border:1px solid var(--border,#3f4147); white-space:normal; }
+    .ws-msg.sys { color:var(--text-muted,#9aa0a6); font-style:italic; font-size:12px; }
+    /* Rendered-markdown spacing inside a bot bubble - tight, chat-appropriate.
+       (The bubble is white-space:normal so block elements, not raw newlines,
+       control layout; marked is parsed with breaks:false so single newlines are
+       soft wraps, not <br>.) */
+    .ws-msg.bot p { margin:4px 0; }
+    .ws-msg.bot p:first-child { margin-top:0; }
+    .ws-msg.bot p:last-child { margin-bottom:0; }
+    .ws-msg.bot ul, .ws-msg.bot ol { margin:4px 0; padding-left:20px; }
+    .ws-msg.bot li { margin:1px 0; }
+    .ws-msg.bot li > p { margin:0; }
+    .ws-msg.bot h1, .ws-msg.bot h2, .ws-msg.bot h3,
+    .ws-msg.bot h4, .ws-msg.bot h5, .ws-msg.bot h6 { margin:8px 0 4px; line-height:1.25; }
+    .ws-msg.bot h1:first-child, .ws-msg.bot h2:first-child, .ws-msg.bot h3:first-child { margin-top:0; }
+    .ws-msg.bot pre { margin:6px 0; white-space:pre; overflow-x:auto; }
+    .ws-msg.bot blockquote { margin:4px 0; padding-left:10px; border-left:3px solid var(--border,#3f4147); color:var(--text-muted,#9aa0a6); }
+    .ws-msg.bot table { border-collapse:collapse; margin:6px 0; font-size:12px; }
+    .ws-msg.bot table th, .ws-msg.bot table td { border:1px solid var(--border,#3f4147); padding:3px 7px; text-align:left; }
+    .ws-row { display:flex; gap:6px; margin-bottom:6px; }
+    .ws-row input { flex:1; }
+    /* Keep autofilled fields on the active theme (Chrome forces a pale bg). */
+    input:-webkit-autofill, input:-webkit-autofill:hover, input:-webkit-autofill:focus,
+    textarea:-webkit-autofill {
+      -webkit-box-shadow: 0 0 0 1000px var(--bg-elevated) inset !important;
+      -webkit-text-fill-color: var(--text-primary) !important;
+      caret-color: var(--text-primary);
+      transition: background-color 9999s ease-in-out 0s;
+    }
+  </style>
+  <script>
+    window.WS_BASE = window.location.pathname.replace(/\/$/, "");
+    // remote_ws authenticates by OPENING an SSH connection to a remote host
+    // (/v1/connect - host + user + password|SSH-key + workspace), NOT the shared
+    // file_storage LDAP /v1/login. The AppUI shim renders our OWN top-right
+    // account button (styled by shell.css) wired to the SAME signInDialog() the
+    // Account menu uses - one consistent dialog from both entry points. We do
+    // NOT load the shared account.js at all (it would add a stray file_storage
+    // /v1/whoami probe + its wrong LDAP dialog); this flag is a belt-and-braces
+    // guard in case any shared bundle pulls it in transitively.
+    window.APPUI_ACCOUNT_NO_MOUNT = true;
+    // The shared /appui runtime (event-log.js) auto-creates a default
+    // AppUIEventLog ~1s after load whose constructor binds a click handler to
+    // the ENTIRE .ai-app-status footer - opens an "Event Log" dialog on ANY
+    // statusbar click. remote_ws uses its OWN scoped status control (a clickable
+    // dot that opens the Connection-status dialog), so pre-empt that default
+    // with a no-op sentinel: the auto-init guard (`if (!AppUIEventLogDefault)`)
+    // then skips, and nothing binds a full-bar click. (We don't use the event
+    // log on this page.)
+    window.AppUIEventLogDefault = { add: function () {}, showDialog: function () {},
+      clear: function () {}, getEntries: function () { return []; }, bindEvents: function () {} };
+  </script>
+</head>
+<body data-page-id="workspace">
+  <nav id="app-menubar" class="ai-app-menu" aria-label="Application menu"></nav>
+  <div id="app-main" class="ai-app-main">
+    <aside id="app-left" class="ai-app-left" aria-label="Left sidebar"></aside>
+    <main id="app-content" class="ai-app-content" aria-label="Application content"></main>
+    <aside id="app-right" class="ai-app-right" aria-label="Right sidebar"></aside>
+  </div>
+  <footer id="app-statusbar" class="ai-app-status" aria-label="Application status"></footer>
+
+  <script>
+    // Mirror file_storage: load the AppUI shim (page-tailored AppUI.createApp
+    // that renders the menu/sidebars/status layout). On the ai-pylon platform,
+    // load foundation first for shared components; on AppForge, the shim alone.
+    (function () {
+      var _resolveReady;
+      window.AppUIReady = new Promise(function (res) { _resolveReady = res; });
+      var onPlatform = !!window.WS_PLATFORM || /\/pages\//.test(window.location.pathname);
+      function _loadShim(done) {
+        var sh = document.createElement('script');
+        sh.src = 'appui-shim.js?v=23';
+        sh.onload = function () { if (done) done(); };
+        sh.onerror = function () { if (done) done(); };
+        document.head.appendChild(sh);
+      }
+      if (onPlatform) {
+        var s = document.createElement('script');
+        s.src = '/appui/loader.js';
+        s.onload = function () {
+          try {
+            // foundation + the file-explorer component stack (so AppUIFileExplorer
+            // / AppUITree render the Local tree) - same set file_storage loads.
+            var p = window.AppUIAssets.load('foundation', 'workspaceComponents',
+              'contextMenu', 'fileExplorer', 'runtimeServices', 'workspaceFolderPicker');
+            if (window.AppUIAssets.loadCss) window.AppUIAssets.loadCss();
+            function _loadScript(src, done) {
+              var el = document.createElement('script'); el.src = src;
+              el.onload = function () { done && done(); }; el.onerror = function () { done && done(); };
+              document.head.appendChild(el);
+            }
+            var cont = function () {
+              // VFS backend adapter for AppUIFileExplorer, then the shim. We do
+              // NOT load the shared account.js: remote_ws renders its OWN account
+              // button (shim, styled by shell.css) wired to signInDialog -
+              // /v1/connect, and gets identity from remote_ws's own /v1/whoami.
+              // account.js would only add a stray file_storage /v1/whoami probe +
+              // its LDAP sign-in dialog, neither of which this app uses.
+              _loadScript('appui-fe-backend-vfs.js?v=10', function () {
+                _loadScript('sysdoc-html-assets.js?v=1', function () {
+                  _loadScript('sysdoc-html.js?v=39', function () {
+                    _loadScript('sysdoc-html-stream.js?v=4', function () {
+                      _loadScript('appui-feedback.js?v=2', function () { _loadShim(_resolveReady); });
+                    });
+                  });
+                });
+              });
+            };
+            if (p && p.then) p.then(cont).catch(cont); else cont();
+          } catch (e) { _loadShim(_resolveReady); }
+        };
+        s.onerror = function () { _loadShim(_resolveReady); };
+        document.head.appendChild(s);
+      } else {
+        // AppForge (no /appui/* assets): the mirror vendors the shared AppUI
+        // explorer bundles into web/ as appui-*.js. Load them in dependency order
+        // (storage - tree - file-explorer) BEFORE the shim so
+        // window.AppUIFileExplorer / AppUITree exist when app.js mounts the
+        // Workspace/Local trees - WITHOUT this the page throws
+        // "AppUIFileExplorer is not defined" and the UI is STUCK. No account.js:
+        // the shim renders remote_ws's own account button (- signInDialog -
+        // /v1/connect).
+        // CRITICAL (mount) bundles - the tree/explorer/shim the page needs to
+        // render. Loaded sequentially; mount waits on these.
+        var _vend = ['appui-storage.js', 'appui-tree.js', 'appui-context-menu.js',
+                     'appui-file-explorer.js', 'appui-url-fields.js', 'appui-tabs.js', 'appui-content-tabs.js', 'appui-fe-backend-vfs.js?v=10', 'sysdoc-html-assets.js?v=1', 'sysdoc-html.js?v=39', 'sysdoc-html-stream.js?v=4',
+                     'appui-feedback.js?v=2'];
+        // OPTIONAL enhancers (chat Markdown via AppUICore + its theme dep) -
+        // loaded NON-BLOCKING so they are OFF the mount-critical path (defensive:
+        // an optional enhancer must never be able to stall page mount). Markdown
+        // lights up once AppUICore is present; until then renderMsgBody falls
+        // back to plain text. (NOTE: a Node load-harness confirmed none of these
+        // scripts hang at load - a reported UI freeze was NOT a load-time loop;
+        // if a freeze recurs it is runtime/action-triggered, investigate there.)
+        var _opt = ['appui-theme.js', 'appui-core.js'];
+        (function _loadVendored(i) {
+          if (i >= _vend.length) {
+            _loadShim(_resolveReady);
+            // Fire the optional enhancers AFTER mount is unblocked.
+            (function _loadOpt(j) {
+              if (j >= _opt.length) return;
+              var o = document.createElement('script'); o.src = _opt[j];
+              o.onload = function () { _loadOpt(j + 1); };
+              o.onerror = function () { _loadOpt(j + 1); };
+              document.head.appendChild(o);
+            })(0);
+            return;
+          }
+          var v = document.createElement('script');
+          v.src = _vend[i];
+          v.onload = function () { _loadVendored(i + 1); };
+          v.onerror = function () { _loadVendored(i + 1); };   // best-effort; degrade
+          document.head.appendChild(v);
+        })(0);
+      }
+    })();
+  </script>
+  <script>
+    // #12 instrumentation: time app.js PARSE+EVAL so the lazy-load decision can
+    // be made on real numbers (the item's step 1: "Measure parse+eval time
+    // first"). performance.mark/measure is read from the Perf panel or
+    // window.WS_PERF.appjs_ms (also logged once). No behavior change.
+    try { performance.mark && performance.mark("ws-appjs-start"); } catch (e) {}
+  </script>
+  <script src="app.js?v=1337"></script>
+  <script>
+    try {
+      performance.mark && performance.mark("ws-appjs-end");
+      if (performance.measure) {
+        performance.measure("ws-appjs-parse-eval", "ws-appjs-start", "ws-appjs-end");
+        var _m = performance.getEntriesByName("ws-appjs-parse-eval")[0];
+        if (_m) {
+          window.WS_PERF = window.WS_PERF || {};
+          window.WS_PERF.appjs_ms = Math.round(_m.duration);
+          try { (window.AppUILogger?.console('knowledge/workspace') || console).info("[ws-perf] app.js parse+eval: " + window.WS_PERF.appjs_ms + " ms"); } catch (e) {}
+        }
+      }
+    } catch (e) {}
+  </script>
+</body>
+</html>
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
