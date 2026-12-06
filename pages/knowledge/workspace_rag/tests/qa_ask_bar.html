@@ -1,0 +1,81 @@
+<!DOCTYPE html>
+<html lang="en">
+<head><meta charset="UTF-8"><title>wsrag ask-bar QA</title></head>
+<body>
+<!-- #28 hermetic BROWSER QA: the restored one-shot Ask bar on the workspace_rag
+     page. Loads the REAL page ES modules, stubs the AppUIApi op seam to return a
+     canned workspace_rag.ask result, drives doAsk(), and asserts the answer +
+     numbered sources + retrieval footer render into #wr-answer. No backend. -->
+<div id="host"></div>
+<pre id="report">running…</pre>
+<script>
+// shim globals the page modules touch
+window.AppUIStorage = window.AppUIStorage || { _m:{}, getJSON:function(k,d){return (k in this._m)?this._m[k]:(d||{});}, setJSON:function(k,v){this._m[k]=v;} };
+window.AppUIToast = window.AppUIToast || {};
+// the op seam: return a canned ask result for workspace_rag.ask
+window.__askBody = null;
+window.AppUIApi = {
+  requestResponse: function (url, body, opts) {
+    window.__lastUrl = url; window.__askBody = body;
+    if (/workspace_rag\.ask$/.test(url)) {
+      return Promise.resolve({ data: {
+        ok: true, answer: "Partition weights govern slice allocation [1].",
+        sources: [{ n:1, file:"basic/SP.md", line:12, title:"Partition Weights", path:"vfs://x/basic/SP.md" },
+                  { n:2, file:"auto/Flow.md", title:"Scheduling" }],
+        passages: [], retrieval: { namespaces:["ws:CX"], providers:["mom"], mkdoc_targets:["SFNDF.1078"], skipped:[{leg:"providers"}] } } });
+    }
+    return Promise.resolve({ data: { ok:true, workspaces:[{name:"CX",path:"/x",current:true}], current:"CX" } });
+  }
+};
+</script>
+<script type="module">
+import { mount } from "../assets/wsrag/view.js";
+import { S, els } from "../assets/wsrag/state.js";
+const lines = [];
+const ok = (n,c) => { lines.push((c?"PASS ":"FAIL ")+n); return !!c; };
+async function run() {
+  let all = true;
+  try {
+    mount(document.getElementById("host"));
+    all &= ok("#28 Ask input mounted", !!els.ask);
+    all &= ok("#28 Ask button mounted", !!els.askBtn);
+    all &= ok("#28 answer area mounted (hidden initially)", !!els.answer && els.answer.hidden === true);
+    // drive doAsk: set the workspace + question, click Ask
+    S.ws = "CX";
+    els.ask.value = "how are partition weights defined?";
+    els.askBtn.click();
+    await new Promise(r => setTimeout(r, 60));
+    const html = els.answer.innerHTML || "";
+    all &= ok("#28 answer rendered + visible", !els.answer.hidden && /Partition weights govern/.test(html));
+    all &= ok("#28 numbered sources rendered", /\[1\]/.test(html) && /basic\/SP\.md/.test(html));
+    all &= ok("#28 a source is openable (data-open)", /data-open="vfs:\/\/x\/basic\/SP\.md"/.test(html));
+    all &= ok("#28 source carries its line", /data-line="12"/.test(html));
+    all &= ok("#28 retrieval footer shows what was searched", /searched:/.test(html) && /ws:CX/.test(html));
+    all &= ok("#28 footer shows providers + mkdoc + skipped", /providers:/.test(html) && /mkdoc:/.test(html) && /skipped:/.test(html));
+    all &= ok("#28 ask sent no_cache + the workspace", !!window.__askBody && window.__askBody.no_cache === true && window.__askBody.workspace === "CX");
+    // ---- #13: the mkdoc SCOPE CHIP appears after the ask + toggles the leg ----
+    const scopeHtml = els.scope.innerHTML || "";
+    all &= ok("#13 mkdoc scope chip rendered (data-mkdoc) after retrieval", /data-mkdoc/.test(scopeHtml));
+    all &= ok("#13 mkdoc chip labels the expanded id", /SFNDF\.1078/.test(scopeHtml));
+    all &= ok("#13 mkdoc chip checked by default (leg on)", S.mkdocOff === false);
+    // untick the chip → mkdocOff flips, next ask passes mkdoc:false
+    const mkChip = els.scope.querySelector("input[data-mkdoc]");
+    all &= ok("#13 mkdoc chip is a real checkbox", !!mkChip && mkChip.checked === true);
+    if (mkChip) {
+      mkChip.checked = false;
+      mkChip.dispatchEvent(new Event("change", { bubbles: true }));
+    }
+    all &= ok("#13 unticking the mkdoc chip sets mkdocOff", S.mkdocOff === true);
+    els.ask.value = "ask again with mkdoc off";
+    els.askBtn.click();
+    await new Promise(r => setTimeout(r, 60));
+    all &= ok("#13 next ask passes mkdoc:false when the chip is unticked",
+              !!window.__askBody && window.__askBody.mkdoc === false);
+  } catch (e) { lines.push("FAIL threw: " + (e && e.message || e)); all = false; }
+  lines.push("RESULT: " + (all ? "PASS" : "FAIL"));
+  document.getElementById("report").textContent = lines.join("\n");
+}
+setTimeout(run, 30);
+</script>
+</body>
+</html>
