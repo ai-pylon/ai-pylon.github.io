@@ -254,7 +254,7 @@ def check_dialog_forms():
                     continue
                 if re.search(r"<form\b", literal, re.I):
                     line = text.count("\n", 0, match.start()) + 1
-                    error = "%s:%d: HTML <form> string can nest inside AppUIDialog; use a <div> body" % (os.path.relpath(path, HERE), line)
+                    error = "%s:%d: HTML <form> string can nest inside AppUIDialog; use a <div> body" % (path if os.path.splitdrive(path)[0].lower() != os.path.splitdrive(HERE)[0].lower() else os.path.relpath(path, HERE), line)
                     print(error)
                     errors.append(error)
     return errors
