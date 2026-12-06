@@ -31,8 +31,11 @@
     validate(true);
   }
   const apiOrigin=()=>(window.PYLON_API_ORIGIN||location.origin).replace(/\/+$/,'');
+  const isLocalOrigin=()=>/^http:\/\/(?:127\.0\.0\.1|localhost|\[::1\])(?::|$)/i.test(apiOrigin());
   const staticEndpointUrl=n=>`${apiOrigin()}/apps/platform/mcp_server/mcp/local/${n}`;
   const oauthEndpointUrl=n=>`${apiOrigin()}/apps/platform/mcp_server/mcp/${n}`;
+  const primaryEndpointUrl=n=>isLocalOrigin()?staticEndpointUrl(n):oauthEndpointUrl(n);
+  const secondaryEndpointUrl=n=>isLocalOrigin()?oauthEndpointUrl(n):staticEndpointUrl(n);
   let activeUrlInput=null;
   function updatePickerBadges(){
     for(const n of names){
@@ -42,7 +45,7 @@
       tab.textContent=`${labels[n]} (${cnt})`;
       tab.classList.toggle('active',n===activeEndpoint);
     }
-    if(activeUrlInput)activeUrlInput.value=staticEndpointUrl(activeEndpoint);
+    if(activeUrlInput)activeUrlInput.value=primaryEndpointUrl(activeEndpoint);
   }
 
   function renderToolPicker(){
@@ -208,9 +211,9 @@
       },true)
     );
     const urlBar=node('div',null,'mcp-url');
-    urlBar.append(node('strong','Endpoint URL:'));
+    urlBar.append(node('strong',isLocalOrigin()?'Static MCP URL:':'OAuth MCP URL:'));
     activeUrlInput=document.createElement('input');
-    activeUrlInput.type='text';activeUrlInput.readOnly=true;activeUrlInput.value=staticEndpointUrl(activeEndpoint);
+    activeUrlInput.type='text';activeUrlInput.readOnly=true;activeUrlInput.value=primaryEndpointUrl(activeEndpoint);
     activeUrlInput.setAttribute('aria-label','Active MCP endpoint URL');
     urlBar.append(activeUrlInput,btn('Copy URL',async()=>{try{await AppUICore.copyText(activeUrlInput.value);tell('Copied '+activeUrlInput.value);}catch{activeUrlInput.select();tell('Press Ctrl+C to copy.');}}));
     pickerSummary=node('p','Loading tools…','mcp-note');
@@ -225,10 +228,11 @@
       const panel=node('section',null,'mcp-panel');
       const label=node('label',labels[n]);label.htmlFor=n;
       const urlRow=node('div',null,'mcp-url');
-      const uIn=document.createElement('input');uIn.type='text';uIn.readOnly=true;uIn.value=staticEndpointUrl(n);
-      uIn.setAttribute('aria-label',labels[n]+' static MCP URL');
+      const uIn=document.createElement('input');uIn.type='text';uIn.readOnly=true;uIn.value=primaryEndpointUrl(n);
+      uIn.setAttribute('aria-label',labels[n]+' MCP URL');
       urlRow.append(uIn,btn('Copy',async()=>{try{await AppUICore.copyText(uIn.value);tell('Copied '+uIn.value);}catch{uIn.select();tell('Press Ctrl+C to copy.');}}));
-      const oauthHint=node('div',`OAuth URL: ${oauthEndpointUrl(n)}`,'mcp-note');oauthHint.style.fontSize='11px';oauthHint.style.marginBottom='6px';
+      const altLabel=isLocalOrigin()?'OAuth URL':'Static Bearer URL (CLI)';
+      const oauthHint=node('div',`${altLabel}: ${secondaryEndpointUrl(n)}`,'mcp-note');oauthHint.style.fontSize='11px';oauthHint.style.marginBottom='6px';
       const field=node('textarea');field.id=n;field.placeholder='One exact tool ID per line';field.rows=5;
       field.addEventListener('input',()=>{invalidate('Draft changed.');if(n===activeEndpoint)renderToolPicker();else updatePickerBadges();});
       fields[n]=field;panel.append(label,urlRow,oauthHint,field);grid.append(panel);
