@@ -1,0 +1,18 @@
+.vrs-dim{color:var(--text-muted);font-size:11px}.vrs-warn{color:var(--color-warning,#c80);font-size:12px}
+.vrs-q{padding:10px 14px;font-weight:600}
+.vrs-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(320px,1fr));gap:10px;padding:0 14px 14px}
+.vrs-card{border:1px solid var(--border);border-radius:var(--radius-md,6px);padding:10px;background:var(--bg-elevated);font-size:12px;line-height:1.5;overflow:auto;max-height:70vh}
+.vrs-ct{font-weight:600;margin-bottom:6px}.vrs-ans{margin-bottom:6px}
+.vrs-sum{margin:0 12px 10px;border-color:var(--color-primary,#4a7dff)}
+.vrs-each{margin:0 12px 12px}.vrs-each>summary{cursor:pointer;color:var(--text-muted);padding:4px 0}
+/* VRS_TODO #57: small screens - the targets bar and the toolbar wrap, the strip / progress rows stay readable */
+.vrs-row-act:hover{opacity:1!important}
+.vrs-row-act:focus-visible{outline:2px solid var(--color-primary,#4a7dff)}
+[data-role="vrs-targets-bar"] select,[data-role="vrs-templates"] select{max-width:100%;min-width:0}
+.vrs-compare ul,.vrs-compare ol{padding-left:18px}
+@media (max-width:760px){
+  [data-role="vrs-targets-bar"]{gap:4px!important}
+  [data-role="vrs-targets-bar"] input[type=text]{flex-basis:100%!important;min-width:0!important}
+  [data-role="vrs-templates"]{gap:3px!important}
+  .vrs-compare{grid-template-columns:1fr!important}
+}

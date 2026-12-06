@@ -1,0 +1,37 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="app-template" content="1.1.0">
+  <title>Retrieval Services — pylon-server</title>
+  <script src="/appui/loader.js"></script>
+  <script>AppUIAssets.loadCss();</script>
+  <link rel="stylesheet" href="assets/vrs.css?v=3">
+</head>
+<body data-auto-init="false" data-page-id="ai-vrs" data-page-title="Retrieval Services">
+  <nav id="app-menubar" class="ai-app-menu" aria-label="Application menu"></nav>
+  <div id="app-main" class="ai-app-main">
+    <aside id="app-left" class="ai-app-left" aria-label="Left sidebar"></aside>
+    <main id="app-content" class="ai-app-content content-layout" aria-label="Application content">
+      <div id="app-content-top" class="content-top"></div>
+      <div id="app-content-body" class="content-body"></div>
+      <div id="app-content-bottom" class="content-bottom"></div>
+    </main>
+    <aside id="app-right" class="ai-app-right" aria-label="Right sidebar"></aside>
+  </div>
+  <footer id="app-statusbar" class="ai-app-status" aria-label="Application status"></footer>
+  <script>
+    window.APPUI_BUNDLES = window.APPUI_BUNDLES || {};
+    ['foundation','shell','tree','toolbar','dialog','chatView','retrievalChat'].forEach(function (b) { window.APPUI_BUNDLES[b] = '/appui/bundle/' + b + '.js'; });
+    window.AppUIReady = AppUIAssets.load('foundation', 'shell', 'tree', 'toolbar', 'dialog', 'chatView', 'retrievalChat');
+  </script>
+  <script src="assets/vrs_ask.js?v=19"></script>
+  <script src="assets/vrs_targets.js?v=3"></script>
+  <script src="assets/vrs_ux.js?v=5"></script>
+  <script src="assets/vrs_run.js?v=1"></script>
+  <script src="assets/vrs_quality.js?v=4"></script>
+  <script src="assets/vrs.js?v=27"></script>
+  <script src="assets/vrs_upkeep.js?v=4"></script>
+</body>
+</html>
