@@ -1,7 +1,7 @@
 {
   "schema_version": 1,
-  "count": 121,
-  "page_count": 107,
+  "count": 122,
+  "page_count": 108,
   "apps": [
     {
       "id": "ai/kiro_doctor",
@@ -2442,6 +2442,29 @@
       "needs_apps": [
         "system/node_sync"
       ]
+    },
+    {
+      "id": "sync/github_sync",
+      "group": "sync",
+      "name": "github_sync",
+      "title": "GitHub Sync",
+      "category": "sync/github",
+      "description": "Manage GitHub remote sync across all workspace repos: ahead/behind origin, remote branches, open PRs, sanctioned cli push (with boundary guard), and live GitHub Pages deployment status.",
+      "tags": [
+        "sync",
+        "github",
+        "pages",
+        "push",
+        "pr"
+      ],
+      "workspace": {
+        "role": "infra"
+      },
+      "api": "/v1/apps/sync/github_sync",
+      "has_api": true,
+      "page": "/pages/sync/github_sync/",
+      "has_page": true,
+      "needs_apps": []
     },
     {
       "id": "system/cdp",
