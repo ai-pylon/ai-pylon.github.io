@@ -143,6 +143,33 @@
     }
 
     contentEl.append(divCard);
+
+    if (Array.isArray(d.graph_lines) && d.graph_lines.length) {
+      const gCard = el('section', null, 'gs-card');
+      const gh = el('h3', 'Git Branch Tree');
+      if (d.merge_base) gh.append(el('span', `merge-base: ${d.merge_base}`, 'gs-pill'));
+      gCard.append(gh);
+      const box = el('div', null, 'gs-graph');
+      for (const row of d.graph_lines) {
+        const line = el('div', null, 'gs-grow' + (d.merge_base && row.sha === d.merge_base ? ' is-base' : ''));
+        line.append(el('span', row.graph || '', 'gs-gcol'));
+        if (row.sha) {
+          line.append(el('span', row.sha, 'gs-code'));
+          for (const ref of (row.refs || [])) {
+            const cls = ref.includes('HEAD') ? 'gs-ref head' : (ref.includes('vm/') ? 'gs-ref vm' : 'gs-ref origin');
+            line.append(el('span', ref, cls));
+          }
+          if (d.merge_base && row.sha === d.merge_base) {
+            line.append(el('span', 'merge-base', 'gs-ref origin'));
+          }
+          line.append(el('span', row.subject || '', 'gs-gsubj'));
+          if (row.date) line.append(el('span', row.date, 'gs-gdate'));
+        }
+        box.append(line);
+      }
+      gCard.append(box);
+      contentEl.append(gCard);
+    }
   }
 
   function mount(host) {

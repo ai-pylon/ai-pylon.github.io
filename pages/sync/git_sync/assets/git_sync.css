@@ -14,3 +14,13 @@
 .gs-code { color: var(--accent, #2563eb); flex: 0 0 auto; }
 .gs-muted { color: var(--text-muted); font-size: 12px; }
 .gs-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.gs-graph { font-family: var(--font-mono, monospace); font-size: 12px; line-height: 1.55; max-height: 360px; overflow: auto; background: var(--bg-secondary, rgba(128,128,128,0.06)); border: 1px solid var(--border); border-radius: 6px; padding: 8px 10px; }
+.gs-grow { display: flex; align-items: baseline; gap: 6px; white-space: pre; }
+.gs-grow.is-base { background: rgba(37,99,235,0.10); border-radius: 4px; }
+.gs-gcol { color: var(--text-muted); font-weight: 700; }
+.gs-ref { font-size: 10.5px; padding: 0 5px; border-radius: 4px; border: 1px solid var(--border); font-weight: 600; }
+.gs-ref.head { border-color: #16a34a; color: #16a34a; background: rgba(22,163,74,0.10); }
+.gs-ref.vm { border-color: #9333ea; color: #9333ea; background: rgba(147,51,234,0.10); }
+.gs-ref.origin { border-color: #2563eb; color: #2563eb; background: rgba(37,99,235,0.10); }
+.gs-gsubj { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; flex: 1 1 auto; }
+.gs-gdate { color: var(--text-muted); font-size: 11px; flex: 0 0 auto; }
