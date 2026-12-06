@@ -133,7 +133,7 @@
       "group": "ai",
       "name": "vrs",
       "title": "Retrieval Services (VRS)",
-      "category": "providers",
+      "category": "provider",
       "description": "VRS - the Virtual Retrieval Service layer: services that answer questions GROUNDED in a document collection that stays in the service (Gemini Notebook notebooks today, Glean later). Aggregates every app's manifest 'vrs_provider' block and offers one normalized API + LLM tools: providers, collections (each addressed vrs://<provider>://<collection>), ask (answer + citations + follow-ups), ask_many (same question to several collections in parallel), search (passages, for providers that support it). The old address vrs://<provider>/<collection> is still accepted. Contract: apps/ai/vrs/VRS.md.",
       "tags": [
         "assistant"
@@ -789,7 +789,7 @@
       "group": "knowledge",
       "name": "code_flow",
       "title": "Code Flow",
-      "category": "knowledge/code",
+      "category": "provider/retrieval",
       "description": "Static CALL GRAPH of a source repo as a VRS provider (vrs://code_flow/<repo>): who calls a function (up to 3 levels) and what it calls (up to 2), with the file and line of each call, read from the repo's prebuilt symbol index through the warm index helper of knowledge/code_nav. Every answer says how old the index is and how many commits behind the repo it is. For signal flow (who sends / receives a signal) use knowledge/signal_flow.",
       "tags": [
         "code"
@@ -911,7 +911,7 @@
       "group": "knowledge",
       "name": "signal_flow",
       "title": "Signal Flow",
-      "category": "knowledge/code",
+      "category": "provider/retrieval",
       "description": "Static SIGNAL flow analysis of a source repo (not a full call graph), as a VRS provider (vrs://signal_flow/<repo>): who sends and receives a signal (from the .cbc / .sig / .cig files and the `_send` calls), what runs each sender, what the receiver does next, what maps or calls a function. Read from the repo over ssh; test and mock folders are left out; answers are saved and reused.",
       "tags": [
         "code"
@@ -1056,7 +1056,7 @@
       "group": "knowledge",
       "name": "workspace_vrs",
       "title": "Workspace retrieval provider (VRS)",
-      "category": "knowledge",
+      "category": "provider/retrieval",
       "description": "A LOCAL retrieval provider for ai/vrs: every registered workspace is a collection vrs://workspace/<name>; asking it runs the workspace's own index (knowledge/workspace_rag context, no LLM) and answers extractively with quoted passages and [n] citations. Fast (about a second) and offline - a first answer next to Gemini / Glean, usable when Google throttles.",
       "tags": [
         "assistant"
@@ -2346,7 +2346,7 @@
       "group": "providers",
       "name": "router",
       "title": "Provider router",
-      "category": "providers",
+      "category": "provider",
       "description": "The address grammar and endpoint registry of the provider layers: vfs:// (files), vis:// (information), vrs:// (retrieval), canonically <layer>://<endpoint>://<path>. Providers declare their endpoints in their manifests (vfs_provider.endpoints, vis_provider.name, vrs_provider.name); this app resolves an address to its owner, gives the canonical spelling (old forms still resolve) and lists the endpoints and naming conflicts. The pure logic is framework/layer_uri.py, owned here.",
       "tags": [
         "tools"
