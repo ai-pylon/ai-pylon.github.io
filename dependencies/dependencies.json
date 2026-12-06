@@ -22,6 +22,52 @@
         "dist/images/layers-2x.png",
         "LICENSE"
       ]
+    },
+    {
+      "id": "pdfjs",
+      "version": "3.11.174",
+      "license": "Apache-2.0",
+      "files": [
+        "build/pdf.min.js",
+        "build/pdf.worker.min.js",
+        "LICENSE"
+      ]
+    },
+    {
+      "id": "xlsx",
+      "version": "0.20.3",
+      "license": "Apache-2.0",
+      "files": [
+        "dist/xlsx.full.min.js",
+        "LICENSE"
+      ]
+    },
+    {
+      "id": "mermaid",
+      "version": "10.9.8",
+      "license": "MIT",
+      "files": [
+        "dist/mermaid.min.js",
+        "LICENSE"
+      ]
+    },
+    {
+      "id": "viz",
+      "version": "3.31.0",
+      "license": "MIT",
+      "files": [
+        "dist/viz-global.js",
+        "LICENSE"
+      ]
+    },
+    {
+      "id": "plotly-webgl",
+      "version": "3.3.1",
+      "license": "MIT",
+      "files": [
+        "plotly.min.js",
+        "LICENSE"
+      ]
     }
   ]
 }

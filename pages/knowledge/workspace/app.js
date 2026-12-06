@@ -11008,7 +11008,9 @@
       ctx.box.innerHTML = '<div class="ws-hint" style="padding:10px">Loading PDF…</div>';
       _loadLib(PDFJS_CDN, "pdfjsLib").then(function () {
         var pdfjs = window.pdfjsLib; try { pdfjs.GlobalWorkerOptions.workerSrc = WORKER_CDN; } catch (e) {}
-        return pdfjs.getDocument(raw).promise.then(function (pdf) {
+        // isEvalSupported:false - pdf.js 3.x (the vendored build) runs font code through eval otherwise: a crafted
+        // PDF could execute script (CVE-2024-4367); 4.x fixes it but ships ES modules only
+        return pdfjs.getDocument({ url: raw, isEvalSupported: false }).promise.then(function (pdf) {
           ctx.box.innerHTML = '<div id="ws-pdf" style="padding:10px;overflow:auto;max-height:100%;text-align:center"></div>';
           var host = ctx.box.querySelector("#ws-pdf"), max = Math.min(pdf.numPages, 20), chain = Promise.resolve();
           for (var p = 1; p <= max; p++) (function (pn) {
