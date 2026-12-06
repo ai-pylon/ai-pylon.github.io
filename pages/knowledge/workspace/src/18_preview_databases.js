@@ -25,7 +25,7 @@
       sniffBytes: function (b64, n) { return /\.pylondb$/i.test(String(n || "")) && String(b64 || "").slice(0, 8) === "U1FMaXRl"; },
       renderUrl: URL
     });
-    // (CellTrace .gpb/.gpb.gz: analytics/pm_event previews it itself — an app-
+    // (CellTrace .gpb/.gpb.gz: its converter app previews it itself — an app-
     //  declared preview, registered from the surface catalog in 15_preview2c_dispatch.)
     RWP.register({
       id: "parquet", label: "Parquet", archive: true,

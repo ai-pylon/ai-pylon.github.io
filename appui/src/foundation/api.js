@@ -195,7 +195,7 @@ var AppUIApi = window.AppUIApi || (function () {
   /** Run an app operation as a platform/work_runner background job and resolve
    * with the operation's own result, like operation() would. A long op (a
    * converter) then survives slow connections and can report progress:
-   *   AppUIApi.runJob('analytics/bb', 'convert', {...}, {onProgress: (p, job) => …})
+   *   AppUIApi.runJob('analytics/pm_counter', 'convert', {...}, {onProgress: (p, job) => …})
    * p = {fraction|null, done, total, detail, eta_s} (framework.jobprogress), or
    * null while the op has not reported. Falls back to a direct operation() when
    * work_runner explicitly reports it is missing. Options: timeout (seconds,

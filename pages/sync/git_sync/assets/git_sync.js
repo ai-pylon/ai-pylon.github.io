@@ -1,0 +1,183 @@
+(() => {
+  'use strict';
+  const APP_ID = 'sync/git_sync';
+  let app, root, statusEl, peerSel, repoSel, contentEl, latest = null;
+
+  const el = (tag, text, cls) => {
+    const n = document.createElement(tag);
+    if (text != null) n.textContent = text;
+    if (cls) n.className = cls;
+    return n;
+  };
+  const btn = (label, fn, primary = false) => {
+    const b = el('button', label, primary ? 'btn primary' : 'btn');
+    b.type = 'button';
+    b.onclick = fn;
+    return b;
+  };
+  const api = async (op, args = {}) => {
+    const d = await AppUIApi.operation(APP_ID, op, args, { timeout: 60000 });
+    if (!d || d.ok !== true) throw new Error(d?.error || d?._error || 'Request failed');
+    return d;
+  };
+  const tell = (msg) => {
+    if (statusEl) statusEl.textContent = msg;
+    app?.setStatus?.(msg);
+  };
+
+  async function refresh() {
+    tell('Comparing local and peer Git branches…');
+    try {
+      const peer = peerSel?.value || '';
+      const repo = repoSel?.value || 'server';
+      const d = await api('compare', { peer, repo });
+      latest = d;
+      if (peerSel && Array.isArray(d.peers) && d.peers.length) {
+        const cur = d.peer_name || peerSel.value;
+        peerSel.replaceChildren(...d.peers.map((p) => Object.assign(el('option', p), { value: p, selected: p === cur })));
+      }
+      render(d);
+      tell(`Compared ${d.local?.branch || '?'} vs ${d.peer?.branch || d.peer_name || 'peer'}.`);
+    } catch (e) {
+      tell('Compare failed: ' + e.message);
+    }
+  }
+
+  async function runAction(label, op, extra = {}) {
+    if (!await AppUIDialog.confirmAsync(`${label}?`)) return;
+    tell(`${label}…`);
+    try {
+      const r = await api(op, { peer: peerSel.value || 'vm', repo: repoSel.value || 'server', confirm: true, ...extra });
+      tell(`${label} succeeded (${r.head_sha || r.branch || 'ok'}).`);
+      await refresh();
+    } catch (e) {
+      tell(`${label} failed: ${e.message}`);
+    }
+  }
+
+  function renderNodeCard(title, info) {
+    const card = el('section', null, 'gs-card');
+    if (!info || info.ok === false) {
+      card.append(el('h3', title), el('p', info?.error || 'Unavailable', 'gs-muted'));
+      return card;
+    }
+    const h = el('h3', `${title} (${info.hostname || ''})`);
+    h.append(el('span', info.branch || '?', 'gs-pill'), el('span', info.head_sha || '?', 'gs-pill ok'));
+    const dirty = info.dirty_count || 0;
+    h.append(el('span', dirty ? `${dirty} uncommitted` : 'clean', dirty ? 'gs-pill warn' : 'gs-pill ok'));
+    card.append(h);
+    card.append(el('div', info.head_subject || '', 'gs-muted'));
+
+    if (dirty && Array.isArray(info.dirty_files)) {
+      card.append(el('strong', 'Uncommitted working tree changes:'));
+      const ul = el('ul', null, 'gs-list');
+      for (const f of info.dirty_files) {
+        const li = el('li');
+        li.append(el('span', f.xy, 'gs-code'), el('span', f.path));
+        ul.append(li);
+      }
+      card.append(ul);
+    }
+    return card;
+  }
+
+  function render(d) {
+    contentEl.replaceChildren();
+    const cols = el('div', null, 'gs-cols');
+    cols.append(renderNodeCard('Local', d.local), renderNodeCard(`Peer: ${d.peer_name || 'vm'}`, d.peer));
+    contentEl.append(cols);
+
+    const divCard = el('section', null, 'gs-card');
+    const h = el('h3', `Branch Divergence (${d.local?.branch || 'main'} ↔ ${d.peer_ref || 'peer'})`);
+    if (d.merge_clean === true) h.append(el('span', 'Clean 3-way merge', 'gs-pill ok'));
+    else if (d.merge_clean === false) h.append(el('span', `${(d.conflict_files || []).length} conflict(s)`, 'gs-pill err'));
+    divCard.append(h);
+
+    const actions = el('div', null, 'gs-actions');
+    actions.append(
+      btn('Commit & Push Peer (VM)', () => runAction(`Commit & push dirty files on peer "${peerSel.value || 'vm'}"`, 'peer_commit_push'), Boolean(d.peer?.dirty_count)),
+      btn('Merge Peer → Local', () => runAction(`Merge ${d.peer_ref || 'peer'} into local ${d.local?.branch || 'main'}`, 'merge_from_peer'), (d.commits_only_on_peer || []).length > 0),
+      btn('Update Peer from origin/main', () => runAction(`Merge origin/main into peer "${peerSel.value || 'vm'}"`, 'peer_pull_main')),
+      btn('Commit & Push Local', () => runAction('Commit & push local changes', 'commit_push')),
+    );
+    divCard.append(actions);
+
+    if (d.conflict_files && d.conflict_files.length) {
+      divCard.append(el('strong', 'Potential merge conflicts:'));
+      const ul = el('ul', null, 'gs-list');
+      for (const c of d.conflict_files) ul.append(el('li', c));
+      divCard.append(ul);
+    }
+
+    const cCols = el('div', null, 'gs-cols');
+    for (const [label, list] of [
+      [`Commits only on Peer (${(d.commits_only_on_peer || []).length})`, d.commits_only_on_peer || []],
+      [`Commits only on Local (${(d.commits_only_on_local || []).length})`, d.commits_only_on_local || []],
+    ]) {
+      const box = el('div');
+      box.append(el('strong', label));
+      if (!list.length) {
+        box.append(el('p', 'In sync (0 commits ahead).', 'gs-muted'));
+      } else {
+        const ul = el('ul', null, 'gs-list');
+        for (const c of list) {
+          const li = el('li');
+          li.append(el('span', c.sha, 'gs-code'), el('span', c.subject));
+          ul.append(li);
+        }
+        box.append(ul);
+      }
+      cCols.append(box);
+    }
+    divCard.append(cCols);
+
+    if (d.diff_files && d.diff_files.length) {
+      divCard.append(el('strong', `Changed files on Peer vs Local (${d.diff_files.length}):`));
+      const ul = el('ul', null, 'gs-list');
+      for (const f of d.diff_files) {
+        const li = el('li');
+        li.append(el('span', f.status, 'gs-code'), el('span', f.path));
+        ul.append(li);
+      }
+      divCard.append(ul);
+    }
+
+    contentEl.append(divCard);
+  }
+
+  function mount(host) {
+    root = el('div', null, 'gs-main');
+    const bar = el('div', null, 'gs-bar');
+    peerSel = document.createElement('select');
+    peerSel.append(Object.assign(el('option', 'vm'), { value: 'vm' }));
+    peerSel.onchange = refresh;
+    repoSel = document.createElement('select');
+    for (const r of ['server', 'client', 'personal']) {
+      repoSel.append(Object.assign(el('option', r), { value: r }));
+    }
+    repoSel.onchange = refresh;
+    bar.append(
+      el('strong', 'Peer:'), peerSel,
+      el('strong', 'Repo:'), repoSel,
+      btn('Refresh & Fetch', refresh, true),
+    );
+    statusEl = el('div', 'Loading…', 'gs-status');
+    contentEl = el('div');
+    root.append(bar, statusEl, contentEl);
+    host.append(root);
+    void refresh();
+  }
+
+  window.AppUIReady.then(() => {
+    app = AppUI.createApp({
+      id: 'sync-git_sync',
+      title: 'Git Sync',
+      menu: { View: [{ id: 'refresh', label: 'Refresh & Fetch' }] },
+      onAction: (_m, id) => { if (id === 'refresh') void refresh(); },
+      content: { render: mount },
+      statusbar: {},
+    });
+  }).catch((e) => {
+    document.getElementById('app-content-body').textContent = 'AppUI failed to load: ' + e.message;
+  });
+})();

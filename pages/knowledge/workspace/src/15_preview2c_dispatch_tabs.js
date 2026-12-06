@@ -1,6 +1,6 @@
   // APP-PAGE TABS — a file shown by an app's previewer page in its OWN content
   // tab (path "app-page:<page url>"), e.g. the parquet open in the Parquet
-  // Viewer in one tab and the same file charted by analytics/charts with a SQL
+  // Viewer in one tab and the same file charted by a chart app with a SQL
   // in another. The chat opens one with a fenced ```ws-open {…}``` block in its reply
   // (every backend; _wsChatResponse below) — or a host UI tool call (CAP.onToolCall → _wsChatToolCall).
   var _APP_PAGE = "app-page:";

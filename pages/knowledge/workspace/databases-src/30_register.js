@@ -79,7 +79,7 @@
       .catch(function (e) { if (!current()) return; ctx.box.innerHTML = '<div class="ws-hint" style="padding:10px;color:var(--color-danger,#ed4245)">PylonDB read error: ' + esc(e.message) + '</div>'; });
   }
 
-  // (CellTrace GPB .gpb/.gpb.gz: previewed by analytics/pm_event itself — its
+  // (CellTrace GPB .gpb/.gpb.gz: previewed by its converter app itself — its
   //  declared preview surface streams the decode progress and hands over to the
   //  DuckDB viewer; see the app-declared previews in src/15_preview2c_dispatch.js.)
 
