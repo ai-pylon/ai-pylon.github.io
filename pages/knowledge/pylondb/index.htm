@@ -1,0 +1,142 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="app-template" content="1.1.0">
+  <title>PylonDB Viewer — pylon-server</title>
+  <script src="/appui/loader.js"></script>
+  <script>AppUIAssets.loadCss();</script>
+  <style>
+    :root { --pdb-mono: var(--font-mono, ui-monospace, SFMono-Regular, Menlo, monospace); }
+    .pdb-shell { display: flex; flex-direction: column; height: 100%; min-height: 0; background: var(--bg-primary); color: var(--text-primary); }
+    .pdb-toolbar { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; padding: 8px 12px; background: var(--bg-secondary); border-bottom: 1px solid var(--border); }
+    .pdb-toolbar input[type=text] { background: var(--bg-primary); color: var(--text-primary); border: 1px solid var(--border); border-radius: var(--radius-sm, 6px); padding: 5px 9px; font-size: 13px; }
+    .pdb-toolbar input[type=text]:focus { border-color: var(--border-focus); outline: none; }
+    #pdb-path { flex: 1; min-width: 220px; font-family: var(--pdb-mono); font-size: 12px; }
+    #pdb-search-q { width: 200px; }
+    .pdb-btn { background: var(--bg-elevated); color: var(--text-primary); border: 1px solid var(--border); border-radius: var(--radius-sm, 6px); padding: 5px 10px; font-size: 12px; cursor: pointer; white-space: nowrap; }
+    .pdb-btn:hover { background: var(--bg-hover); }
+    .pdb-btn.primary { background: var(--accent); color: #fff; border-color: var(--accent); }
+    .pdb-btn.primary:hover { filter: brightness(1.08); }
+    .pdb-btn.sm { padding: 2px 7px; font-size: 11px; }
+    .pdb-btn.danger { color: var(--color-error); border-color: var(--color-error); }
+    .pdb-subbar { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 5px 12px; background: var(--bg-elevated); border-bottom: 1px solid var(--border); font-size: 12px; min-height: 30px; flex-wrap: wrap; }
+    .pdb-crumbs { display: flex; align-items: center; gap: 4px; flex-wrap: wrap; color: var(--text-secondary); }
+    .pdb-crumbs a { color: var(--accent); text-decoration: none; cursor: pointer; }
+    .pdb-crumbs a:hover { text-decoration: underline; }
+    .pdb-actions { display: flex; align-items: center; gap: 6px; }
+    .pdb-split { display: flex; flex: 1; min-height: 0; overflow: hidden; }
+    .pdb-left { width: 38%; min-width: 240px; max-width: 65%; display: flex; flex-direction: column; border-right: 1px solid var(--border); background: var(--bg-primary); }
+    .pdb-left-bar { display: flex; align-items: center; gap: 6px; padding: 6px 8px; border-bottom: 1px solid var(--border); background: var(--bg-secondary); font-size: 12px; }
+    .pdb-left-bar input { flex: 1; background: var(--bg-primary); color: var(--text-primary); border: 1px solid var(--border); border-radius: 4px; padding: 3px 7px; font-size: 12px; }
+    .pdb-tree-scroll { flex: 1; overflow: auto; padding: 6px; outline: none; }
+    .pdb-resizer { width: 5px; cursor: col-resize; background: transparent; flex: none; }
+    .pdb-resizer:hover { background: var(--accent-muted); }
+    .pdb-detail { flex: 1; min-width: 0; overflow: auto; padding: 14px 16px; background: var(--bg-primary); }
+    .pdb-row { display: flex; align-items: center; gap: 5px; padding: 3px 6px; border-radius: 5px; cursor: pointer; white-space: nowrap; line-height: 1.55; font-size: 13px; }
+    .pdb-row:hover { background: var(--bg-hover); }
+    .pdb-row.sel { background: var(--accent-muted); outline: 1px solid var(--accent); }
+    .pdb-tog { display: inline-block; width: 14px; text-align: center; color: var(--text-muted); user-select: none; flex: none; }
+    .pdb-chip { font-size: 10px; padding: 1px 6px; border-radius: 999px; font-weight: 600; flex: none; }
+    .pdb-key { color: var(--text-primary); font-weight: 500; overflow: hidden; text-overflow: ellipsis; }
+    .pdb-prev { color: var(--text-muted); font-size: 11px; overflow: hidden; text-overflow: ellipsis; flex: 1; min-width: 0; }
+    .pdb-badge { font-size: 10px; padding: 0 6px; border-radius: 999px; background: var(--bg-secondary); color: var(--text-secondary); border: 1px solid var(--border); flex: none; }
+    .pdb-kids { margin-left: 16px; border-left: 1px solid var(--border); padding-left: 4px; }
+    .pdb-tabs { display: flex; gap: 4px; border-bottom: 1px solid var(--border); margin: 10px 0; }
+    .pdb-tab { padding: 6px 12px; font-size: 12px; cursor: pointer; border: 0; background: transparent; color: var(--text-secondary); border-bottom: 2px solid transparent; }
+    .pdb-tab.active { color: var(--accent); border-bottom-color: var(--accent); font-weight: 600; }
+    .pdb-pre { background: var(--bg-secondary); border: 1px solid var(--border); border-radius: 6px; padding: 10px 12px; font-family: var(--pdb-mono); font-size: 12px; white-space: pre-wrap; word-break: break-word; overflow: auto; }
+    .pdb-md { line-height: 1.55; font-size: 13px; }
+    .pdb-md pre { background: var(--bg-secondary); border: 1px solid var(--border); padding: 8px 10px; border-radius: 6px; overflow: auto; }
+    .pdb-table { border-collapse: collapse; width: 100%; font-size: 12px; }
+    .pdb-table th, .pdb-table td { border: 1px solid var(--border); padding: 5px 8px; text-align: left; vertical-align: top; }
+    .pdb-table th { background: var(--bg-secondary); color: var(--text-secondary); font-weight: 600; }
+    .pdb-card { background: var(--bg-elevated); border: 1px solid var(--border); border-radius: 8px; padding: 12px; margin-bottom: 10px; }
+    .pdb-card h3 { margin: 0 0 8px; font-size: 13px; color: var(--text-primary); }
+    .pdb-alias-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 6px 8px; border-radius: 6px; border: 1px solid var(--border); margin-bottom: 6px; background: var(--bg-secondary); }
+    .pdb-alias-row:hover { border-color: var(--accent); }
+    .pdb-ok { color: var(--color-success); }
+    .pdb-err { color: var(--color-error); padding: 8px 10px; border-radius: 6px; background: rgba(198,40,40,0.1); border: 1px solid var(--color-error); font-size: 12px; }
+    .pdb-muted { color: var(--text-muted); font-size: 12px; }
+    .pdb-skel { height: 18px; border-radius: 4px; background: var(--bg-secondary); margin: 6px 0; opacity: 0.7; }
+    .pdb-hit { padding: 8px; border-bottom: 1px solid var(--border); cursor: pointer; }
+    .pdb-hit:hover { background: var(--bg-hover); }
+    .pdb-hit-snip { font-size: 12px; color: var(--text-secondary); margin-top: 3px; }
+    .pdb-hit-snip mark { background: var(--accent-muted); color: var(--text-primary); border-radius: 2px; padding: 0 2px; }
+    .pdb-bar-row { display: flex; align-items: center; gap: 8px; margin: 4px 0; font-size: 12px; }
+    .pdb-bar-track { flex: 1; height: 10px; background: var(--bg-secondary); border-radius: 5px; overflow: hidden; }
+    .pdb-bar-fill { height: 100%; background: var(--accent); border-radius: 5px; }
+    .pdb-drawer { position: fixed; top: 44px; right: 12px; width: 420px; max-width: calc(100vw - 24px); max-height: calc(100vh - 64px); overflow: auto; background: var(--bg-elevated); border: 1px solid var(--border); border-radius: 10px; box-shadow: var(--shadow-lg, 0 8px 28px rgba(0,0,0,0.28)); padding: 14px; z-index: 900; display: none; }
+    .pdb-drawer.open { display: block; }
+    .pdb-edge-group { margin-bottom: 12px; }
+    .pdb-edge-group h4 { margin: 0 0 6px; font-size: 12px; color: var(--text-secondary); }
+    a.pdb-ref { color: var(--accent); cursor: pointer; text-decoration: none; }
+    a.pdb-ref:hover { text-decoration: underline; }
+  </style>
+</head>
+<body data-auto-init="false" data-page-id="knowledge-pylondb" data-page-title="PylonDB Viewer">
+  <nav id="app-menubar" class="ai-app-menu" aria-label="Application menu"></nav>
+  <div id="app-main" class="ai-app-main">
+    <aside id="app-left" class="ai-app-left" aria-label="Left sidebar"></aside>
+    <main id="app-content" class="ai-app-content content-layout" aria-label="Application content">
+      <div id="app-content-body" class="content-body" style="padding:0;height:100%;display:flex;flex-direction:column;">
+        <div class="pdb-shell" id="pdb-root">
+          <div class="pdb-toolbar">
+            <input id="pdb-path" type="text" placeholder="vfs:// url or local path to .pylondb / .db">
+            <button id="pdb-browse-btn" class="pdb-btn" title="Browse VFS">Browse…</button>
+            <button id="pdb-open-btn" class="pdb-btn primary">Open</button>
+            <button id="pdb-picker-btn" class="pdb-btn" title="Registered VIS aliases & recent DBs">Sources</button>
+            <input id="pdb-search-q" type="text" placeholder="Search (FTS5)…">
+            <label class="pdb-muted" style="display:inline-flex;align-items:center;gap:4px;cursor:pointer;">
+              <input id="pdb-search-under" type="checkbox"> Under selected
+            </label>
+            <button id="pdb-search-btn" class="pdb-btn">Search</button>
+            <button id="pdb-stats-btn" class="pdb-btn">Stats</button>
+            <button id="pdb-admin-btn" class="pdb-btn">VIS Admin</button>
+          </div>
+          <div class="pdb-subbar">
+            <div id="pdb-crumbs" class="pdb-crumbs"><span class="pdb-muted">No database open</span></div>
+            <div class="pdb-actions">
+              <span id="pdb-summary" class="pdb-muted"></span>
+              <button id="pdb-copy-id" class="pdb-btn sm" style="display:none">Copy ID</button>
+              <button id="pdb-copy-vis" class="pdb-btn sm" style="display:none">Copy vis://</button>
+              <button id="pdb-reveal-btn" class="pdb-btn sm" style="display:none">Reveal in tree</button>
+            </div>
+          </div>
+          <div class="pdb-split">
+            <div class="pdb-left" id="pdb-left-pane">
+              <div class="pdb-left-bar" id="pdb-left-bar" style="display:none">
+                <input id="pdb-level-filter" type="text" placeholder="Filter visible rows…">
+                <button id="pdb-clear-search" class="pdb-btn sm" style="display:none">Back to tree</button>
+              </div>
+              <div id="pdb-tree" class="pdb-tree-scroll" tabindex="0"></div>
+            </div>
+            <div class="pdb-resizer" id="pdb-resizer" title="Drag to resize"></div>
+            <div id="pdb-detail" class="pdb-detail">
+              <div class="pdb-muted">Open a PylonDB or pick a registered VIS alias to start browsing.</div>
+            </div>
+          </div>
+        </div>
+        <div id="pdb-stats-drawer" class="pdb-drawer" aria-label="Database statistics"></div>
+        <div id="pdb-admin-drawer" class="pdb-drawer" aria-label="VIS admin panel"></div>
+      </div>
+    </main>
+    <aside id="app-right" class="ai-app-right" aria-label="Right sidebar"></aside>
+  </div>
+  <footer id="app-statusbar" class="ai-app-status" aria-label="Application status"></footer>
+
+  <script>
+    window.APPUI_BUNDLES = window.APPUI_BUNDLES || {};
+    ['foundation','shell','tree','virtualScroll','workspaceComponents','breadcrumbs','fileDialog','jsonEditor','runtimeServices'].forEach(function (b) {
+      window.APPUI_BUNDLES[b] = '/appui/bundle/' + b + '.js';
+    });
+    window.AppUIReady = AppUIAssets.load('foundation', 'shell', 'tree', 'virtualScroll', 'workspaceComponents', 'breadcrumbs', 'fileDialog', 'jsonEditor', 'runtimeServices');
+  </script>
+  <script src="assets/pylondb/api.js?v=1&amp;pa=1"></script>
+  <script src="assets/pylondb/tree.js?v=1&amp;pa=1"></script>
+  <script src="assets/pylondb/detail.js?v=1&amp;pa=1"></script>
+  <script src="assets/pylondb/admin.js?v=1&amp;pa=1"></script>
+  <script src="assets/pylondb/app.js?v=1&amp;pa=1"></script>
+</body>
+</html>
