@@ -1,7 +1,7 @@
 (() => {
   'use strict';
   const APP_ID = 'sync/git_sync';
-  let app, root, statusEl, peerSel, repoSel, contentEl, latest = null;
+  let app, root, statusEl, peerSel, repoSel, overviewEl, contentEl, allData = null;
 
   const el = (tag, text, cls) => {
     const n = document.createElement(tag);
@@ -26,20 +26,61 @@
   };
 
   async function refresh() {
-    tell('Comparing local and peer Git branches…');
+    tell('Checking all repositories (server, client, personal) against peer…');
     try {
       const peer = peerSel?.value || '';
-      const repo = repoSel?.value || 'server';
-      const d = await api('compare', { peer, repo });
-      latest = d;
-      if (peerSel && Array.isArray(d.peers) && d.peers.length) {
-        const cur = d.peer_name || peerSel.value;
-        peerSel.replaceChildren(...d.peers.map((p) => Object.assign(el('option', p), { value: p, selected: p === cur })));
+      const res = await api('compare_all', { peer });
+      allData = res;
+      if (peerSel && Array.isArray(res.peers) && res.peers.length) {
+        const cur = res.peer_name || peerSel.value;
+        peerSel.replaceChildren(...res.peers.map((p) => Object.assign(el('option', p), { value: p, selected: p === cur })));
       }
-      render(d);
-      tell(`Compared ${d.local?.branch || '?'} vs ${d.peer?.branch || d.peer_name || 'peer'}.`);
+      renderOverview(res);
+      const selected = repoSel?.value || 'server';
+      const detail = res.repos?.[selected] || Object.values(res.repos || {})[0];
+      if (detail && detail.ok) render(detail);
+      else contentEl.replaceChildren(el('p', detail?.error || 'No repository data.', 'gs-muted'));
+      tell(`Checked ${Object.keys(res.repos || {}).length} repo(s) against peer "${res.peer_name || peer || 'vm'}".`);
     } catch (e) {
       tell('Compare failed: ' + e.message);
+    }
+  }
+
+  function renderOverview(res) {
+    if (!overviewEl) return;
+    overviewEl.replaceChildren();
+    const curRepo = repoSel?.value || 'server';
+    for (const [name, d] of Object.entries(res.repos || {})) {
+      const card = el('div', null, 'gs-ov-card' + (name === curRepo ? ' active' : ''));
+      card.onclick = () => {
+        if (repoSel) repoSel.value = name;
+        renderOverview(res);
+        if (d && d.ok) render(d);
+      };
+      const head = el('div', null, 'gs-ov-head');
+      head.append(el('span', name));
+      const pAhead = (d?.commits_only_on_peer || []).length;
+      const lAhead = (d?.commits_only_on_local || []).length;
+      const pDirty = d?.peer?.dirty_count || 0;
+      const lDirty = d?.local?.dirty_count || 0;
+      if (!d || !d.ok) head.append(el('span', 'error', 'gs-pill err'));
+      else if (d.peer?.ok === false) head.append(el('span', 'peer no-git', 'gs-pill'));
+      else if (d.merge_clean === false) head.append(el('span', 'conflicts', 'gs-pill err'));
+      else if (pAhead || lAhead || pDirty || lDirty) head.append(el('span', `+${pAhead} vm / +${lAhead} local`, 'gs-pill warn'));
+      else head.append(el('span', 'in sync', 'gs-pill ok'));
+      card.append(head);
+
+      const loc = d?.local;
+      if (loc && loc.ok) {
+        card.append(el('div', `local: ${loc.branch}@${loc.head_sha}${lDirty ? ` (${lDirty} dirty)` : ''}`, 'gs-ov-row'));
+      }
+      const peer = d?.peer;
+      if (peer && peer.ok) {
+        card.append(el('div', `peer:  ${peer.branch}@${peer.head_sha}${pDirty ? ` (${pDirty} dirty)` : ''}`, 'gs-ov-row'));
+      } else if (peer && peer.error) {
+        card.append(el('div', `peer:  ${peer.error.slice(0, 48)}`, 'gs-ov-row'));
+      }
+      overviewEl.append(card);
     }
   }
 
@@ -182,15 +223,23 @@
     for (const r of ['server', 'client', 'personal']) {
       repoSel.append(Object.assign(el('option', r), { value: r }));
     }
-    repoSel.onchange = refresh;
+    repoSel.onchange = () => {
+      if (allData?.repos?.[repoSel.value]?.ok) {
+        renderOverview(allData);
+        render(allData.repos[repoSel.value]);
+      } else {
+        void refresh();
+      }
+    };
     bar.append(
       el('strong', 'Peer:'), peerSel,
       el('strong', 'Repo:'), repoSel,
-      btn('Refresh & Fetch', refresh, true),
+      btn('Refresh All Repos', refresh, true),
     );
     statusEl = el('div', 'Loading…', 'gs-status');
+    overviewEl = el('div', null, 'gs-overview');
     contentEl = el('div');
-    root.append(bar, statusEl, contentEl);
+    root.append(bar, statusEl, overviewEl, contentEl);
     host.append(root);
     void refresh();
   }
