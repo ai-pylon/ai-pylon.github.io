@@ -1,0 +1,61 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="app-template" content="1.1.0">
+  <title>LLM Chat — pylon-server</title>
+  <script src="/appui/loader.js"></script>
+  <style>
+    /* The entire chat surface (button bar, attach chip bar, Tools-dialog tree)
+       is now rendered by the SHARED AppUIChatSurface component, which injects
+       its own styles (.cs-* and .tt-*). The transcript/composer come from the
+       AppUIChat engine (.ai-chat-*). This page has NO local chrome CSS. */
+  </style>
+</head>
+<!-- data-auto-init="false": we mount via AppUI.createApp in app.js (no template
+     bootstrap double-mount). Keep every app-* region + the app-template meta. -->
+<body data-auto-init="false" data-page-id="ai/llm_server" data-page-title="LLM Chat" data-statusbar="true">
+
+  <!-- REGION: menubar -->
+  <nav id="app-menubar" class="ai-app-menu" aria-label="Application menu"></nav>
+
+  <!-- REGION: main (left + content + right) -->
+  <div id="app-main" class="ai-app-main">
+    <!-- REGION: left sidebar -->
+    <aside id="app-left" class="ai-app-left" aria-label="Left sidebar"></aside>
+
+    <!-- REGION: content -->
+    <main id="app-content" class="ai-app-content content-layout" aria-label="Application content">
+      <!-- REGION: content-top -->
+      <div id="app-content-top" class="content-top"></div>
+      <!-- REGION: content-body -->
+      <div id="app-content-body" class="content-body"></div>
+      <!-- REGION: content-bottom -->
+      <div id="app-content-bottom" class="content-bottom"></div>
+    </main>
+
+    <!-- REGION: right sidebar -->
+    <aside id="app-right" class="ai-app-right" aria-label="Right sidebar"></aside>
+  </div>
+
+  <!-- REGION: statusbar -->
+  <footer id="app-statusbar" class="ai-app-status" aria-label="Application status"></footer>
+
+  <script>
+  // Loads the chat surface. The lean 'chatSurface' bundle (engine + surface
+  // only) is preferred, but we load 'aiSidebar' which also contains the surface
+  // for runtimes whose bundler hasn't re-parsed loader.js yet.
+  window.AppUIReady = AppUIAssets.load('foundation', 'shell', 'chatView', 'aiSidebar');
+  window.AppUIReady
+    .then(function(){ return AppUIAssets.loadCss(); })
+    .then(function(){ return AppUIAssets.loadModule('app.js?v=29'); })
+    .catch(function(err){
+      var el = document.getElementById('app-content-body') || document.body;
+      el.innerHTML =
+        '<pre style="color:#d92d3a;padding:16px;white-space:pre-wrap">AppUI failed to load: ' +
+        (err && err.message || err) + '</pre>';
+    });
+  </script>
+</body>
+</html>
