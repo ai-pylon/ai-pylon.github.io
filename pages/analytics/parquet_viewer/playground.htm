@@ -1,0 +1,58 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="app-template" content="1.1.0">
+  <title>PM Playground — pylon-server</title>
+  <script src="/appui/loader.js"></script>
+  <script>AppUIAssets.loadCss();</script>
+  <style>
+    /* The rich parquet viewer is a self-contained app; host it in the AppUI
+       content region via a full-bleed iframe so it keeps working while gaining
+       the AppUI shell (menubar + status). */
+    #app-content-body { padding: 0; }
+    .pp-frame { width: 100%; height: 100%; border: 0; display: block; }
+    .content-body { height: 100%; }
+  </style>
+</head>
+<body data-auto-init="false" data-page-id="analytics-parquet-reader" data-page-title="PM Playground">
+  <nav id="app-menubar" class="ai-app-menu" aria-label="Application menu"></nav>
+  <div id="app-main" class="ai-app-main">
+    <aside id="app-left" class="ai-app-left" aria-label="Left sidebar"></aside>
+    <main id="app-content" class="ai-app-content content-layout" aria-label="PM Playground">
+      <div id="app-content-top" class="content-top"></div>
+      <div id="app-content-body" class="content-body"></div>
+      <div id="app-content-bottom" class="content-bottom"></div>
+    </main>
+    <aside id="app-right" class="ai-app-right" aria-label="Right sidebar"></aside>
+  </div>
+  <footer id="app-statusbar" class="ai-app-status" aria-label="Application status"></footer>
+  <script>
+    window.APPUI_BUNDLES = window.APPUI_BUNDLES || {};
+    ['foundation','shell'].forEach(function(b){ window.APPUI_BUNDLES[b] = '/appui/bundle/' + b + '.js'; });
+    window.AppUIReady = AppUIAssets.load('foundation', 'shell');
+  </script>
+  <script>
+    window.AppUIReady.then(function () {
+      var app = AppUI.createApp({
+        id: "analytics-parquet-reader", title: "PM Playground",
+        menu: { View: [ { id: "reload", label: "Reload viewer" }, { id: "popout", label: "Open viewer in new tab" } ] },
+        onAction: function (_m, id) {
+          var f = document.getElementById("pp-frame");
+          if (id === "reload" && f) f.src = f.src;
+          else if (id === "popout") window.open("viewer.htm", "_blank");
+        },
+        content: { render: function (el) {
+          el.innerHTML = '<iframe id="pp-frame" class="pp-frame" src="viewer.htm" title="PM Playground viewer"></iframe>';
+        } },
+        statusbar: {},
+      });
+      app.setStatus("PM Playground — convert a .parquet.zip via the convert op, then load it in the viewer.");
+    }).catch(function (e) {
+      document.getElementById("app-content-body").innerHTML =
+        '<div style="padding:18px">AppUI failed to load: ' + String(e) + '</div>';
+    });
+  </script>
+</body>
+</html>

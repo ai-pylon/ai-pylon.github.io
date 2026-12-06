@@ -1,0 +1,357 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <script src="/appui/src/foundation/logging.js"></script>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>PM Playground</title>
+  <script src="/appui/loader.js"></script>
+  <script>window.AppUIReady = AppUIAssets.load('foundation', 'contextMenu');</script>
+  <link rel="stylesheet" href="/appui/assets/styles/ui-components.css">
+  <link rel="stylesheet" href="parquet_js_reader.css">
+</head>
+<body>
+  <div class="layout">
+    <div class="sidebar" id="sidebar">
+      <div class="sidebar-header">
+        <h1>📊 PM Playground</h1>
+        <div>
+          <label><strong>Base Path:</strong></label>
+          <input type="text" id="basePath" placeholder="parquets/total.parquet.js" value="parquets/total.parquet.js" onkeypress="if(event.key==='Enter')loadIndex()" title="Relative or absolute path to index file">
+          <div style="font-size:11px;color:#666;margin:2px 0 5px 0;">Supports relative/absolute paths</div>
+          <button onclick="loadIndex()" style="width:100%;">Load Index</button>
+        </div>
+      </div>
+      <div class="sidebar-content">
+        <div>
+          <label><strong>Filter:</strong></label>
+          <input type="text" id="filterText" placeholder="Add filter (Enter to add/load)..." value="2011,2059" oninput="previewFilter()" onkeypress="if(event.key==='Enter'){if(this.value.trim())addFilter();else loadSelected();}">
+          <div>
+            <label><input type="radio" name="filterType" value="include" checked> Include</label>
+            <label><input type="radio" name="filterType" value="exclude"> Exclude</label>
+          </div>
+          <div style="white-space:nowrap;">
+            <button onclick="addFilter()" style="width:49%;margin:0;padding:8px 5px;">Add</button>
+            <button onclick="clearFilters()" style="width:49%;margin:0;padding:8px 5px;">Clear</button>
+          </div>
+          <span id="previewCount" style="display:block;margin:5px 0;color:#666;"></span>
+        </div>
+        <div id="filterTags" style="margin: 10px 0;"></div>
+        <div id="fileTree" style="overflow-y: auto; border: 1px solid #ddd; padding: 10px; background: #fafafa;"></div>
+        <div id="filePreview" style="margin-top: 10px; padding: 10px; border: 1px solid #ddd; background: #fff; display: none;">
+          <strong>Preview (10 rows):</strong>
+          <div id="previewContent" style="overflow: auto; max-height: 300px; margin-top: 5px;"></div>
+        </div>
+      </div>
+
+    </div>
+    <div class="resize-handle" id="resizeHandle">
+      <button class="collapse-btn" id="collapseBtn" onclick="toggleSidebar()">◀</button>
+    </div>
+    <div class="main-content">
+      <div id="info"></div>
+
+      <div class="stats" id="stats" style="display:none;">
+        <div class="stat">
+          <strong id="rowCount">0</strong>
+          <span>Rows</span>
+        </div>
+        <div class="stat">
+          <strong id="colCount">0</strong>
+          <span>Columns</span>
+        </div>
+        <div class="stat">
+          <strong id="fileCount">0</strong>
+          <span>Files Loaded</span>
+        </div>
+      </div>
+
+      <div class="view-tabs">
+        <button class="active" onclick="switchView('preview')">Preview</button>
+        <button onclick="switchView('table')">Table</button>
+        <button onclick="switchView('plot')">Plot</button>
+        <button onclick="switchView('columnInfo')">Event Information</button>
+        <button onclick="switchView('columns')">Column Management</button>
+        <button onclick="switchView('memory')">Memory</button>
+        <button onclick="switchView('storage')">Storage</button>
+        <button onclick="switchView('notifications')">Notifications</button>
+        <label style="margin-left:auto;font-size:12px;">
+          <input type="checkbox" id="showStatsRow" checked onchange="renderPreviewTables()"> Show Stats Row
+        </label>
+      </div>
+
+      <div class="data-container">
+        <div id="tableView" style="display:none;">
+          <table id="dataTable" style="display:none;">
+            <thead id="tableHead"></thead>
+            <tbody id="tableBody"></tbody>
+          </table>
+        </div>
+        <div id="reorderDialog" style="display:none;position:fixed;top:50%;left:50%;transform:translate(-50%,-50%);background:white;border:1px solid #ddd;box-shadow:0 4px 10px rgba(0,0,0,0.3);z-index:2000;padding:20px;border-radius:4px;min-width:400px;max-height:80vh;overflow-y:auto;">
+          <h3 style="margin:0 0 15px 0;">Reorder Column</h3>
+          <div style="margin:10px 0;">
+            <strong>Move "<span id="reorderColName"></span>" after:</strong>
+          </div>
+          <div id="reorderColList" style="margin:10px 0;max-height:400px;overflow-y:auto;"></div>
+          <div style="margin-top:15px;text-align:right;">
+            <button onclick="closeReorderDialog()" style="padding:8px 15px;background:#6c757d;">Cancel</button>
+          </div>
+        </div>
+        <div id="reorderDialogOverlay" style="display:none;position:fixed;top:0;left:0;width:100%;height:100%;background:rgba(0,0,0,0.5);z-index:1999;" onclick="closeReorderDialog()"></div>
+
+        <div id="filterPanel" style="margin:10px;padding:10px;background:#f5f5f5;border:1px solid #ddd;border-radius:4px;display:none;">
+          <div style="display:flex;align-items:center;cursor:pointer;" onclick="toggleFilterPanel()">
+            <strong id="filterPanelToggle">▶</strong>
+            <strong style="margin-left:5px;">Column Filters</strong>
+            <span style="margin-left:10px;font-size:12px;color:#666;" id="filterCount"></span>
+          </div>
+          <div id="filterPanelContent" style="margin-top:10px;display:none;">
+            <div style="display:grid;grid-template-columns:1fr 1fr 2fr 1fr auto;gap:5px;align-items:center;">
+              <input type="text" id="filterColumn" placeholder="Column name" style="padding:5px;">
+              <select id="filterOperator" style="padding:5px;">
+                <option value="includes">Includes</option>
+                <option value="excludes">Excludes</option>
+                <option value="equals">Equals</option>
+                <option value="gt">></option>
+                <option value="lt"><</option>
+                <option value="gte">≥</option>
+                <option value="lte">≤</option>
+              </select>
+              <input type="text" id="filterValue" placeholder="Value" style="padding:5px;">
+              <select id="filterScope" style="padding:5px;">
+                <option value="all">All files</option>
+                <option value="file" id="filterScopeFile">This file</option>
+              </select>
+              <button onclick="addColumnFilter()" style="padding:5px 15px;background:#007bff;">Add</button>
+            </div>
+            <div id="filterList" style="margin-top:10px;"></div>
+          </div>
+        </div>
+        <div id="plotConfigPanel" style="margin:10px;padding:10px;background:#f5f5f5;border:1px solid #ddd;border-radius:4px;display:none;">
+          <div style="display:flex;align-items:center;cursor:pointer;" onclick="togglePlotConfigPanel()">
+            <strong id="plotConfigToggle">▼</strong>
+            <strong style="margin-left:5px;">Plot Configuration</strong>
+          </div>
+          <div id="plotConfigContent" style="margin-top:10px;">
+            <div style="display:grid;grid-template-columns:auto 1fr;gap:10px;align-items:center;">
+              <label><strong>File Type:</strong></label>
+              <select id="fileTypeSelect" onchange="if(typeof updateColumnsForFileType==='function')updateColumnsForFileType()" style="padding:5px;"><option value="">Select file type...</option></select>
+              <label><strong>X Axis:</strong></label>
+              <select id="xColumn" onchange="if(typeof previewTrace==='function')previewTrace()" style="padding:5px;"></select>
+              <label><strong>Y Axis:</strong></label>
+              <select id="yColumn" multiple size="5" onchange="if(typeof previewTrace==='function')previewTrace()" style="padding:5px;"></select>
+              <label><strong>Group By:</strong></label>
+              <select id="groupColumn" onchange="if(typeof previewTrace==='function')previewTrace()" style="padding:5px;"><option value="">None</option></select>
+              <label><strong>Trace Type:</strong></label>
+              <select id="traceTypeSelect" style="padding:5px;">
+                <option value="scatter">Line</option>
+                <option value="bar">Bar (Stacked)</option>
+              </select>
+            </div>
+            <div style="margin-top:10px;">
+              <button onclick="addTracesToPlot()" style="width:48%;background:#17a2b8;">Add Traces</button>
+              <button onclick="clearPlot()" style="width:48%;background:#dc3545;">Clear Plot</button>
+            </div>
+            <div style="margin-top:10px;padding:8px;background:#d1ecf1;border:1px solid #bee5eb;border-radius:4px;font-size:12px;">
+              <strong>ℹ️ Auto-Save:</strong> Plot changes are automatically saved to localStorage.
+            </div>
+          </div>
+        </div>
+        <div id="traceEditPanel" style="margin:10px;padding:10px;background:#f5f5f5;border:1px solid #ddd;border-radius:4px;display:none;">
+          <div style="display:flex;align-items:center;cursor:pointer;" onclick="toggleTraceEditPanel()">
+            <strong id="traceEditToggle">▼</strong>
+            <strong style="margin-left:5px;">Edit Trace</strong>
+          </div>
+          <div id="traceEditContent" style="margin-top:10px;">
+            <div style="margin-bottom:10px;">
+              <strong>Trace:</strong> <span id="editTraceName" style="color:#666;"></span>
+            </div>
+            <div style="display:grid;grid-template-columns:auto 1fr;gap:10px;align-items:center;margin-bottom:10px;">
+              <label><strong>File Type:</strong></label>
+              <select id="editFileTypeSelect" onchange="if(typeof updateEditTraceColumns==='function')updateEditTraceColumns()" style="padding:5px;"></select>
+            </div>
+            <div style="display:grid;grid-template-columns:auto 1fr;gap:10px;align-items:center;">
+              <label><strong>X Axis:</strong></label>
+              <select id="editXColumn" style="padding:5px;"></select>
+              <label><strong>Y Axis:</strong></label>
+              <select id="editYColumn" style="padding:5px;"></select>
+              <label><strong>Group By:</strong></label>
+              <select id="editGroupColumn" style="padding:5px;"><option value="">None</option></select>
+              <label><strong>Visible Groups:</strong></label>
+              <input type="text" id="editVisibleGroups" placeholder="e.g., 1,2,3 (empty = all)" style="padding:5px;">
+              <label><strong>Legend Name:</strong></label>
+              <input type="text" id="editLegendName" placeholder="Custom legend name (optional)" style="padding:5px;">
+              <label><strong>Hover Columns:</strong></label>
+              <input type="text" id="editHoverCols" placeholder="e.g., time,nci,value (empty = all)" style="padding:5px;">
+              <label><strong>Color:</strong></label>
+              <input type="color" id="editTraceColor" style="padding:5px;width:60px;">
+              <label><strong>Trace Type:</strong></label>
+              <select id="editTraceType" style="padding:5px;">
+                <option value="scatter">Line</option>
+                <option value="bar">Bar (Stacked)</option>
+              </select>
+              <label><strong>Y-Axis:</strong></label>
+              <select id="editYAxis" style="padding:5px;">
+                <option value="y">Primary (left)</option>
+                <option value="y2">Secondary (right)</option>
+              </select>
+              <label><strong>Y-Axis Range:</strong></label>
+              <input type="text" id="editYAxisRange" placeholder="e.g., 0,100 (empty = auto)" style="padding:5px;">
+              <label><strong>Merged Files:</strong></label>
+              <textarea id="editMergeFiles" placeholder="Comma-separated file keys (empty = use fileKey)" style="padding:5px;height:60px;"></textarea>
+              <label><strong>Visible:</strong></label>
+              <input type="checkbox" id="editTraceVisible" style="width:20px;height:20px;">
+            </div>
+            <div id="editAvailableColumnsSection" style="margin-top:10px;padding:8px;background:#f8f9fa;border:1px solid #dee2e6;border-radius:3px;font-size:11px;color:#666;">
+              <strong>Available Columns:</strong>
+              <div id="editAvailableColumns" style="margin-top:5px;max-height:80px;overflow-y:auto;"></div>
+            </div>
+            <div style="margin-top:10px;">
+              <button onclick="applyTraceEdit()" style="width:48%;background:#28a745;">Apply</button>
+              <button onclick="cancelTraceEdit()" style="width:48%;background:#6c757d;">Cancel</button>
+            </div>
+          </div>
+        </div>
+        <div id="previewView"></div>
+        <div id="columnsView" style="display:none;padding:20px;">
+          <div style="padding:10px;background:#d1ecf1;border:1px solid #bee5eb;border-radius:4px;margin-bottom:20px;font-size:13px;">
+            <strong>ℹ️ Auto-Save:</strong> All changes are automatically saved to localStorage. Use the Storage tab to export/import configurations.
+          </div>
+
+          <h2>Custom Columns</h2>
+          <div style="margin:20px 0;">
+            <label><strong>Column Name:</strong></label>
+            <input type="text" id="customColName" placeholder="e.g., rrp_index" style="width:calc(100% - 30px);">
+            <label style="margin-top:10px;display:block;"><strong>Formula:</strong></label>
+            <input type="text" id="customColFormula" placeholder="e.g., (partition_id+2)+service_id" style="width:calc(100% - 30px);">
+            <label style="margin-top:10px;display:block;"><strong>Description:</strong></label>
+            <input type="text" id="customColDescription" placeholder="Optional description for Event Information tab" style="width:calc(100% - 30px);">
+            <label style="margin-top:10px;display:block;"><strong>Apply to:</strong></label>
+            <input type="text" id="customColFilter" placeholder="Leave empty for all files, or enter filename (e.g., 2059)" style="width:calc(100% - 30px);">
+            <div style="margin-top:10px;">
+              <button onclick="addCustomColumn()" style="width:32%;">Add Column</button>
+              <button onclick="clearCustomColumns()" style="width:32%;">Clear All</button>
+              <button onclick="showColumnsByFileType()" style="width:32%;background:#17a2b8;">Show Columns</button>
+            </div>
+          </div>
+          <div id="customColList" style="margin-top:20px;"></div>
+          <div id="columnsByFileType" style="margin-top:20px;display:none;padding:15px;background:#f8f9fa;border:1px solid #dee2e6;border-radius:4px;">
+            <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;">
+              <strong>Columns by File Type</strong>
+              <button onclick="document.getElementById('columnsByFileType').style.display='none'" style="padding:2px 8px;background:#6c757d;">Close</button>
+            </div>
+            <div id="columnsByFileTypeContent" style="max-height:400px;overflow-y:auto;"></div>
+          </div>
+
+          <h2 style="margin-top:30px;">Hidden Columns</h2>
+          <div style="margin:20px 0;">
+            <label><strong>Column Name:</strong></label>
+            <input type="text" id="hiddenColName" placeholder="e.g., time_stamp" style="width:calc(100% - 30px);">
+            <label style="margin-top:10px;display:block;"><strong>Apply to:</strong></label>
+            <input type="text" id="hiddenColFilter" placeholder="Leave empty for all files, or enter filename" style="width:calc(100% - 30px);">
+            <div style="margin-top:10px;">
+              <button onclick="addHiddenColumn()" style="width:48%;">Hide Column</button>
+              <button onclick="clearHiddenColumns()" style="width:48%;">Clear All</button>
+            </div>
+          </div>
+          <div id="hiddenColList" style="margin-top:20px;"></div>
+
+          <h2 style="margin-top:30px;">Renamed Columns</h2>
+          <div style="margin:20px 0;">
+            <label><strong>Original Column Name:</strong></label>
+            <input type="text" id="renameColOldName" placeholder="e.g., time_stamp" style="width:calc(100% - 30px);">
+            <label style="margin-top:10px;display:block;"><strong>New Column Name:</strong></label>
+            <input type="text" id="renameColNewName" placeholder="e.g., Timestamp" style="width:calc(100% - 30px);">
+            <label style="margin-top:10px;display:block;"><strong>Apply to:</strong></label>
+            <input type="text" id="renameColFilter" placeholder="Leave empty for all files, or enter filename" style="width:calc(100% - 30px);">
+            <div style="margin-top:10px;">
+              <button onclick="addColumnRename()" style="width:48%;">Add Rename</button>
+              <button onclick="clearColumnRenames()" style="width:48%;">Clear All</button>
+            </div>
+          </div>
+          <div id="renameColList" style="margin-top:20px;"></div>
+
+          <h2 style="margin-top:30px;">Column Filters</h2>
+          <div style="margin:20px 0;">
+            <label><strong>Column Name:</strong></label>
+            <input type="text" id="filterColName" placeholder="e.g., gnb_id" style="width:calc(100% - 30px);">
+            <label style="margin-top:10px;display:block;"><strong>Operator:</strong></label>
+            <select id="filterColOperator" style="width:calc(100% - 30px);padding:8px;">
+              <option value="includes">Includes</option>
+              <option value="excludes">Excludes</option>
+              <option value="equals">Equals</option>
+              <option value="gt">></option>
+              <option value="lt"><</option>
+              <option value="gte">≥</option>
+              <option value="lte">≤</option>
+            </select>
+            <label style="margin-top:10px;display:block;"><strong>Value:</strong></label>
+            <input type="text" id="filterColValue" placeholder="e.g., 1907180" style="width:calc(100% - 30px);">
+            <label style="margin-top:10px;display:block;"><strong>Apply to:</strong></label>
+            <input type="text" id="filterColFilter" placeholder="Leave empty for all files, or enter filename" style="width:calc(100% - 30px);">
+            <div style="margin-top:10px;">
+              <button onclick="addColumnFilterFromTab()" style="width:48%;">Add Filter</button>
+              <button onclick="clearColumnFilters()" style="width:48%;">Clear All</button>
+            </div>
+          </div>
+          <div id="filterColList" style="margin-top:20px;"></div>
+
+          <h2 style="margin-top:30px;">Column Order</h2>
+          <div id="columnOrderList" style="margin-top:20px;"></div>
+          <div style="margin-top:10px;">
+            <button onclick="clearColumnOrders()" style="width:100%;">Clear All Orders</button>
+          </div>
+        </div>
+        <div id="plotView" style="display:none;height:100%;">
+          <div style="display:flex;height:100%;">
+            <div style="width:220px;border-right:1px solid #ddd;padding:10px;overflow-y:auto;background:#f8f9fa;">
+              <div style="margin-bottom:10px;">
+                <strong style="font-size:14px;color:#333;">📊 Charts</strong>
+              </div>
+              <button onclick="addNewChart()" style="width:100%;margin-bottom:5px;padding:8px;background:#28a745;color:white;border:none;border-radius:3px;cursor:pointer;font-size:12px;">➕ New Chart</button>
+              <button onclick="addChartFromTemplate()" style="width:100%;margin-bottom:10px;padding:8px;background:#17a2b8;color:white;border:none;border-radius:3px;cursor:pointer;font-size:12px;">📋 From Template</button>
+              <div id="chartList" style="margin-top:10px;"></div>
+            </div>
+            <div id="plotContainersWrapper" style="flex:1;"></div>
+          </div>
+        </div>
+        <div id="columnInfoView" style="display:none;padding:20px;">
+          <div id="columnInfoContent"></div>
+        </div>
+        <div id="memoryView" style="display:none;padding:20px;"></div>
+        <div id="storageView" style="display:none;"></div>
+        <div id="notificationsView" style="display:none;padding:20px;">
+          <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:15px;">
+            <h2 style="margin:0;">Notifications Log</h2>
+            <button onclick="clearNotifications()" style="padding:8px 15px;background:#dc3545;color:white;border:none;border-radius:3px;cursor:pointer;">Clear All</button>
+          </div>
+          <div id="notificationsList" style="max-height:calc(100vh - 250px);overflow-y:auto;"></div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <script src="/appui/lib/plotly-basic-3.3.1.min.js" charset="utf-8"></script>
+  <script src="preset/event.js"></script>
+  <script>
+    // Define functions early to ensure they're available
+    window.toggleEventNames = function() {
+      const checkbox = document.getElementById('showEventNamesPreview');
+      if (!checkbox) return;
+      const showEventNames = checkbox.checked;
+      localStorage.setItem('showEventNamesPreview', showEventNames);
+      if (typeof renderPreviewTables === 'function') {
+        renderPreviewTables();
+      }
+    };
+    
+    // Placeholder for switchView - will be replaced by main.js
+    window.switchView = function(view) {
+      (window.AppUILogger?.console('analytics/parquet_viewer') || console).log('switchView called before main.js loaded, view:', view);
+    };
+  </script>
+  <script src="js/startup-1.bundle.js?v=1&amp;pa=1"></script>
+  <script src="js/columns/startup-2.bundle.js?v=1&amp;pa=1"></script>
+  <script src="js/startup-3.bundle.js?v=1&amp;pa=1"></script>
+</body>
+</html>

@@ -1,0 +1,40 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="app-template" content="1.1.0">
+  <title>Data ledger - pylon-server</title>
+  <script src="/appui/loader.js"></script>
+  <script>AppUIAssets.loadCss();</script>
+</head>
+<body data-auto-init="false" data-page-id="analytics-data_ledger" data-page-title="Data ledger">
+  <nav id="app-menubar" class="ai-app-menu" aria-label="Application menu"></nav>
+  <div id="app-main" class="ai-app-main">
+    <aside id="app-left" class="ai-app-left" aria-label="Left sidebar"></aside>
+    <main id="app-content" class="ai-app-content content-layout" aria-label="Application content">
+      <div id="app-content-top" class="content-top"></div>
+      <div id="app-content-body" class="content-body"></div>
+      <div id="app-content-bottom" class="content-bottom"></div>
+    </main>
+    <aside id="app-right" class="ai-app-right" aria-label="Right sidebar"></aside>
+  </div>
+  <footer id="app-statusbar" class="ai-app-status" aria-label="Application status"></footer>
+  <script>
+    window.APPUI_BUNDLES = window.APPUI_BUNDLES || {};
+    ['foundation','shell','dataTable','chart','chips'].forEach(function (b) {
+      window.APPUI_BUNDLES[b] = '/appui/bundle/' + b + '.js';
+    });
+    // the explorer (filters / table drill-down / link back) takes over DataLedgerView.render once the static view script is in
+    window.AppUIReady = AppUIAssets.load('foundation', 'shell', 'dataTable', 'chart', 'chips').then(function () {
+      return new Promise(function (ok, bad) {
+        var s = document.createElement('script'); s.src = 'assets/data_ledger_explorer.js?v=1'; s.onload = ok; s.onerror = bad; document.head.appendChild(s);
+      });
+    }).then(function () {
+      return document.readyState === 'complete' ? null : new Promise(function (ok) { window.addEventListener('load', ok); });
+    });
+  </script>
+  <script src="assets/data_ledger_view.js?v=1"></script>
+  <script src="assets/data_ledger.js?v=2"></script>
+</body>
+</html>

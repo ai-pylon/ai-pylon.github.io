@@ -1,0 +1,16 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="app-template" content="1.1.0">
+  <title>Parquet Viewer — pylon-server</title>
+  <!-- The app's default page is the big-data table viewer (rows stay in DuckDB, any
+       size). The PM Playground (loads a whole small converted file into the browser)
+       is playground.htm, linked from the viewer's View menu. -->
+  <script>location.replace("table.htm" + location.search + location.hash);</script>
+</head>
+<body>
+  <p>Opening the <a href="table.htm">Parquet Viewer</a>… (small files: <a href="playground.htm">PM Playground</a>)</p>
+</body>
+</html>

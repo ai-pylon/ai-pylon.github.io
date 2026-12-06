@@ -1,0 +1,42 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="app-template" content="1.1.0">
+  <title>Analysis reports â€” pylon-server</title>
+  <script>
+    // a retired markdown report (.md) opens in the start page, which says how to convert it; an embedded html report is served by the view route (no chrome)
+    (function () {
+      var q = new URLSearchParams(location.search), s = q.get("spec") || q.get("src") || q.get("url") || "", low = s.toLowerCase().split("?")[0];
+      if (/\.html?$/.test(low) && q.get("embed") === "1") {
+        window.__REDIRECT__ = true;
+        location.replace("view/?spec=" + encodeURIComponent(s) + ["readonly", "live", "watch", "nocov", "uretry", "check"].filter(function (k) { return q.has(k); }).map(function (k) { return "&" + k + "=" + encodeURIComponent(q.get(k)); }).join("") + location.hash);
+      }
+    })();
+  </script>
+  <script src="/appui/loader.js"></script>
+  <script>AppUIAssets.loadCss();</script>
+</head>
+<body data-auto-init="false" data-page-id="analytics-report" data-page-title="Analysis reports">
+  <nav id="app-menubar" class="ai-app-menu" aria-label="Application menu"></nav>
+  <div id="app-main" class="ai-app-main">
+    <aside id="app-left" class="ai-app-left" aria-label="Left sidebar"></aside>
+    <main id="app-content" class="ai-app-content content-layout" aria-label="Application content">
+      <div id="app-content-top" class="content-top"></div>
+      <div id="app-content-body" class="content-body"></div>
+      <div id="app-content-bottom" class="content-bottom"></div>
+    </main>
+    <aside id="app-right" class="ai-app-right" aria-label="Right sidebar"></aside>
+  </div>
+  <footer id="app-statusbar" class="ai-app-status" aria-label="Application status"></footer>
+  <script>
+    window.APPUI_BUNDLES = window.APPUI_BUNDLES || {};
+    ['foundation','shell','chart','dataTable','runtimeServices','tree','virtualScroll'].forEach(function (b) {
+      window.APPUI_BUNDLES[b] = '/appui/bundle/' + b + '.js';
+    });
+    window.AppUIReady = AppUIAssets.load('foundation', 'shell', 'chart', 'dataTable', 'runtimeServices', 'tree', 'virtualScroll');
+  </script>
+  <script src="assets/start.js?v=8"></script>
+</body>
+</html>
