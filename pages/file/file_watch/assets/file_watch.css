@@ -1,0 +1,25 @@
+.fw-content { padding: 18px; max-width: 860px; }
+.fw-add { display: flex; gap: 8px; margin-bottom: 14px; }
+.fw-add input { flex: 1; font-size: 13px; padding: 7px 10px; border: 1px solid var(--border);
+  border-radius: 6px; background: var(--bg-elevated); color: var(--text-primary); }
+.fw-add .fw-pat { flex: 0 0 180px; }
+.fw-add button { font-size: 13px; padding: 7px 16px; border: 1px solid var(--accent); border-radius: 6px;
+  background: var(--accent); color: #fff; cursor: pointer; }
+.fw-h { font-size: 11px; text-transform: uppercase; letter-spacing: .05em; color: var(--text-muted);
+  margin: 16px 0 8px; display: flex; align-items: center; gap: 10px; }
+.fw-live { text-transform: none; letter-spacing: 0; font-size: 12px; color: var(--text-secondary); display: flex; gap: 5px; align-items: center; cursor: pointer; }
+.fw-wrow { display: flex; align-items: center; gap: 10px; padding: 7px 10px; border: 1px solid var(--border);
+  border-radius: 6px; margin-bottom: 5px; background: var(--bg-elevated); }
+.fw-folder { font-size: 13px; color: var(--text-primary); flex: 1; word-break: break-all; }
+.fw-pill { font-size: 10px; padding: 1px 8px; border-radius: 10px; background: var(--bg-hover); color: var(--text-muted); }
+.fw-wrow .fw-rm { font-size: 11px; padding: 3px 10px; border: 1px solid var(--border); border-radius: 5px;
+  background: var(--bg-hover); color: var(--text-secondary); cursor: pointer; }
+.fw-empty { color: var(--text-muted); font-size: 13px; }
+.fw-events { max-height: 50vh; overflow: auto; font-family: "Cascadia Code", Consolas, monospace; font-size: 12px; }
+.fw-ev { display: flex; gap: 10px; padding: 3px 6px; border-bottom: 1px solid var(--border); align-items: baseline; }
+.fw-act { flex: 0 0 90px; font-weight: 600; }
+.fw-ev-created .fw-act { color: #4caf50; } .fw-ev-deleted .fw-act { color: #d92d3a; }
+.fw-ev-modified .fw-act { color: var(--accent); } .fw-ev-renamed .fw-act { color: #b7791f; }
+.fw-fn { flex: 0 0 200px; color: var(--text-primary); word-break: break-all; }
+.fw-path { flex: 1; color: var(--text-muted); word-break: break-all; }
+.fw-t { flex: 0 0 90px; text-align: right; color: var(--text-muted); }
