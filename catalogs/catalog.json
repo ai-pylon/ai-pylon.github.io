@@ -1,8 +1,472 @@
 {
   "schema_version": 1,
-  "count": 68,
-  "page_count": 62,
+  "count": 121,
+  "page_count": 107,
   "apps": [
+    {
+      "id": "ai/kiro_doctor",
+      "group": "ai",
+      "name": "kiro_doctor",
+      "title": "Kiro Doctor",
+      "category": "ai/kiro",
+      "description": "Diagnose + repair kiro-cli session-resume failures. A stale {session_id}.lock left by a crashed/killed kiro-cli process blocks --resume-id with 'Access is denied (os error 5)' / 'Session is active in another process'. This app scans the CLI session store (~/.kiro/sessions/cli, relocatable via KIRO_HOME), classifies each lock STALE (owner PID dead) vs ACTIVE, and clears the stale ones (backing each up to <lock>.bak). Pure stdlib, no daemon. Read ops are read_only; fix is safety=confirm and never removes an ACTIVE lock unless force=true. Ported from ai-pylon v1.",
+      "tags": [
+        "kiro"
+      ],
+      "workspace": {
+        "role": "infra"
+      },
+      "api": "/v1/apps/ai/kiro_doctor",
+      "has_api": true,
+      "page": "/pages/ai/kiro_doctor/",
+      "has_page": true,
+      "needs_apps": []
+    },
+    {
+      "id": "ai/kiro_indicator",
+      "group": "ai",
+      "name": "kiro_indicator",
+      "title": "Kiro Activity Indicator",
+      "category": "ai/kiro",
+      "description": "Detects whether kiro-cli is actively responding (the >500B-growth-within-10s heuristic over ~/.kiro/sessions/cli/*.jsonl, relocatable via KIRO_HOME) and signals a tray LEVEL via system/notify (ongoing while active, ok while idle). The portable, env-agnostic half of the v1 kiro_indicator; the Win32 overlay HUD is deferred to a future cap:desktop.overlay daemon. Call `tick` on a schedule (or after a file_watch change event) to drive the tray.",
+      "tags": [
+        "kiro"
+      ],
+      "workspace": {
+        "role": "infra"
+      },
+      "api": "/v1/apps/ai/kiro_indicator",
+      "has_api": true,
+      "page": null,
+      "has_page": false,
+      "needs_apps": [
+        "system/notify",
+        "file/file_watch"
+      ]
+    },
+    {
+      "id": "ai/kiro_usage",
+      "group": "ai",
+      "name": "kiro_usage",
+      "title": "Kiro Usage",
+      "category": "ai/kiro",
+      "description": "kiro-cli credit/usage metering + local session analysis (migrated from the v1 kiro_cli_helper — a FinOps/observability tool, NOT an LLM backend; no overlap with ai/llm_server). `usage` reports remaining credits/limits for the active profile via the private CodeWhisperer GetUsageLimits API (read from the local kiro-cli token, never returned); `sessions` summarizes per-session credit totals from the local ~/.kiro/sessions stores (v2+v3). Both read local machine state + degrade cleanly when kiro-cli isn't installed. All read_only.",
+      "tags": [
+        "kiro"
+      ],
+      "workspace": {
+        "role": "infra"
+      },
+      "api": "/v1/apps/ai/kiro_usage",
+      "has_api": true,
+      "page": null,
+      "has_page": false,
+      "needs_apps": []
+    },
+    {
+      "id": "ai/llm_server",
+      "group": "ai",
+      "name": "llm_server",
+      "title": "LLM Chat",
+      "category": "ai",
+      "description": "The platform's LLM chat app with pluggable backends: 'kiro' (kiro-cli ACP local agent) and the ones app packs contribute (e.g. an OpenAI-compatible API with device-code SSO). Portable core; backends are plugins. With use_tools=true, chat wires the hierarchical platform/tool_catalog so the model DISCOVERS tools (browse/search/recommend → detail) and then executes them via apphost (require_facet=tool) — the deliberate alternative to a flat MCP tool dump.",
+      "tags": [
+        "assistant"
+      ],
+      "workspace": {
+        "role": "infra"
+      },
+      "api": "/v1/apps/ai/llm_server",
+      "has_api": true,
+      "page": "/pages/ai/llm_server/",
+      "has_page": true,
+      "needs_apps": [
+        "platform/auth_http",
+        "platform/tool_catalog",
+        "knowledge/vis",
+        "system/notify",
+        "platform/page_automation",
+        "file/vfs",
+        "platform/remote_runner"
+      ]
+    },
+    {
+      "id": "ai/stt",
+      "group": "ai",
+      "name": "stt",
+      "title": "Speech-to-Text",
+      "category": "ai/speech",
+      "description": "Transcribe audio files to text using Windows System.Speech (SAPI) — offline, no pip dependencies. Converts any ffmpeg-readable format to 16kHz mono WAV, then runs dictation recognition. (The MS Stream cloud path and GenAI-Playground CDP path are later enhancements.) ffmpeg must be on PATH or set via STT_FFMPEG.",
+      "tags": [
+        "speech"
+      ],
+      "workspace": {
+        "role": "infra"
+      },
+      "api": "/v1/apps/ai/stt",
+      "has_api": true,
+      "page": "/pages/ai/stt/",
+      "has_page": true,
+      "needs_apps": []
+    },
+    {
+      "id": "ai/tts",
+      "group": "ai",
+      "name": "tts",
+      "title": "Text-to-Speech",
+      "category": "ai/speech",
+      "description": "Convert text to speech using Windows System.Speech (SAPI) — offline, no dependencies. Speak to the speakers or write a WAV file, and list installed voices. (Edge neural voices via CDP and the SharePoint/Clipchamp cloud path are a later enhancement.)",
+      "tags": [
+        "speech"
+      ],
+      "workspace": {
+        "role": "infra"
+      },
+      "api": "/v1/apps/ai/tts",
+      "has_api": true,
+      "page": "/pages/ai/tts/",
+      "has_page": true,
+      "needs_apps": []
+    },
+    {
+      "id": "ai/vrs",
+      "group": "ai",
+      "name": "vrs",
+      "title": "Retrieval Services (VRS)",
+      "category": "providers",
+      "description": "VRS - the Virtual Retrieval Service layer: services that answer questions GROUNDED in a document collection that stays in the service (Gemini Notebook notebooks today, Glean later). Aggregates every app's manifest 'vrs_provider' block and offers one normalized API + LLM tools: providers, collections (each addressed vrs://<provider>://<collection>), ask (answer + citations + follow-ups), ask_many (same question to several collections in parallel), search (passages, for providers that support it). The old address vrs://<provider>/<collection> is still accepted. Contract: apps/ai/vrs/VRS.md.",
+      "tags": [
+        "assistant"
+      ],
+      "workspace": {
+        "role": "manager",
+        "comment": "Manages the VRS layer: aggregates the retrieval providers and owns the normalized ask/search operators chats and pages use; a workspace links a collection as vrs://<provider>/<collection>."
+      },
+      "api": "/v1/apps/ai/vrs",
+      "has_api": true,
+      "page": "/pages/ai/vrs/",
+      "has_page": true,
+      "needs_apps": [
+        "platform/work_runner",
+        "ai/llm_server",
+        "file/vfs",
+        "knowledge/vis"
+      ]
+    },
+    {
+      "id": "analytics/auto_convert",
+      "group": "analytics",
+      "name": "auto_convert",
+      "title": "Auto Convert",
+      "category": "analytics/pipeline",
+      "description": "Watch-folder auto-convert: a rule names a folder and an analytics converter (pm_event, pm_counter, bb, log_trace, dcgm, pm_stream or any app/op taking {path, confirm}); every new, stable file is converted once as an isolated platform/work_runner job, finished outputs are skipped, and per-file state, durations and failures are reported. The queue itself is work_runner.",
+      "tags": [
+        "converter",
+        "workflow"
+      ],
+      "workspace": {},
+      "api": "/v1/apps/analytics/auto_convert",
+      "has_api": true,
+      "page": "/pages/analytics/auto_convert/",
+      "has_page": true,
+      "needs_apps": [
+        "platform/work_runner"
+      ]
+    },
+    {
+      "id": "analytics/csv_viewer",
+      "group": "analytics",
+      "name": "csv_viewer",
+      "title": "CSV Viewer",
+      "category": "analytics/viewers",
+      "description": "Table + SQL viewer for a CSV/TSV file: browse any number of rows, filter, sort, run DuckDB SQL, export to parquet/csv/xlsx/duckdb. Uses the engine in analytics/duckdb_viewer.",
+      "tags": [
+        "viewer"
+      ],
+      "workspace": {
+        "role": "handler"
+      },
+      "api": "/v1/apps/analytics/csv_viewer",
+      "has_api": true,
+      "page": "/pages/analytics/csv_viewer/",
+      "has_page": true,
+      "needs_apps": [
+        "analytics/duckdb_viewer"
+      ]
+    },
+    {
+      "id": "analytics/data_ledger",
+      "group": "analytics",
+      "name": "data_ledger",
+      "title": "Data ledger",
+      "category": "analytics/pipeline",
+      "description": "The input ledger of any analysis (framework.input_ledger): the analysis declares what it reads (table + columns per step) and the ledger says what was processed (files, rows), what is missing or partial in the data, and which converted tables no step uses - as parquet lists and an interactive report page. scan lists the tables of parquet folders.",
+      "tags": [
+        "inspect",
+        "workflow"
+      ],
+      "workspace": {
+        "role": "infra"
+      },
+      "api": "/v1/apps/analytics/data_ledger",
+      "has_api": true,
+      "page": "/pages/analytics/data_ledger/",
+      "has_page": true,
+      "needs_apps": [
+        "analytics/trace_manager",
+        "analytics/report",
+        "analytics/run_compare"
+      ]
+    },
+    {
+      "id": "analytics/duckdb_viewer",
+      "group": "analytics",
+      "name": "duckdb_viewer",
+      "title": "DuckDB Viewer",
+      "category": "analytics/viewers",
+      "description": "Table + SQL engine and viewer for DuckDB database files. Owns the DuckDB engine the parquet/csv/xlsx viewers call: tables, windowed rows over any row count, filter/sort/SQL, and export to parquet/csv/xlsx/duckdb.",
+      "tags": [
+        "viewer"
+      ],
+      "workspace": {
+        "role": "handler"
+      },
+      "api": "/v1/apps/analytics/duckdb_viewer",
+      "has_api": true,
+      "page": "/pages/analytics/duckdb_viewer/",
+      "has_page": true,
+      "needs_apps": [
+        "file/vfs",
+        "documents/sysdoc_converter"
+      ]
+    },
+    {
+      "id": "analytics/parquet_viewer",
+      "group": "analytics",
+      "name": "parquet_viewer",
+      "title": "Parquet Viewer",
+      "category": "analytics/viewers",
+      "description": "PM/CM Parquet reader: converts Parquet files (in a .parquet.zip) into highly compact column-oriented JavaScript the browser viewer loads, with 5 automatic optimizations (string->number, constant/zero-array collapse, timestamp-offset, RLE). CORE converter in impl/ (pandas/pyarrow), exposed as ops; the interactive viewer is the page. Big files: page/table.htm is a table + SQL view (windowed rows from the DuckDB engine in analytics/duckdb_viewer) that handles any row count.",
+      "tags": [
+        "viewer",
+        "pm-data"
+      ],
+      "workspace": {
+        "role": "handler"
+      },
+      "api": "/v1/apps/analytics/parquet_viewer",
+      "has_api": true,
+      "page": "/pages/analytics/parquet_viewer/",
+      "has_page": true,
+      "needs_apps": [
+        "analytics/duckdb_viewer"
+      ]
+    },
+    {
+      "id": "analytics/pm_counter",
+      "group": "analytics",
+      "name": "pm_counter",
+      "title": "PM Counter",
+      "category": "analytics/node",
+      "description": "PM counter converter: decodes ROP files (3GPP 32.435 measurement collection XML; one file, a folder, or a zip such as a DCGM ropfiles.zip) into one table per counter group, one row per measured object per reporting period, and writes it as parquet, csv, xlsx and/or duckdb.",
+      "tags": [
+        "converter",
+        "pm-data"
+      ],
+      "workspace": {
+        "role": "handler"
+      },
+      "api": "/v1/apps/analytics/pm_counter",
+      "has_api": true,
+      "page": "/pages/analytics/pm_counter/",
+      "has_page": true,
+      "needs_apps": [
+        "documents/sysdoc_converter",
+        "platform/work_runner",
+        "analytics/duckdb_viewer",
+        "file/vfs"
+      ]
+    },
+    {
+      "id": "analytics/report",
+      "group": "analytics",
+      "name": "report",
+      "title": "Analysis report",
+      "category": "analytics/viewers",
+      "description": "An analysis as an HTML + JS report: ONE <name>.report.htm that calls app TOOLS (read-only ops over HTTP) and draws with AppUI (AppUIReportKit); every section / block has a stable id (S1, C3, T2, M1, V1). Ops: tools, blocks, check, coverage, query, coverage_report, list, register (read the report); update, explain, history, rollback, diff, propose (edit it by id - a structured patch or natural language, dry run = html diff + preview, every write a recorded revision); compare, export (offline snapshot), templates, new, render. The start page lists the generated reports and opens one (History / Export / Compare with...). The retired markdown format (<name>.report.md) still opens, marked legacy. Format: framework/report/HTML_REPORT.md.",
+      "tags": [
+        "viewer",
+        "workspace"
+      ],
+      "workspace": {
+        "role": "handler"
+      },
+      "api": "/v1/apps/analytics/report",
+      "has_api": true,
+      "page": "/pages/analytics/report/",
+      "has_page": true,
+      "needs_apps": [
+        "file/vfs",
+        "analytics/duckdb_viewer",
+        "platform/knowhow_manager",
+        "analytics/charts"
+      ]
+    },
+    {
+      "id": "analytics/xlsx_viewer",
+      "group": "analytics",
+      "name": "xlsx_viewer",
+      "title": "XLSX Viewer",
+      "category": "analytics/viewers",
+      "description": "Table + SQL viewer for Excel workbooks: every sheet is a table; the header row is taken from the sheet's autofilter or frozen pane, frozen columns stay pinned, filter-hidden rows are flagged, and values are typed (numbers, dates). Browse, filter, sort, run DuckDB SQL, export. Reads workbooks through documents/sysdoc_converter; engine in analytics/duckdb_viewer.",
+      "tags": [
+        "viewer"
+      ],
+      "workspace": {
+        "role": "handler"
+      },
+      "api": "/v1/apps/analytics/xlsx_viewer",
+      "has_api": true,
+      "page": "/pages/analytics/xlsx_viewer/",
+      "has_page": true,
+      "needs_apps": [
+        "analytics/duckdb_viewer"
+      ]
+    },
+    {
+      "id": "documents/doc_studio",
+      "group": "documents",
+      "name": "doc_studio",
+      "title": "Doc Studio",
+      "category": "documents",
+      "description": "Office-template document authoring backend: parse a DOCX/PPTX TEMPLATE into a chapter/section structure with embedded authoring instructions (via the documents/sysdoc_converter engine), track per-chapter fill status, validate authored content against the template, diff two templates structurally, and round-trip a JSON document model (save/load/update). Ported from ai-pylon v1 (CORE scope: parse + model + validate). DEFERRED: DOCX/PPTX export (needs the v2 converter's restructured writers). Model store under data/apps/documents/doc_studio/ (gitignored). Read ops are read_only; register_template / model writes are safety=confirm.",
+      "tags": [
+        "authoring"
+      ],
+      "workspace": {
+        "role": "fetcher"
+      },
+      "api": "/v1/apps/documents/doc_studio",
+      "has_api": true,
+      "page": "/pages/documents/doc_studio/",
+      "has_page": true,
+      "needs_apps": [
+        "documents/sysdoc_converter"
+      ]
+    },
+    {
+      "id": "documents/ocr",
+      "group": "documents",
+      "name": "ocr",
+      "title": "OCR",
+      "category": "documents",
+      "description": "Text from images and scanned PDFs. PDF pages with a text layer are read directly (PyMuPDF); scanned pages and images are rendered and read by a vision model via ai/llm_server.describe_image (its vision backends in priority order), or offline by Tesseract when its binary is installed. Read-only; used by personal/documents and any app that needs text from a scan.",
+      "tags": [
+        "converter",
+        "docs"
+      ],
+      "workspace": {
+        "role": "infra",
+        "comment": "a text service other apps call (personal/documents, ...); it previews/converts nothing itself."
+      },
+      "api": "/v1/apps/documents/ocr",
+      "has_api": true,
+      "page": null,
+      "has_page": false,
+      "needs_apps": [
+        "ai/llm_server"
+      ]
+    },
+    {
+      "id": "documents/office_verify",
+      "group": "documents",
+      "name": "office_verify",
+      "title": "Office Verify",
+      "category": "documents",
+      "description": "Render-and-verify quality loop for generated documents: SCORE regression tracking (baselines, regression checks against a threshold, run history, per-case trend), a POSITION-baseline guard (store element x/y and flag shifts beyond a pixel tolerance), and a render convenience (via documents/sysdoc_converter). Catches rendering/fidelity quality drops across runs. Ported from ai-pylon v1 (the full COM-truth-PDF + screenshot pixel-diff loop is deferred — needs COM/screenshot infra). Score/position logic is pure stdlib; render + notify are wired to v2 apps. Read ops are read_only; baseline/guard/render writes are safety=confirm.",
+      "tags": [
+        "authoring"
+      ],
+      "workspace": {
+        "role": "infra"
+      },
+      "api": "/v1/apps/documents/office_verify",
+      "has_api": true,
+      "page": "/pages/documents/office_verify/",
+      "has_page": true,
+      "needs_apps": [
+        "documents/sysdoc_converter",
+        "system/notify"
+      ]
+    },
+    {
+      "id": "documents/plantuml_python",
+      "group": "documents",
+      "name": "plantuml_python",
+      "title": "PlantUML (Python)",
+      "category": "documents",
+      "description": "Pure-Python PlantUML renderer (Java-free .puml -> SVG/PNG/JSON-geometry). The fleet's single PlantUML engine. CORE engine in impl/src (stdlib-only; PNG via optional resvg_py/Pillow/cairosvg), exposed here as pylon-server ops.",
+      "tags": [
+        "diagram"
+      ],
+      "workspace": {
+        "role": "handler"
+      },
+      "api": "/v1/apps/documents/plantuml_python",
+      "has_api": true,
+      "page": "/pages/documents/plantuml_python/",
+      "has_page": true,
+      "needs_apps": []
+    },
+    {
+      "id": "documents/pptx_diagrams",
+      "group": "documents",
+      "name": "pptx_diagrams",
+      "title": "PPTX Diagrams",
+      "category": "documents",
+      "description": "PPTX preprocessor: finds diagrams drawn with native PowerPoint shapes (boxes, connectors, block arrows) and replaces each with ONE clean image in a copy of the deck (or, experimental, a native group), keeping callouts as native text - so a converter sees a picture with a marker instead of loose labels. Detection: 'geometry' (the slide's own shapes + connectors, no model, default) or 'surya' (layout model in its own venv, background job). Rendering: sysdoc (default), LibreOffice, or Windows PowerPoint for final images with sysdoc previews. Runs support persistent diagram review and workspace freshness checks. A workspace deck's outputs go into <stem>_diagrams/ next to it with md/htm twins of the readable copy. Ported from 838-uml-wfd-mcp (pptx-diagram-transformer 0.1.0); provenance in dev/apps/documents/pptx_diagrams/.",
+      "tags": [
+        "diagram",
+        "converter"
+      ],
+      "workspace": {
+        "role": "handler"
+      },
+      "api": "/v1/apps/documents/pptx_diagrams",
+      "has_api": true,
+      "page": "/pages/documents/pptx_diagrams/",
+      "has_page": true,
+      "needs_apps": [
+        "documents/sysdoc_converter",
+        "file/vfs",
+        "platform/work_runner",
+        "ai/llm_server",
+        "documents/plantuml_python"
+      ]
+    },
+    {
+      "id": "documents/sysdoc_converter",
+      "group": "documents",
+      "name": "sysdoc_converter",
+      "title": "SysDoc Converter",
+      "category": "documents",
+      "description": "Document converter: Office/PDF/Markdown/Marp/diagrams -> (annotated) Markdown/HTML/PDF/PNG and Markdown/Marp -> pptx/docx. A format-neutral CORE engine (impl/src) with selectable interface layers (cli / api / web-host). This pylon-server app is the WEB/host interface: it exposes the converter as ops. The CLI (impl/convert.py) and the standalone stdlib API (impl/interfaces/api/serve.py) remain runnable directly.",
+      "tags": [
+        "converter"
+      ],
+      "workspace": {
+        "role": "handler"
+      },
+      "api": "/v1/apps/documents/sysdoc_converter",
+      "has_api": true,
+      "page": "/pages/documents/sysdoc_converter/",
+      "has_page": true,
+      "needs_apps": [
+        "file/vfs",
+        "documents/office_verify",
+        "documents/ocr"
+      ]
+    },
     {
       "id": "file/disk",
       "group": "file",
@@ -18,8 +482,8 @@
       },
       "api": "/v1/apps/file/disk",
       "has_api": true,
-      "page": null,
-      "has_page": false,
+      "page": "/pages/file/disk/",
+      "has_page": true,
       "needs_apps": []
     },
     {
@@ -61,6 +525,59 @@
       "needs_apps": []
     },
     {
+      "id": "file/file_router",
+      "group": "file",
+      "name": "file_router",
+      "title": "File Router",
+      "category": "file",
+      "description": "Plugin-based file recognition, metadata extraction, and routing. MIME detect (magic bytes + extension) -> a plugin inspects the content -> a typed FileIdentity (type/subtype/metadata/suggested_name/confidence) -> config.json routing rules -> a plan {action, target, rename}. Plugins (dcgm archives, Office docx/pptx/xlsx, images) are drop-in modules under impl/plugins/. Pure stdlib. Ported from ai-pylon v1 (the v1 onedrive-daemon queue push is not carried over — routing yields the plan; move_apply can execute a local move). Read ops are read_only; move_apply/plugins_reload are safety=confirm.",
+      "tags": [],
+      "workspace": {
+        "role": "infra"
+      },
+      "api": "/v1/apps/file/file_router",
+      "has_api": true,
+      "page": "/pages/file/file_router/",
+      "has_page": true,
+      "needs_apps": []
+    },
+    {
+      "id": "file/file_storage",
+      "group": "file",
+      "name": "file_storage",
+      "title": "File Storage",
+      "category": "file/storage",
+      "description": "User-scoped, CONTENT-ADDRESSED file store: each file belongs to the current user (ctx.user); identical content is stored once (sha256 dedup + refcount) and only freed when the last reference is deleted. Indexed SQLite metadata (O(1) upsert, owner-scoped listing), TTL/expiry + GC. Ported from ai-pylon v1 file_storage (core blob store; the v1 HTTP route layer, LDAP auth, sharing ACLs, quota/trash, and document-store/chat helpers are deferred — v2 has platform/credential, file/vfs, ai/llm_server for those). Store under data/apps/file/file_storage/ (gitignored; the old documents/file_storage id + data dir are aliased/migrated via former_ids). Read ops are read_only; put/rename/delete/gc are safety=confirm.",
+      "tags": [],
+      "workspace": {
+        "role": "infra"
+      },
+      "api": "/v1/apps/file/file_storage",
+      "has_api": true,
+      "page": "/pages/file/file_storage/",
+      "has_page": true,
+      "needs_apps": []
+    },
+    {
+      "id": "file/file_watch",
+      "group": "file",
+      "name": "file_watch",
+      "title": "File Watch",
+      "category": "file",
+      "description": "Watch folders for file changes (created/modified/deleted/renamed). Environment-agnostic app fronting cap:desktop.filewatch (the ReadDirectoryChangesW core lives in the Windows endpoint daemon). Poll-drain model: add watches, poll drains buffered events. Remote vfs:// (e.g. ssh) directories are POLLED by vfs_watch (batched file/vfs.stat_many gating) and changes published on the central EventBus.",
+      "tags": [],
+      "workspace": {
+        "role": "infra"
+      },
+      "api": "/v1/apps/file/file_watch",
+      "has_api": true,
+      "page": "/pages/file/file_watch/",
+      "has_page": true,
+      "needs_apps": [
+        "file/vfs"
+      ]
+    },
+    {
       "id": "file/gdrive",
       "group": "file",
       "name": "gdrive",
@@ -84,13 +601,59 @@
       ]
     },
     {
+      "id": "file/git",
+      "group": "file",
+      "name": "git",
+      "title": "Git",
+      "category": "file",
+      "description": "Structured git operations (local subprocess, or remote over SSH via platform/auth_ssh). Every op returns parsed JSON — log→commits, status→file list, branch→branches, blame→line authorship — not raw text. Injection-hardened: git runs through an allow-listed, no-shell runner with pager/color/prompt neutralized. Read ops are read_only; mutating ops (add/commit/checkout/pull/push/remote/clone/stash/tag) are safety=confirm. Push is a plain fast-forward push only — NO force / force-with-lease / mirror / delete, and no hard-reset / clean.",
+      "tags": [],
+      "workspace": {
+        "role": "provider"
+      },
+      "api": "/v1/apps/file/git",
+      "has_api": true,
+      "page": "/pages/file/git/",
+      "has_page": true,
+      "needs_apps": [
+        "platform/auth_ssh",
+        "platform/auth_http",
+        "knowledge/code_nav"
+      ]
+    },
+    {
+      "id": "file/onedrive",
+      "group": "file",
+      "name": "onedrive",
+      "title": "OneDrive",
+      "category": "file/storage",
+      "description": "OneDrive sync-status + file management (Windows). Reports whether files are cloud-only / locally-available / always-available / syncing via file attributes, and manages them: set online-only (free space), pin (always keep on device), and move files into OneDrive. Environment-agnostic: the Windows attrib + filesystem work lives in cap:desktop.onedrive (endpoint daemon); the app degrades cleanly to 'unavailable' with no endpoint. Read ops are read_only; file-state actions are confirm-gated.",
+      "tags": [
+        "storage"
+      ],
+      "workspace": {
+        "role": "infra"
+      },
+      "api": "/v1/apps/file/onedrive",
+      "has_api": true,
+      "page": "/pages/file/onedrive/",
+      "has_page": true,
+      "needs_apps": [
+        "file/vfs",
+        "platform/auth_http",
+        "platform/auth_ssh"
+      ]
+    },
+    {
       "id": "file/vfs",
       "group": "file",
       "name": "vfs",
       "title": "VFS (Virtual File System)",
       "category": "provider",
       "description": "Location-transparent file access across backends via one self-describing URL: vfs://{endpoint}/{path}. endpoint carries its transport — file:///… or the self host (reach 'fs', this machine's real disk, in-process) or ssh://host (reach 'ssh', remote SFTP via the platform/auth_ssh app). One uniform op contract (list/tree/read/write/stat/mkdir/delete/rename) regardless of where the bytes live. Portable: no win32, no paramiko in this app — the SSH half is delegated app-to-app to platform/auth_ssh; the local half is stdlib os. Ported (minimal core) from remote_ws's VFS.",
-      "tags": [],
+      "tags": [
+        "storage"
+      ],
       "workspace": {
         "role": "infra"
       },
@@ -120,7 +683,296 @@
       "page": "/pages/file/video/",
       "has_page": true,
       "needs_apps": [
+        "platform/work_runner",
+        "file/vfs"
+      ]
+    },
+    {
+      "id": "file/zip",
+      "group": "file",
+      "name": "zip",
+      "title": "Zip",
+      "category": "file",
+      "description": "List, read, grep and extract INSIDE zip and tar archives - nested too (a.zip!/b.zip!/c.log) - without downloading the archive: on an ssh host the work runs next to the file (only answers come back), a local zip is read in place, any other vfs place over ranged reads. Stored inner zips are opened as a window (no copy); a deflated inner zip is spooled once to a temp file.",
+      "tags": [
+        "dcgm"
+      ],
+      "workspace": {
+        "role": "infra"
+      },
+      "api": "/v1/apps/file/zip",
+      "has_api": true,
+      "page": null,
+      "has_page": false,
+      "needs_apps": [
+        "platform/auth_ssh",
+        "file/vfs"
+      ]
+    },
+    {
+      "id": "knowledge/3gpp_message",
+      "group": "knowledge",
+      "name": "3gpp_message",
+      "title": "3GPP Messages & IEs",
+      "category": "knowledge/3gpp",
+      "description": "3GPP protocol MESSAGE / IE analysis: structured message/IE extraction from the RAN3/RAN2 interface specs (NGAP 38.413, XnAP 38.423, F1AP 38.473, E1AP 38.463, RRC 38.331) and the NAS stage-3 specs (24.501 5GS, 24.301 EPS) — clause tables parsed into an elementList (presence/range/reference/criticality/depth) with recursive + lazy per-row expand of referenced IEs — PLUS 28-series NRM (Network Resource Model) extraction: Information Object Classes / managed object classes with their attributes + containment, listable as a configuration TREE (nrm.list/ioc/tree). Chapter-tree navigation, a grounded 3GPP-assistant system prompt, and publishing a spec's IEs as a knowledge/federation .pylondb member. Reads the shared specs.db (ingested by knowledge/3gpp_spec).",
+      "tags": [
+        "3gpp"
+      ],
+      "workspace": {
+        "role": "provider",
+        "comment": "VIS #41: exposes spec → message → IE as the VIS provider '3gpp_message'."
+      },
+      "api": "/v1/apps/knowledge/3gpp_message",
+      "has_api": true,
+      "page": "/pages/knowledge/3gpp_message/",
+      "has_page": true,
+      "needs_apps": [
+        "knowledge/federation",
+        "platform/work_runner",
+        "ai/llm_server",
+        "knowledge/3gpp_spec"
+      ]
+    },
+    {
+      "id": "knowledge/3gpp_spec",
+      "group": "knowledge",
+      "name": "3gpp_spec",
+      "title": "3GPP Specs",
+      "category": "knowledge/3gpp",
+      "description": "3GPP SPECIFICATION tooling: list spec series/specs/versions (3GPP FTP + portal), full-text + semantic (vector/RAG) search over downloaded spec content, acquire specs into a workspace (twin-convert), embed/index for RAG, and a TDoc<->Spec relationship graph. Protocol MESSAGE/IE analysis lives in knowledge/3gpp_message; TDocs/meetings in knowledge/3gpp_tdoc (all three share the data dir).",
+      "tags": [
+        "3gpp"
+      ],
+      "workspace": {
+        "role": "provider"
+      },
+      "api": "/v1/apps/knowledge/3gpp_spec",
+      "has_api": true,
+      "page": "/pages/knowledge/3gpp_spec/",
+      "has_page": true,
+      "needs_apps": [
+        "platform/downloader",
+        "file/vfs",
+        "documents/sysdoc_converter",
+        "platform/auth_ftp",
+        "ai/llm_server",
+        "knowledge/knowledge_base",
+        "knowledge/federation",
+        "platform/work_runner",
+        "knowledge/3gpp_message"
+      ]
+    },
+    {
+      "id": "knowledge/3gpp_tdoc",
+      "group": "knowledge",
+      "name": "3gpp_tdoc",
+      "title": "3GPP TDocs & Meetings",
+      "category": "knowledge/3gpp",
+      "description": "3GPP TDoc + MEETING tooling: list recent/upcoming meetings, list a meeting's TDocs (document-list xlsx), download/extract a meeting's TDocs (streaming jobs), and acquire a single TDoc into a workspace (twin-convert). Transport via platform/downloader → auth_ftp; rendering via documents/sysdoc_converter. Spec text/RAG in knowledge/3gpp_spec; message/IE analysis in knowledge/3gpp_message.",
+      "tags": [
+        "3gpp"
+      ],
+      "workspace": {
+        "role": "provider"
+      },
+      "api": "/v1/apps/knowledge/3gpp_tdoc",
+      "has_api": true,
+      "page": "/pages/knowledge/3gpp_tdoc/",
+      "has_page": true,
+      "needs_apps": [
+        "platform/downloader",
+        "file/vfs",
+        "documents/sysdoc_converter",
+        "platform/auth_ftp"
+      ]
+    },
+    {
+      "id": "knowledge/code_flow",
+      "group": "knowledge",
+      "name": "code_flow",
+      "title": "Code Flow",
+      "category": "knowledge/code",
+      "description": "Static CALL GRAPH of a source repo as a VRS provider (vrs://code_flow/<repo>): who calls a function (up to 3 levels) and what it calls (up to 2), with the file and line of each call, read from the repo's prebuilt symbol index through the warm index helper of knowledge/code_nav. Every answer says how old the index is and how many commits behind the repo it is. For signal flow (who sends / receives a signal) use knowledge/signal_flow.",
+      "tags": [
+        "code"
+      ],
+      "workspace": {
+        "role": "provider",
+        "comment": "keeps its call graphs IN ITSELF (data/apps/knowledge/code_flow) and exposes them as the VRS provider code_flow; nothing is copied into a workspace."
+      },
+      "api": "/v1/apps/knowledge/code_flow",
+      "has_api": true,
+      "page": null,
+      "has_page": false,
+      "needs_apps": [
+        "knowledge/code_nav",
+        "knowledge/signal_flow",
+        "platform/auth_ssh",
+        "platform/work_runner",
+        "file/vfs",
+        "system/notify"
+      ]
+    },
+    {
+      "id": "knowledge/code_nav",
+      "group": "knowledge",
+      "name": "code_nav",
+      "title": "Code Navigation",
+      "category": "knowledge/code",
+      "description": "The CODE PROVIDER. (1) A LOCAL code-symbol graph + FTS 'find symbol' index over framework.pylondb (index/find/symbols/edges/stats): Python functions/classes + cross-file edges (header<->impl, #include, import). (2) The HYBRID CODE-RAG ENGINE (NEXT5 #5, moved from knowledge/workspace_rag): universal-ctags repo-root <repo>.pylondb symbol index (build_code_index), code:<repo> KB embedding (index_code), repo .vec embedding + upload (embed_repo_vec), live cscope call graph (callgraph/cscope), per-file structure parsing + cross-file call resolution (parse_file/resolve_calls), and warm remote repo-helper search (remote_search). workspace_rag keeps its op names as thin delegators onto these. (Moved from file/code_nav; old id served via former_ids.)",
+      "tags": [
+        "code"
+      ],
+      "workspace": {
+        "role": "provider"
+      },
+      "api": "/v1/apps/knowledge/code_nav",
+      "has_api": true,
+      "page": null,
+      "has_page": false,
+      "needs_apps": [
+        "ai/llm_server",
+        "platform/work_runner",
+        "file/vfs",
+        "knowledge/knowledge_base",
+        "knowledge/federation",
+        "platform/remote_runner",
+        "system/terminal"
+      ]
+    },
+    {
+      "id": "knowledge/federation",
+      "group": "knowledge",
+      "name": "federation",
+      "title": "Federation",
+      "category": "knowledge/workspaces",
+      "description": "Cross-database edge registry — the REGISTRY façade over the shared framework.pylondb.Federation. Links multiple PylonDB (.pylondb) member files with typed cross-DB edges + deferred ('pending') edges resolved later by node key, searches across members, auto-discovers doc↔code cross-edges, and exposes a natural-language AGENT (ask) over the read ops via ai/llm_server. Registry/discovery are pure stdlib + local .pylondb files (no the build host); the agent degrades to a keyword router when no LLM backend is present. Reads are read_only; registry writes are confirm-gated.",
+      "tags": [
+        "workspace"
+      ],
+      "workspace": {
+        "role": "manager"
+      },
+      "api": "/v1/apps/knowledge/federation",
+      "has_api": true,
+      "page": "/pages/knowledge/federation/",
+      "has_page": true,
+      "needs_apps": [
+        "ai/llm_server",
+        "file/vfs",
+        "platform/remote_runner"
+      ]
+    },
+    {
+      "id": "knowledge/knowledge_base",
+      "group": "knowledge",
+      "name": "knowledge_base",
+      "title": "Knowledge Base",
+      "category": "knowledge/stores",
+      "description": "Local SQLite document-graph knowledge base: hierarchical documents of typed nodes (sections/paragraphs/tables/figures/code/…), typed directional edges (contains/references/implements/imports/version_of/same_as/…), FTS5 full-text search, graph traversal (shortest path, reverse-dependency impact), LLM context assembly, AND semantic/vector search over embedded nodes (kb.embed_index + kb.semantic_search via the ai/llm_server embedding seam → a bge-m3 backend; cached float32 vectors in node_vectors, hybrid FTS→cosine→cross-encoder rerank). Apps contribute content as KB nodes and register as knowledge SOURCES (kb.source_register), so the KB owns the platform vector layer for every contributor. Pure stdlib core (SQLite); embeddings are optional (degrade cleanly when no LLM backend). Store under data/apps/knowledge/kb/. Read ops are read_only; add_document/add_node/add_edge/embed_index are safety=confirm.",
+      "tags": [
+        "store"
+      ],
+      "workspace": {
+        "role": "infra"
+      },
+      "api": "/v1/apps/knowledge/knowledge_base",
+      "has_api": true,
+      "page": "/pages/knowledge/knowledge_base/",
+      "has_page": true,
+      "needs_apps": [
+        "ai/llm_server"
+      ]
+    },
+    {
+      "id": "knowledge/pylondb",
+      "group": "knowledge",
+      "name": "pylondb",
+      "title": "PylonDB Viewer",
+      "category": "knowledge/stores",
+      "description": "Open and browse a PylonDB (.pylondb/.db) read-only at a VFS/local path: roots, paged lazy children, bounded node detail, resolved edges, FTS5 search, and cached stats. Also usable as an in-process library and the generic VIS provider for registered .pylondb databases.",
+      "tags": [
+        "store"
+      ],
+      "workspace": {
+        "role": "provider",
+        "comment": "Generic PylonDB viewer and VIS provider."
+      },
+      "api": "/v1/apps/knowledge/pylondb",
+      "has_api": true,
+      "page": "/pages/knowledge/pylondb/",
+      "has_page": true,
+      "needs_apps": [
+        "file/vfs",
+        "ai/llm_server",
         "platform/work_runner"
+      ]
+    },
+    {
+      "id": "knowledge/signal_flow",
+      "group": "knowledge",
+      "name": "signal_flow",
+      "title": "Signal Flow",
+      "category": "knowledge/code",
+      "description": "Static SIGNAL flow analysis of a source repo (not a full call graph), as a VRS provider (vrs://signal_flow/<repo>): who sends and receives a signal (from the .cbc / .sig / .cig files and the `_send` calls), what runs each sender, what the receiver does next, what maps or calls a function. Read from the repo over ssh; test and mock folders are left out; answers are saved and reused.",
+      "tags": [
+        "code"
+      ],
+      "workspace": {
+        "role": "provider",
+        "comment": "keeps its analysed flows IN ITSELF (data/apps/knowledge/signal_flow) and exposes them as the VRS provider signal_flow; nothing is copied into a workspace."
+      },
+      "api": "/v1/apps/knowledge/signal_flow",
+      "has_api": true,
+      "page": null,
+      "has_page": false,
+      "needs_apps": [
+        "file/vfs"
+      ]
+    },
+    {
+      "id": "knowledge/spec_analyzer",
+      "group": "knowledge",
+      "name": "spec_analyzer",
+      "title": "Spec Analyzer",
+      "category": "knowledge/3gpp",
+      "description": "3GPP specification RELATION analyzer, built on the 3GPP parser app knowledge/3gpp_spec (specs.parse_docx gives the clause tree + 'see clause X.Y' references): analyze shows a spec's clause outline with its reference counts; ingest persists the clause graph into knowledge/knowledge_base as a document + clause-node tree (nested by dotted number) + 'references' edges; relations shows spec -> spec dependencies / dependents across the ingested specs (from each spec's References clause + inline 'TS xx.xxx [n]' citations). Composes with the KB graph instead of carrying its own DB or parser. analyze is read_only; ingest is safety=confirm (writes into the KB).",
+      "tags": [
+        "3gpp"
+      ],
+      "workspace": {
+        "role": "provider"
+      },
+      "api": "/v1/apps/knowledge/spec_analyzer",
+      "has_api": true,
+      "page": "/pages/knowledge/spec_analyzer/",
+      "has_page": true,
+      "needs_apps": [
+        "knowledge/3gpp_spec",
+        "knowledge/knowledge_base",
+        "platform/work_runner"
+      ]
+    },
+    {
+      "id": "knowledge/systemizer",
+      "group": "knowledge",
+      "name": "systemizer",
+      "title": "Systemizer",
+      "category": "knowledge/stores",
+      "description": "A systemization reasoning graph: build + browse decisions → candidates → claims → evidence grounded to real code/doc symbols, plus the code-backing COVERAGE report. READ ops browse an already-built session .pylondb; WRITE ops (confirm-gated, invariant-enforcing) mutate it — new_turn/add_decision/add_candidate/add_claim/link_claim/set_criteria/resolve/reopen/reject_candidate/depends_on. Built on the framework.pylondb v4 engine + the ported systemizer_linkers — no LLM, no project-VFS. The LLM turn engine + source-grounding/autolink are later slices (MIGRATION_TODO #148).",
+      "tags": [
+        "store"
+      ],
+      "workspace": {
+        "role": "provider"
+      },
+      "api": "/v1/apps/knowledge/systemizer",
+      "has_api": true,
+      "page": null,
+      "has_page": false,
+      "needs_apps": [
+        "ai/llm_server"
       ]
     },
     {
@@ -143,7 +995,158 @@
       "has_page": true,
       "needs_apps": [
         "platform/tool_catalog",
-        "knowledge/knowledge_base"
+        "knowledge/knowledge_base",
+        "platform/layers"
+      ]
+    },
+    {
+      "id": "knowledge/workspace",
+      "group": "knowledge",
+      "name": "workspace",
+      "title": "Workspace",
+      "category": "knowledge/workspaces",
+      "description": "Workspace — a thin UI + relay over a user's remote SSH host (e.g. devhost) where their data lives and kiro runs via ACP. A detached per-user agent on the remote owns kiro-cli acp + session (survives restarts); the host reattaches over one SSH channel. Per-user SSH credential reused from login (or a key). VFS (SFTP) file tree + kiro chat; the workspace is where kiro's I/O is stored, mounted folders are read-only references kiro looks at. Ported from the ai-pylon `remote_ws` app (platform-neutral core.py under impl/, frontend under page/).",
+      "tags": [
+        "workspace"
+      ],
+      "workspace": {
+        "role": "hub"
+      },
+      "api": "/v1/apps/knowledge/workspace",
+      "has_api": true,
+      "page": "/pages/knowledge/workspace/",
+      "has_page": true,
+      "needs_apps": [
+        "file/onedrive",
+        "file/vfs",
+        "knowledge/workspace_rag",
+        "knowledge/knowledge_base",
+        "platform/work_runner",
+        "knowledge/vis",
+        "documents/sysdoc_converter"
+      ]
+    },
+    {
+      "id": "knowledge/workspace_rag",
+      "group": "knowledge",
+      "name": "workspace_rag",
+      "title": "Workspace RAG",
+      "category": "knowledge/workspaces",
+      "description": "Semantic (embedding/RAG) search + question-answering over a user WORKSPACE folder (e.g. the 'RRP' workspace) and the code repos linked into it, reusing the SAME platform pipeline that powers 3GPP spec search. A thin orchestrator: it resolves the workspace folder (framework.workspaces), walks its documents (.md/.txt read directly; Office/PDF converted via documents/sysdoc_converter; source code parsed into a symbol + call graph), and pushes them into knowledge/knowledge_base under a PER-WORKSPACE namespace (ws:<name>). Indexing is INCREMENTAL (unchanged files are skipped, changed ones replaced only after their new version is in, removed ones pruned). The KB hub owns the embedding (ai/llm_server → the configured embedding model), the vectors and the hybrid FTS→cosine→rerank search. ask = multi-query fused retrieval + call-graph neighbours + real source lines → a cited answer. Large code repos get a repo-root <repo>.pylondb symbol index searchable as code:<repo>. ingest/embed/index/reindex are confirm-gated writes; semantic_search/ask/status/callgraph are read-only. A PAGE with an embedded assistant is served at /apps/knowledge/workspace_rag/.",
+      "tags": [
+        "workspace"
+      ],
+      "workspace": {
+        "role": "manager"
+      },
+      "api": "/v1/apps/knowledge/workspace_rag",
+      "has_api": true,
+      "page": "/pages/knowledge/workspace_rag/",
+      "has_page": true,
+      "needs_apps": [
+        "knowledge/knowledge_base",
+        "knowledge/code_nav",
+        "platform/work_runner",
+        "documents/sysdoc_converter",
+        "ai/llm_server",
+        "file/vfs",
+        "knowledge/vis",
+        "platform/auth_ssh"
+      ]
+    },
+    {
+      "id": "knowledge/workspace_vrs",
+      "group": "knowledge",
+      "name": "workspace_vrs",
+      "title": "Workspace retrieval provider (VRS)",
+      "category": "knowledge",
+      "description": "A LOCAL retrieval provider for ai/vrs: every registered workspace is a collection vrs://workspace/<name>; asking it runs the workspace's own index (knowledge/workspace_rag context, no LLM) and answers extractively with quoted passages and [n] citations. Fast (about a second) and offline - a first answer next to Gemini / Glean, usable when Google throttles.",
+      "tags": [
+        "assistant"
+      ],
+      "workspace": {
+        "role": "provider",
+        "comment": "Exposes each workspace's index to VRS as vrs://workspace/<name>; nothing is copied."
+      },
+      "api": "/v1/apps/knowledge/workspace_vrs",
+      "has_api": true,
+      "page": null,
+      "has_page": false,
+      "needs_apps": [
+        "knowledge/workspace_rag"
+      ]
+    },
+    {
+      "id": "media/video",
+      "group": "media",
+      "name": "video",
+      "title": "Video",
+      "category": "media",
+      "description": "Video player with a synced transcript: play a downloaded meeting recording (SharePoint / Stream / Teams, via platform/downloader) or any workspace video, follow and search its transcript (the .vtt subtitles saved beside it), export SRT, and ask the AI about it - action items, decisions, a summary of a selected range. The v2 port of v1 ai-pylon pages/media/video.",
+      "tags": [
+        "media",
+        "viewer",
+        "assistant"
+      ],
+      "workspace": {
+        "role": "provider"
+      },
+      "api": "/v1/apps/media/video",
+      "has_api": true,
+      "page": "/pages/media/video/",
+      "has_page": true,
+      "needs_apps": [
+        "file/vfs",
+        "platform/work_runner",
+        "platform/downloader",
+        "ai/llm_server",
+        "documents/sysdoc_converter",
+        "file/onedrive",
+        "knowledge/workspace"
+      ]
+    },
+    {
+      "id": "office/onenote",
+      "group": "office",
+      "name": "onenote",
+      "title": "OneNote",
+      "category": "office",
+      "description": "Fetch the signed-in user's OneNote notebooks, sections, and pages, and read a page's content. Graph-first (/me/onenote via platform/auth_http's browser-minted token), with a OneNote desktop COM fallback (cap:com.onenote) so it works without a browser token / offline. Read-only. The app never handles a raw token and never imports win32com — COM lives in the daemon capability.",
+      "tags": [
+        "m365"
+      ],
+      "workspace": {
+        "role": "provider",
+        "comment": "VIS_PROVIDERS_TODO #1: OneNote exposes its notebook/section/page hierarchy to the workspace as the VIS provider 'onenote' (vis_provider block below)."
+      },
+      "api": "/v1/apps/office/onenote",
+      "has_api": true,
+      "page": "/pages/office/onenote/",
+      "has_page": true,
+      "needs_apps": [
+        "platform/auth_http"
+      ]
+    },
+    {
+      "id": "office/teams",
+      "group": "office",
+      "name": "teams",
+      "title": "Teams",
+      "category": "office",
+      "description": "Fetch Microsoft Teams data (conversations + messages). Portable app: auth comes from the platform/credential app (a browser-bound `teams` MSAL credential → credential.fetch injects the ic3.teams bearer via the signed-in browser). Fetch-only; no CDP/win32 here.",
+      "tags": [
+        "m365"
+      ],
+      "workspace": {
+        "role": "provider"
+      },
+      "api": "/v1/apps/office/teams",
+      "has_api": true,
+      "page": "/pages/office/teams/",
+      "has_page": true,
+      "needs_apps": [
+        "platform/auth_http",
+        "file/vfs"
       ]
     },
     {
@@ -172,6 +1175,33 @@
       ]
     },
     {
+      "id": "personal/documents",
+      "group": "personal",
+      "name": "documents",
+      "title": "Documents",
+      "category": "personal",
+      "description": "Upload personal documents (docx, pdf, xlsx, pptx, images, ...) into a dedicated Google Drive folder (default: My Drive/Documents, config drive_root) with AI help: text extraction via documents/sysdoc_converter and documents/ocr (images, scanned PDFs), auto-routing to a subfolder, a suggested file name, a summary, key points and tags. Uploads go through file/gdrive and are recorded in a searchable history (summary + tags), so an assistant can answer 'where did I file X'. Browser uploads are staged by a raw-body PUT route, then analyzed and uploaded.",
+      "tags": [
+        "storage",
+        "docs"
+      ],
+      "workspace": {
+        "role": "handler",
+        "comment": "acts ON a workspace file: the 'Send to Drive Documents' action files it (AI-routed) into Google Drive."
+      },
+      "api": "/v1/apps/personal/documents",
+      "has_api": true,
+      "page": "/pages/personal/documents/",
+      "has_page": true,
+      "needs_apps": [
+        "file/gdrive",
+        "documents/sysdoc_converter",
+        "documents/ocr",
+        "ai/llm_server",
+        "file/vfs"
+      ]
+    },
+    {
       "id": "personal/fish",
       "group": "personal",
       "name": "fish",
@@ -187,6 +1217,37 @@
       "page": "/pages/personal/fish/",
       "has_page": true,
       "needs_apps": []
+    },
+    {
+      "id": "personal/gemini_notebook",
+      "group": "personal",
+      "name": "gemini_notebook",
+      "title": "Gemini Notebook",
+      "category": "personal/cloud",
+      "description": "Gemini Notebook (formerly Google NotebookLM) from pylon: list/create notebooks, add sources (web/YouTube urls, text, Google Drive docs, workspace files, 3GPP specs from knowledge/3gpp_spec), ask questions answered from those sources with citations, generate + download Studio artifacts (audio/video overviews, reports, quizzes, mind maps, slides) into the workspace, notes and web research. Backed by the open-source gemini-notebook-mcp-cli library (dependencies/gemini-notebook-mcp-cli, Python >= 3.11) running in this app's own venv as a bridge process; uses Google's internal web APIs with the user's own Google login (cookies), so it can break when Google changes them.",
+      "tags": [
+        "assistant",
+        "3gpp",
+        "docs",
+        "workspace"
+      ],
+      "workspace": {
+        "role": "fetcher",
+        "comment": "Brings Studio artifacts from Gemini Notebook INTO the active workspace (download: vfs write + .index.pylon.json provenance + files event); uploads workspace files / 3GPP specs as notebook sources."
+      },
+      "api": "/v1/apps/personal/gemini_notebook",
+      "has_api": true,
+      "page": "/pages/personal/gemini_notebook/",
+      "has_page": true,
+      "needs_apps": [
+        "knowledge/3gpp_spec",
+        "file/vfs",
+        "platform/work_runner",
+        "platform/credential",
+        "platform/auth_http",
+        "file/onedrive",
+        "file/gdrive"
+      ]
     },
     {
       "id": "personal/gkeep",
@@ -212,7 +1273,8 @@
         "platform/credential",
         "system/notify",
         "personal/google_vm",
-        "personal/web_archive"
+        "personal/web_archive",
+        "platform/auth_http"
       ]
     },
     {
@@ -538,12 +1600,13 @@
       "name": "app_manager",
       "title": "App Manager",
       "category": "platform/operations",
-      "description": "Manage per-server app lists, external pylon-apps-* packs (e.g. Google Drive), and scaffold new apps.",
+      "description": "Manage per-server app lists, external pylon-apps-* packs (e.g. Google Drive) and new apps; explore, inspect and export loaded apps (single or all-apps zip archives): the loaded-app table, VIS tool catalog explorer, app tree, fleet pulse and endpoint health.",
       "tags": [
         "platform",
         "apps",
         "packs",
-        "catalog"
+        "catalog",
+        "tools"
       ],
       "workspace": {
         "role": "infra"
@@ -552,7 +1615,11 @@
       "has_api": true,
       "page": "/pages/platform/app_manager/",
       "has_page": true,
-      "needs_apps": []
+      "needs_apps": [
+        "knowledge/vis",
+        "platform/appui_guide",
+        "platform/tool_catalog"
+      ]
     },
     {
       "id": "platform/app_scenarios",
@@ -657,6 +1724,26 @@
       "needs_apps": [
         "platform/credential"
       ]
+    },
+    {
+      "id": "platform/bench",
+      "group": "platform",
+      "name": "bench",
+      "title": "Bench",
+      "category": "platform/tools",
+      "description": "Measure an app op under variants (other args, or a module constant of the target app) and judge them against a baseline: warmup + repeat interleaved runs, median / p90 / spread, a keep / drop / inconclusive verdict; results kept under data/apps/platform/bench and written as a todo note on request.",
+      "tags": [
+        "tools",
+        "observability"
+      ],
+      "workspace": {
+        "role": "infra"
+      },
+      "api": "/v1/apps/platform/bench",
+      "has_api": true,
+      "page": "/pages/platform/bench/",
+      "has_page": true,
+      "needs_apps": []
     },
     {
       "id": "platform/code_sync",
@@ -821,7 +1908,7 @@
       "name": "home",
       "title": "Home",
       "category": "platform/shell",
-      "description": "The pylon-server launchpad served at /: a live, VIS-driven home that browses every app and LLM tool (vis://tool_catalog groups → apps → tools, plus any other VIS provider such as a vendor MOM), with search, a command palette, pinned/recent apps, a fleet pulse, endpoint status, a right-click app tree, and a Try-it runner for read-only tools. Also the pylon-server project registry and handoff (projects page: TODO, services, checkpoints, resume briefs, the operations view and VM-only private-GitHub sync), merged from ProjectHub.",
+      "description": "Lightweight pylon-server launchpad served at /: quick app search, pinned and recently opened apps, group-filtered app cards, and shortcuts to App Manager (full fleet management, VIS tool explorer, endpoints, and zip exports), Ask AI, Projects, and AppUI Guide. Also hosts the pylon-server project registry and handoff (projects page: TODO, services, checkpoints, resume briefs, operations view, and VM-only private-GitHub sync).",
       "tags": [],
       "workspace": {
         "role": "infra"
@@ -831,9 +1918,6 @@
       "page": "/pages/platform/home/",
       "has_page": true,
       "needs_apps": [
-        "knowledge/vis",
-        "platform/appui_guide",
-        "platform/tool_catalog",
         "platform/tool_guides",
         "platform/tool_todo"
       ]
@@ -859,6 +1943,52 @@
       "needs_apps": [
         "platform/log",
         "platform/work_runner"
+      ]
+    },
+    {
+      "id": "platform/knowhow_manager",
+      "group": "platform",
+      "name": "knowhow_manager",
+      "title": "Know-how",
+      "category": "knowledge/stores",
+      "description": "Curated know-how that agents look up instead of re-deriving it, for ANY domain (RAN analysis, platform, ops, tooling): what something means, how to compute or do it, caveats and gotchas, how to interpret a result, plus reusable recipes (SQL, tool calls, library charts and the tables they need), tool ids and see-also links. Every entry names its sources and agents write drafts; a person reviews. Every entry is a block in the FINDINGS.md of the component that owns it, next to its TODO.md (apps/<g>/<n>/, framework/, the repo root - in git), with a recorded revision per write; the repo's skills (.kiro/skills) are read-only entries skills/<name>; concurrent agents are safe (compare-and-swap on expected_rev). Browse and search it as vis://knowhow ('throughput' finds the entries about throughput); it also answers as vrs://knowhow.",
+      "tags": [
+        "store"
+      ],
+      "workspace": {
+        "role": "provider"
+      },
+      "api": "/v1/apps/platform/knowhow_manager",
+      "has_api": true,
+      "page": "/pages/platform/knowhow_manager/",
+      "has_page": true,
+      "needs_apps": [
+        "analytics/charts"
+      ]
+    },
+    {
+      "id": "platform/layers",
+      "group": "platform",
+      "name": "layers",
+      "title": "Layers",
+      "category": "platform/shell",
+      "description": "A sidebar any app can show: browse the workspace layers - VFS (files), VIS (structured providers) and VRS (retrieval collections) - grouped by the app that supplies each endpoint, the host app's own first; pick an address for the host page.",
+      "tags": [
+        "workspace"
+      ],
+      "workspace": {
+        "role": "infra"
+      },
+      "api": "/v1/apps/platform/layers",
+      "has_api": true,
+      "page": "/pages/platform/layers/",
+      "has_page": true,
+      "needs_apps": [
+        "providers/router",
+        "file/vfs",
+        "knowledge/vis",
+        "ai/vrs",
+        "knowledge/workspace"
       ]
     },
     {
@@ -1188,7 +2318,10 @@
       "has_api": true,
       "page": "/pages/platform/tool_todo/",
       "has_page": true,
-      "needs_apps": []
+      "needs_apps": [
+        "ai/llm_server",
+        "platform/knowhow_manager"
+      ]
     },
     {
       "id": "platform/work_runner",
@@ -1212,6 +2345,102 @@
         "file/vfs",
         "system/notify",
         "platform/credential"
+      ]
+    },
+    {
+      "id": "providers/router",
+      "group": "providers",
+      "name": "router",
+      "title": "Provider router",
+      "category": "providers",
+      "description": "The address grammar and endpoint registry of the provider layers: vfs:// (files), vis:// (information), vrs:// (retrieval), canonically <layer>://<endpoint>://<path>. Providers declare their endpoints in their manifests (vfs_provider.endpoints, vis_provider.name, vrs_provider.name); this app resolves an address to its owner, gives the canonical spelling (old forms still resolve) and lists the endpoints and naming conflicts. The pure logic is framework/layer_uri.py, owned here.",
+      "tags": [
+        "tools"
+      ],
+      "workspace": {
+        "role": "infra"
+      },
+      "api": "/v1/apps/providers/router",
+      "has_api": true,
+      "page": "/pages/providers/router/",
+      "has_page": true,
+      "needs_apps": [
+        "knowledge/vis",
+        "ai/vrs",
+        "file/vfs",
+        "analytics/report",
+        "platform/knowhow_manager"
+      ]
+    },
+    {
+      "id": "sync/drive_sync",
+      "group": "sync",
+      "name": "drive_sync",
+      "title": "Drive Sync",
+      "category": "sync/drive",
+      "description": "Coordinate GitHub version history and Google Drive editable source exchange; stage incoming changes without changing active code.",
+      "tags": [],
+      "workspace": {
+        "role": "infra"
+      },
+      "api": "/v1/apps/sync/drive_sync",
+      "has_api": true,
+      "page": "/pages/sync/drive_sync/",
+      "has_page": true,
+      "needs_apps": [
+        "platform/deploy",
+        "file/vfs",
+        "platform/work_runner"
+      ]
+    },
+    {
+      "id": "sync/file_sync",
+      "group": "sync",
+      "name": "file_sync",
+      "title": "File Sync",
+      "category": "sync/file",
+      "description": "HTTP-based peer-to-peer code and data synchronization between Pylon nodes (local <-> VM) with SHA-256 diff, selective push/pull, secret exclusion, and automatic pre-overwrite backups. Requires no SSH client.",
+      "tags": [
+        "sync",
+        "http",
+        "code",
+        "data",
+        "peer"
+      ],
+      "workspace": {
+        "role": "infra"
+      },
+      "api": "/v1/apps/sync/file_sync",
+      "has_api": true,
+      "page": "/pages/sync/file_sync/",
+      "has_page": true,
+      "needs_apps": [
+        "platform/auth_http"
+      ]
+    },
+    {
+      "id": "sync/git_sync",
+      "group": "sync",
+      "name": "git_sync",
+      "title": "Git Sync",
+      "category": "sync/git",
+      "description": "Manage Git branch divergence between local main and remote VM agent branches (e.g. vm/pylon-member-01): inspect dirty files, ahead/behind commits, 3-way conflict preview, and run 1-click commit/push/merge across peers.",
+      "tags": [
+        "sync",
+        "git",
+        "vm",
+        "branches",
+        "merge"
+      ],
+      "workspace": {
+        "role": "infra"
+      },
+      "api": "/v1/apps/sync/git_sync",
+      "has_api": true,
+      "page": "/pages/sync/git_sync/",
+      "has_page": true,
+      "needs_apps": [
+        "system/node_sync"
       ]
     },
     {
