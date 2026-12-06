@@ -1,0 +1,43 @@
+.pml-content, .content-body { height: 100%; background: var(--ai-bg, #fff); color: var(--ai-fg, #1f2328); }
+.pml-split { display: flex; height: 100%; min-height: 0; }
+.pml-editor { display: flex; flex-direction: column; flex: 0 0 42%; min-width: 240px; max-width: 80%; }
+.pml-resizer { width: 5px; cursor: col-resize; background: var(--ai-border, #d9dce1); flex: 0 0 5px; transition: background .15s; }
+.pml-resizer:hover, .pml-resizer.dragging { background: var(--ai-accent, #2f81f7); }
+.pml-preview { display: flex; flex-direction: column; flex: 1 1 0; min-width: 0; background: var(--ai-surface, #fafbfc); }
+.pml-lint-badge { font-size: 11px; padding: 1px 7px; border-radius: 10px; font-weight: 600; background: #fff3cd; color: #856404; border: 1px solid #ffe69c; }
+.pml-lint-badge.err { background: #fdf2f2; color: #c0392b; border-color: #f5c2c7; }
+.pml-err-banner { cursor: pointer; }
+.pml-diff-panel { padding: 6px 12px; font-size: 12px; background: var(--ai-surface, #f6f8fa); border-bottom: 1px solid var(--ai-border, #d9dce1); font-family: monospace; white-space: pre-wrap; max-height: 120px; overflow: auto; }
+.pml-diff-panel .add { color: #1a7f37; }
+.pml-diff-panel .rem { color: #cf222e; }
+.pml-search { font-size: 12px; padding: 2px 8px; width: 130px; border: 1px solid var(--ai-border, #c7ccd3); border-radius: 6px; background: var(--ai-bg, #fff); color: inherit; }
+.pml-svg-hit { fill: #b45309 !important; font-weight: 700 !important; text-decoration: underline; }
+.pml-preview-body.panning { cursor: grabbing; user-select: none; }
+#pml-src.drag-over { outline: 2px dashed var(--ai-accent, #2f81f7); outline-offset: -6px; }
+
+.pml-toolbar, .pml-preview-bar { display: flex; align-items: center; gap: 8px; padding: 6px 10px; border-bottom: 1px solid var(--ai-border, #d9dce1); flex-wrap: wrap; background: var(--ai-surface, #f6f8fa); }
+.pml-toolbar label { font-size: 12px; color: var(--ai-muted, #4a4f55); display: inline-flex; align-items: center; gap: 5px; }
+.pml-toolbar select { font-size: 12px; padding: 2px 4px; background: var(--ai-bg, #fff); color: inherit; border: 1px solid var(--ai-border, #c7ccd3); border-radius: 4px; }
+.pml-macros { cursor: pointer; }
+.pml-spacer { flex: 1; }
+.pml-toolbar button, .pml-preview-bar button { font-size: 12px; padding: 3px 10px; border: 1px solid var(--ai-border, #c7ccd3); border-radius: 6px; background: var(--ai-bg, #fff); color: inherit; cursor: pointer; }
+.pml-toolbar button:hover, .pml-preview-bar button:hover { border-color: var(--ai-accent, #2f81f7); }
+.pml-toolbar button.pml-primary { background: var(--ai-accent, #2f81f7); color: #fff; border-color: var(--ai-accent, #2f81f7); }
+
+.pml-err-banner { padding: 6px 10px; font-size: 12px; background: #fdf2f2; color: #c0392b; border-bottom: 1px solid #f5c2c7; font-family: monospace; white-space: pre-wrap; }
+.pml-zoom-lbl { font-size: 12px; min-width: 42px; text-align: center; color: var(--ai-muted, #57606a); }
+.pml-meta { font-size: 11px; color: var(--ai-muted, #57606a); }
+
+.pml-editor-wrap { flex: 1; display: flex; min-height: 0; overflow: hidden; }
+.pml-gutter { margin: 0; padding: 12px 8px 12px 10px; min-width: 32px; text-align: right; font-family: "Cascadia Code", Consolas, "SF Mono", Menlo, monospace; font-size: 13px; line-height: 1.5; color: var(--ai-muted, #8c959f); background: var(--ai-surface, #f6f8fa); border-right: 1px solid var(--ai-border, #d9dce1); overflow: hidden; user-select: none; box-sizing: border-box; }
+#pml-src { flex: 1; width: 100%; box-sizing: border-box; border: 0; resize: none; padding: 12px; font-family: "Cascadia Code", Consolas, "SF Mono", Menlo, monospace; font-size: 13px; line-height: 1.5; outline: none; tab-size: 2; background: var(--ai-bg, #fff); color: inherit; }
+
+.pml-preview-body { flex: 1; padding: 16px; overflow: auto; box-sizing: border-box; }
+.pml-svg-wrap { display: inline-block; }
+.pml-svg-wrap svg, .pml-svg-wrap img { max-width: none; height: auto; }
+.pml-empty { color: var(--ai-muted, #9099a1); font-size: 13px; padding: 24px; }
+
+.pml-examples { padding: 10px; }
+.pml-ex-title { font-size: 11px; text-transform: uppercase; letter-spacing: .04em; color: var(--ai-muted, #9099a1); margin: 4px 4px 8px; }
+.pml-ex { display: block; width: 100%; text-align: left; font-size: 13px; padding: 7px 10px; margin-bottom: 4px; border: 1px solid transparent; border-radius: 6px; background: transparent; cursor: pointer; color: inherit; }
+.pml-ex:hover { background: var(--ai-hover, #eef2f7); border-color: var(--ai-border, #d9dce1); }

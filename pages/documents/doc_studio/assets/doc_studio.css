@@ -1,0 +1,14 @@
+.ds-content{padding:14px;max-width:860px;margin:0 auto;display:flex;flex-direction:column;gap:10px}
+.ds-bar{display:flex;gap:8px}
+.ds-bar input{flex:1;background:var(--bg-elevated);color:var(--text-primary);border:1px solid var(--border);
+  border-radius:var(--radius-sm);padding:7px 10px;font-size:13px;font-family:ui-monospace,Consolas,monospace}
+.ds-bar button{background:var(--accent);color:var(--text-inverse);border:1px solid transparent;
+  border-radius:var(--radius-sm);padding:7px 14px;font-size:12px;cursor:pointer}
+.ds-out{border:1px solid var(--border);border-radius:var(--radius-sm);background:var(--bg);padding:10px;min-height:140px;max-height:66vh;overflow:auto}
+.empty{color:var(--text-muted);padding:16px;text-align:center;font-size:12px}
+.ds-h{font-weight:600;font-size:12px;color:var(--text-secondary);margin:2px 2px 10px;border-bottom:1px solid var(--border);padding-bottom:6px}
+.ds-ch{margin:6px 0;padding:4px 6px}
+.ds-sec{margin:2px 0 2px 20px;padding:3px 6px;border-left:2px solid var(--border)}
+.ds-t{font-size:13px;color:var(--text-primary)}
+.ds-ch .ds-t{font-weight:600}
+.ds-instr{font-size:11px;color:var(--text-muted);margin-top:2px;white-space:pre-wrap}
