@@ -1,0 +1,31 @@
+.kd-content{padding:14px;max-width:760px;margin:0 auto}
+.kd-out{border:1px solid var(--border);border-radius:var(--radius-sm);background:var(--bg);padding:12px;min-height:120px}
+.empty{color:var(--text-muted);padding:18px;text-align:center;font-size:12px}
+.kd-verdict{font-size:13px;color:var(--text-primary);background:var(--bg-elevated);
+  border:1px solid var(--border);border-radius:var(--radius-sm);padding:10px 12px}
+.kd-dir{font-size:11px;color:var(--text-muted);margin:8px 2px}
+.kd-dir code{font-family:ui-monospace,Consolas,monospace}
+.kd-list{display:flex;flex-direction:column;margin-top:6px}
+.kd-row{display:flex;gap:10px;align-items:baseline;padding:5px 6px;font-size:12px;border-bottom:1px solid var(--border)}
+.kd-tag{flex:0 0 58px;font-size:10px;font-weight:700;letter-spacing:.04em;padding:1px 0}
+.kd-stale .kd-tag{color:var(--color-warning,#b7791f)}
+.kd-active .kd-tag{color:var(--color-success,#4caf50)}
+.kd-orphan .kd-tag{color:var(--text-muted)}
+.kd-sid{flex:1;min-width:0;font-family:ui-monospace,Consolas,monospace;color:var(--text-primary);
+  overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.kd-pid{flex:0 0 auto;font-family:ui-monospace,Consolas,monospace;color:var(--text-muted)}
+.kd-actions{display:flex;gap:8px;margin-top:12px}
+.kd-actions button{background:var(--bg-elevated);color:var(--text-primary);border:1px solid var(--border);
+  border-radius:var(--radius-sm);padding:6px 14px;font-size:12px;cursor:pointer}
+.kd-actions button:hover{border-color:var(--accent)}
+.kd-actions button.danger{background:var(--color-warning,#b7791f);color:var(--text-inverse,#fff);border-color:transparent}
+.kd-actions button:disabled{opacity:.5;cursor:default}
+.kd-okmsg{color:var(--color-success,#4caf50);font-size:12px;margin-top:8px}
+#kd-msg{margin-top:4px}
+
+.kd-counts{display:flex;gap:14px;margin:10px 2px}
+.kd-ct{font-size:12px;color:var(--text-muted)}
+.kd-ct b{color:var(--text-primary);font-size:15px}
+.kd-ct.kd-stale b{color:var(--color-warning,#b7791f)}
+.kd-ct.kd-active b{color:var(--color-success,#4caf50)}
+#kd-locks{margin-top:10px;max-height:40vh;overflow:auto}

@@ -1,0 +1,44 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Speech-to-Text</title>
+<style>
+  :root{--bg:#171a1f;--panel:#22272e;--row:#2b313a;--border:#424a55;--text:#f0f3f6;
+        --muted:#9da7b3;--accent:#2f81f7;--ok:#4caf50;--bad:#d92d3a;}
+  *{box-sizing:border-box} body{margin:0;background:var(--bg);color:var(--text);
+     font-family:'Segoe UI',system-ui,sans-serif;font-size:13px}
+  header{padding:12px 18px;background:var(--panel);border-bottom:1px solid var(--border);display:flex;align-items:center;gap:10px}
+  header h1{font-size:15px;margin:0;font-weight:600}
+  main{max-width:820px;margin:0 auto;padding:18px;display:flex;flex-direction:column;gap:14px}
+  .card{background:var(--panel);border:1px solid var(--border);border-radius:10px;padding:14px}
+  label{display:block;font-size:12px;color:var(--muted);margin:0 0 4px}
+  input,textarea{background:var(--row);border:1px solid var(--border);color:var(--text);border-radius:6px;padding:8px 10px;font-size:13px;width:100%}
+  textarea{min-height:200px;resize:vertical;font-family:ui-monospace,Consolas,monospace}
+  .row{display:flex;gap:12px;align-items:flex-end;flex-wrap:wrap} .row>div{flex:1;min-width:140px}
+  button{background:var(--accent);border:0;color:#fff;border-radius:6px;padding:8px 16px;font-size:13px;cursor:pointer}
+  button.sec{background:var(--row);color:var(--text)} button:disabled{opacity:.5} button:hover:not(:disabled){filter:brightness(1.1)}
+  .bar{display:flex;gap:8px;margin:10px 0}
+  .msg{padding:8px 10px;border-radius:6px;margin-top:10px;font-size:12px}
+  .msg.ok{background:rgba(76,175,80,.15);color:var(--ok)} .msg.err{background:rgba(217,45,58,.15);color:var(--bad)} .msg.warn{background:rgba(227,160,8,.15);color:#e3a008}
+  .muted{color:var(--muted)}
+</style></head>
+<body>
+<header><h1>📝 Speech-to-Text</h1><span class="muted">Windows System.Speech (offline)</span></header>
+<main>
+  <div class="card">
+    <div class="row">
+      <div><label>Audio file path</label><input id="path" type="text" placeholder="C:\path\to\audio.wav (or .mp4/.m4a/.mp3 — needs ffmpeg)"></div>
+      <div style="flex:0 0 auto"><label>Max seconds (0 = full)</label><input id="max" type="number" min="0" value="0" style="width:120px"></div>
+    </div>
+    <div class="bar">
+      <button id="goBtn">Transcribe</button>
+      <button id="copyBtn" class="sec">Copy</button>
+      <button id="clearBtn" class="sec">Clear</button>
+    </div>
+    <div id="msg"></div>
+    <label style="margin-top:8px">Transcript</label>
+    <textarea id="out" placeholder="transcript appears here…" readonly></textarea>
+  </div>
+</main>
+<script src="assets/index-inline-1.js?v=1&amp;pa=1"></script>
+</body></html>

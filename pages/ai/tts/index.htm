@@ -1,0 +1,40 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Text-to-Speech</title>
+<style>
+  :root{--bg:#171a1f;--panel:#22272e;--row:#2b313a;--border:#424a55;--text:#f0f3f6;
+        --muted:#9da7b3;--accent:#2f81f7;--ok:#4caf50;--bad:#d92d3a;}
+  *{box-sizing:border-box} body{margin:0;background:var(--bg);color:var(--text);
+     font-family:'Segoe UI',system-ui,sans-serif;font-size:13px}
+  header{padding:12px 18px;background:var(--panel);border-bottom:1px solid var(--border);display:flex;align-items:center;gap:10px}
+  header h1{font-size:15px;margin:0;font-weight:600}
+  main{max-width:780px;margin:0 auto;padding:18px;display:flex;flex-direction:column;gap:14px}
+  .card{background:var(--panel);border:1px solid var(--border);border-radius:10px;padding:14px}
+  label{display:block;font-size:12px;color:var(--muted);margin:0 0 4px}
+  textarea,select,input{background:var(--row);border:1px solid var(--border);color:var(--text);border-radius:6px;padding:8px 10px;font-size:13px;width:100%}
+  textarea{min-height:120px;resize:vertical}
+  .row{display:flex;gap:12px;flex-wrap:wrap} .row>div{flex:1;min-width:150px}
+  button{background:var(--accent);border:0;color:#fff;border-radius:6px;padding:8px 16px;font-size:13px;cursor:pointer;margin-top:12px}
+  button:disabled{opacity:.5;cursor:default} button:hover:not(:disabled){filter:brightness(1.1)}
+  .msg{padding:8px 10px;border-radius:6px;margin-top:10px;font-size:12px}
+  .msg.ok{background:rgba(76,175,80,.15);color:var(--ok)} .msg.err{background:rgba(217,45,58,.15);color:var(--bad)}
+  .muted{color:var(--muted)}
+</style></head>
+<body>
+<header><h1>🔊 Text-to-Speech</h1><span class="muted" id="voiceCount"></span></header>
+<main>
+  <div class="card">
+    <label>Text</label>
+    <textarea id="text" placeholder="Type something to speak…">Hello from pylon-server text to speech.</textarea>
+    <div class="row" style="margin-top:12px">
+      <div><label>Voice</label><select id="voice"><option value="">(default)</option></select></div>
+      <div><label>Rate</label><input id="rate" type="number" min="0.5" max="2" step="0.1" value="1.0"></div>
+      <div><label>Output WAV (optional)</label><input id="output" type="text" placeholder="leave empty = speakers"></div>
+    </div>
+    <button id="speakBtn">Speak</button>
+    <div id="msg"></div>
+  </div>
+</main>
+<script src="assets/index-inline-1.js?v=1&amp;pa=1"></script>
+</body></html>
