@@ -1,0 +1,19 @@
+.sa-content{padding:14px;max-width:860px;margin:0 auto;display:flex;flex-direction:column;gap:10px}
+.sa-bar{display:flex;gap:8px}
+.sa-bar input{flex:1;background:var(--bg-elevated);color:var(--text-primary);border:1px solid var(--border);
+  border-radius:var(--radius-sm);padding:7px 10px;font-size:13px;font-family:ui-monospace,Consolas,monospace}
+.sa-bar button,.sa-actions button{background:var(--bg-elevated);color:var(--text-primary);border:1px solid var(--border);
+  border-radius:var(--radius-sm);padding:7px 14px;font-size:12px;cursor:pointer}
+.sa-bar button.primary,.sa-actions button.primary{background:var(--accent);color:var(--text-inverse);border-color:transparent}
+.sa-out{border:1px solid var(--border);border-radius:var(--radius-sm);background:var(--bg);padding:10px;min-height:140px}
+.empty{color:var(--text-muted);padding:16px;text-align:center;font-size:12px}
+.sa-head{font-size:13px;color:var(--text-primary);padding:4px 2px 8px;border-bottom:1px solid var(--border);margin-bottom:8px}
+.sa-actions{display:flex;gap:10px;align-items:center;margin-bottom:10px}
+.sa-note{font-size:12px;color:var(--text-muted)}
+.sa-tree{max-height:54vh;overflow:auto}
+.sa-clause{font-size:12px;color:var(--text-primary);padding:2px 4px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.sa-num{color:var(--accent);font-family:ui-monospace,Consolas,monospace}
+.sa-rel{display:grid;grid-template-columns:1fr 1fr;gap:12px;max-height:60vh;overflow:auto}
+.sa-rel h4{margin:0 0 6px;font-size:12px;color:var(--text-muted);font-weight:600}
+.sa-spec{color:var(--accent);font-family:ui-monospace,Consolas,monospace;text-decoration:none}
+.sa-spec:hover,.sa-spec:focus{text-decoration:underline}
