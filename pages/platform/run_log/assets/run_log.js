@@ -166,15 +166,102 @@
     }
   }
 
-  async function exportJsonl() {
-    if (!activeRunId) { tell('Select a run first.', 'err'); return; }
-    const dest = (destInput.value || '').trim();
-    if (!dest) { tell('Enter a VFS/Drive destination path.', 'err'); return; }
+  async function exportJsonl(destOverride) {
+    if (!activeRunId) { tell('Select a run first.', 'err'); return false; }
+    const dest = (destOverride ?? destInput.value ?? '').trim();
+    if (!dest) { tell('Enter a VFS/Drive destination path.', 'err'); return false; }
     try {
       const r = await api('export_jsonl', { run_id: activeRunId, dest_vfs: dest, confirm: true });
-      tell(`Exported ${r.lines || 0} lines to ${dest}.`, 'ok');
+      const cnt = r.event_count ?? r.lines ?? 0;
+      const bytes = r.bytes ? ` (${r.bytes.toLocaleString()} bytes)` : '';
+      tell(`Exported ${cnt} event(s)${bytes} to ${dest}.`, 'ok');
+      return true;
     } catch (e) {
       tell('Export failed: ' + e.message, 'err');
+      return false;
+    }
+  }
+
+  async function previewJsonl() {
+    if (!activeRunId) { tell('Select a run first.', 'err'); return; }
+    tell(`Preparing JSONL preview for "${activeRunId}"…`);
+    try {
+      const d = await api('get_run', { run_id: activeRunId, limit: 500, offset: 0 });
+      const events = d.events || [];
+      const rawJsonl = events.map((ev) => JSON.stringify(ev)).join('\n') + (events.length ? '\n' : '');
+      const prettyJson = JSON.stringify(events, null, 2);
+      const byteSize = new TextEncoder().encode(rawJsonl).length;
+      const dest = (destInput.value || '').trim();
+      let prettyMode = false;
+
+      AppUIDialog.open({
+        title: `JSONL Preview — ${activeRunId}`,
+        width: 880,
+        render(body) {
+          const meta = el('div', null, 'rl-bar');
+          meta.style.marginBottom = '10px';
+          meta.style.justifyContent = 'space-between';
+          const info = el('div', `${events.length} event(s) · ${byteSize.toLocaleString()} bytes${d.total_events > events.length ? ` (showing first ${events.length} of ${d.total_events})` : ''}`, 'rl-mono');
+          const modeBtn = btn('Pretty JSON', () => {
+            prettyMode = !prettyMode;
+            modeBtn.textContent = prettyMode ? 'Raw JSONL' : 'Pretty JSON';
+            pre.textContent = prettyMode ? prettyJson : rawJsonl;
+          });
+          meta.append(info, modeBtn);
+
+          const pre = el('pre', rawJsonl || '(empty)', 'rl-event-data');
+          pre.style.maxHeight = '55vh';
+          pre.style.margin = '0';
+
+          if (dest) {
+            const destRow = el('div', `Export target: ${dest}`, 'rl-mono');
+            destRow.style.marginBottom = '8px';
+            body.append(destRow);
+          }
+          body.append(meta, pre);
+        },
+        actions: [
+          {
+            label: 'Copy JSONL',
+            keepOpen: true,
+            onClick(dlg) {
+              navigator.clipboard?.writeText(rawJsonl).then(
+                () => tell(`Copied ${events.length} JSONL line(s) to clipboard.`, 'ok'),
+                (err) => dlg.error('Copy failed: ' + err.message),
+              );
+              return false;
+            },
+          },
+          {
+            label: 'Download .jsonl',
+            keepOpen: true,
+            onClick() {
+              const blob = new Blob([rawJsonl], { type: 'application/x-ndjson;charset=utf-8' });
+              const a = document.createElement('a');
+              a.href = URL.createObjectURL(blob);
+              a.download = `${activeRunId}.jsonl`;
+              a.click();
+              setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+              return false;
+            },
+          },
+          {
+            label: 'Export to VFS/Drive',
+            primary: true,
+            keepOpen: true,
+            async onClick(dlg) {
+              const ok = await exportJsonl(dest);
+              if (ok) dlg.close();
+              else dlg.error(statusEl?.textContent || 'Export failed');
+              return false;
+            },
+          },
+          { label: 'Close' },
+        ],
+      });
+      tell(`Previewing ${events.length} JSONL line(s) for "${activeRunId}".`, 'ok');
+    } catch (e) {
+      tell('Preview failed: ' + e.message, 'err');
     }
   }
 
@@ -214,7 +301,7 @@
     destInput = el('input', null, 'rl-input');
     destInput.placeholder = 'vfs://gdrive://run-logs/<run_id>.jsonl';
     destInput.style.flex = '1';
-    expBar.append(eventSearchInput, destInput, btn('Export JSONL', exportJsonl));
+    expBar.append(eventSearchInput, destInput, btn('Preview JSONL', previewJsonl), btn('Export JSONL', () => exportJsonl()));
 
     timelineEl = el('div', null, 'rl-timeline');
     right.append(statusEl, cardsEl, failEl, expBar, timelineEl);
