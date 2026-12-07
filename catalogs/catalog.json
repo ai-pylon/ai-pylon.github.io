@@ -673,7 +673,7 @@
       "description": "Shared local video details, thumbnails and timestamped screenshots; original media stays read only.",
       "tags": [],
       "workspace": {
-        "role": "utility"
+        "role": "handler"
       },
       "api": "/v1/apps/file/video",
       "has_api": true,
@@ -1154,14 +1154,10 @@
       "category": "personal/knowledge",
       "description": "Book and ebook catalog with ISBN/ASIN identity, edition-verified Amazon HTML parsing, and reading notes.",
       "tags": [
-        "book",
-        "ebook",
-        "isbn",
-        "amazon",
-        "personal-kb"
+        "store"
       ],
       "workspace": {
-        "role": "personal"
+        "role": "provider"
       },
       "api": "/v1/apps/personal/book",
       "has_api": true,
@@ -1306,15 +1302,10 @@
       "category": "personal/knowledge",
       "description": "Personal saved places, visited photo-location histories, reusable coordinate/address/place cache, and offline Haversine nearby search.",
       "tags": [
-        "map",
-        "places",
-        "visits",
-        "naver-map",
-        "kakao-local",
-        "personal-kb"
+        "store"
       ],
       "workspace": {
-        "role": "personal"
+        "role": "provider"
       },
       "api": "/v1/apps/personal/map",
       "has_api": true,
@@ -1333,13 +1324,10 @@
       "category": "personal/media",
       "description": "Movie metadata catalog with TMDB matching, local media and guarded rename plans.",
       "tags": [
-        "movie",
-        "tmdb",
-        "media",
-        "personal-kb"
+        "media"
       ],
       "workspace": {
-        "role": "personal"
+        "role": "provider"
       },
       "api": "/v1/apps/personal/movie",
       "has_api": true,
@@ -1360,12 +1348,10 @@
       "category": "personal/music",
       "description": "Browse and play your Google Drive music library through VFS, with a folder tree and playback queue.",
       "tags": [
-        "music",
-        "audio",
-        "google-drive"
+        "media"
       ],
       "workspace": {
-        "role": "personal"
+        "role": "provider"
       },
       "api": "/v1/apps/personal/music_player",
       "has_api": true,
@@ -1387,14 +1373,10 @@
       "category": "personal/media",
       "description": "Personal photo archive with SHA-256 deduplication, EXIF/GPS extraction, thumbnails, logical folders, incoming intake planning, and private media streaming.",
       "tags": [
-        "photo",
-        "exif",
-        "gps",
-        "gallery",
-        "personal-kb"
+        "store"
       ],
       "workspace": {
-        "role": "personal"
+        "role": "provider"
       },
       "api": "/v1/apps/personal/photo",
       "has_api": true,
@@ -1410,14 +1392,10 @@
       "category": "personal/knowledge",
       "description": "Saved shopping products, Coupang option identities, structured JSON-LD parsing, and price observation history.",
       "tags": [
-        "shopping",
-        "coupang",
-        "prices",
-        "reviews",
-        "personal-kb"
+        "store"
       ],
       "workspace": {
-        "role": "personal"
+        "role": "provider"
       },
       "api": "/v1/apps/personal/shopping",
       "has_api": true,
@@ -1433,15 +1411,10 @@
       "category": "personal/media",
       "description": "Data-driven travel video storyboard projects, privacy-safe GPX track analysis (stays, speed candidates, endpoint trimming), and TTS/scene timeline builder.",
       "tags": [
-        "travel",
-        "video",
-        "gpx",
-        "storyboard",
-        "remotion",
-        "personal-kb"
+        "media"
       ],
       "workspace": {
-        "role": "personal"
+        "role": "provider"
       },
       "api": "/v1/apps/personal/travel_video",
       "has_api": true,
@@ -1526,15 +1499,10 @@
       "category": "personal/knowledge",
       "description": "Unified app-owned article and YouTube archive; downloader plugins fetch/parse content, archive stores and displays it.",
       "tags": [
-        "web",
-        "blog",
-        "fmkorea",
-        "naver-blog",
-        "google-keep",
-        "personal-kb"
+        "store"
       ],
       "workspace": {
-        "role": "personal"
+        "role": "provider"
       },
       "api": "/v1/apps/personal/web_archive",
       "has_api": true,
@@ -1556,14 +1524,10 @@
       "category": "personal/media",
       "description": "YouTube video metadata archive with regression-guarded dynamic comment and caption track merging.",
       "tags": [
-        "youtube",
-        "video",
-        "captions",
-        "comments",
-        "personal-kb"
+        "media"
       ],
       "workspace": {
-        "role": "personal"
+        "role": "provider"
       },
       "api": "/v1/apps/personal/youtube",
       "has_api": true,
@@ -1598,10 +1562,6 @@
       "category": "platform/operations",
       "description": "Manage per-server app lists, external pylon-apps-* packs (e.g. Google Drive) and new apps; explore, inspect and export loaded apps (single or all-apps zip archives): the loaded-app table, VIS tool catalog explorer, app tree, fleet pulse and endpoint health.",
       "tags": [
-        "platform",
-        "apps",
-        "packs",
-        "catalog",
         "tools"
       ],
       "workspace": {
@@ -2395,11 +2355,7 @@
       "category": "sync/file",
       "description": "HTTP-based peer-to-peer code and data synchronization between Pylon nodes (local <-> VM) with SHA-256 diff, selective push/pull, secret exclusion, and automatic pre-overwrite backups. Requires no SSH client.",
       "tags": [
-        "sync",
-        "http",
-        "code",
-        "data",
-        "peer"
+        "sync"
       ],
       "workspace": {
         "role": "infra"
@@ -2420,11 +2376,7 @@
       "category": "sync/git",
       "description": "Manage Git branch divergence between local main and remote VM agent branches (e.g. vm/pylon-member-01): inspect dirty files, ahead/behind commits, 3-way conflict preview, and run 1-click commit/push/merge across peers.",
       "tags": [
-        "sync",
-        "git",
-        "vm",
-        "branches",
-        "merge"
+        "sync"
       ],
       "workspace": {
         "role": "infra"
@@ -2445,11 +2397,7 @@
       "category": "sync/github",
       "description": "Manage GitHub remote sync across all workspace repos: ahead/behind origin, remote branches, open PRs, sanctioned cli push (with boundary guard), and live GitHub Pages deployment status.",
       "tags": [
-        "sync",
-        "github",
-        "pages",
-        "push",
-        "pr"
+        "sync"
       ],
       "workspace": {
         "role": "infra"
@@ -2521,11 +2469,7 @@
       "category": "system",
       "description": "HTTP-based peer-to-peer code and data synchronization between Pylon nodes (local <-> VM) with SHA-256 diff, selective push/pull, secret exclusion, and automatic pre-overwrite backups. Requires no SSH client.",
       "tags": [
-        "sync",
-        "http",
-        "code",
-        "data",
-        "peer"
+        "sync"
       ],
       "workspace": {
         "role": "infra"
@@ -2605,11 +2549,7 @@
       "category": "system",
       "description": "Inspect accessible IPs and URLs for the current Pylon HTTP server, and configure server binding, DuckDNS dynamic DNS, and daemon-managed ngrok tunnels.",
       "tags": [
-        "network",
-        "ip",
-        "duckdns",
-        "ngrok",
-        "daemon"
+        "connection"
       ],
       "workspace": {
         "role": "infra"
@@ -2628,10 +2568,8 @@
       "category": "system",
       "description": "Manage SSH keys, ~/.ssh/config host entries, GCE instance SSH key provisioning, connection checks, and remote command execution for standard SSH clients.",
       "tags": [
-        "ssh",
-        "gce",
-        "keys",
-        "remote"
+        "connection",
+        "remote-exec"
       ],
       "workspace": {
         "role": "infra"
