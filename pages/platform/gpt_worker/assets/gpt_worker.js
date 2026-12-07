@@ -13,7 +13,7 @@
   };
   const STATES = Object.keys(STATE_META);
 
-  let app, kpisEl, alertEl, chipsEl, toastEl, gridEl, tbodyEl, detailEl, recentRunsEl, logEl;
+  let app, kpisEl, alertEl, chipsEl, toastEl, gridEl, jobListsEl, detailEl, recentRunsEl, logEl;
   let searchInput, stateSelect, eqNsInput, eqKeyInput, autoChk;
   let activeNs = localStorage.getItem('pylon.gpt_worker.ns') || '';
   let allJobs = [];
@@ -445,51 +445,67 @@
     detailEl.append(tl);
   }
 
+  const isTerminalJob = j => ['done','failed','pilot_done','pilot_failed'].includes(j.state);
+  const jobKst = t => t ? new Date(t*1000).toLocaleString('ko-KR',{timeZone:'Asia/Seoul',hour12:false}) : '—';
+  const jobFilterKey = () => JSON.stringify([activeNs,stateSelect.value]);
+  let quickJobBusy = false;
+
+  async function loadJobLists() {
+    const args = {all_owners:true,limit:100,
+      ...(activeNs ? {namespace:activeNs} : {}),
+      ...(stateSelect.value ? {state:stateSelect.value} : {})};
+    const [active,terminal] = await Promise.all([api('list_jobs',{...args,group:'active'}),api('list_jobs',{...args,group:'terminal'})]);
+    return [...(active.jobs||[]).filter(j=>!isTerminalJob(j)),...(terminal.jobs||[]).filter(isTerminalJob)];
+  }
+
   function renderTable() {
-    tbodyEl.replaceChildren();
-    const list = filteredJobs();
-    if (!list.length) {
-      const tr = el('tr');
-      const td = el('td', 'No matching jobs. Try clearing the search filter or enqueueing a new item.', 'gw-empty');
-      td.colSpan = 5;
-      tr.append(td);
-      tbodyEl.append(tr);
-      return;
-    }
-    for (const j of list) {
-      const tr = el('tr', null, j.id === selectedJobId ? 'selected' : '');
-      tr.onclick = () => {
-        selectedJobId = j.id;
-        renderTable();
-        renderDetail(j);
-      };
+    const total = filteredJobs();
+    const make = (name,items,kind) => {
+      const prior = jobListsEl.querySelector('.gw-browser-list.'+kind)?.scrollTop || 0;
+      const box = el('section',null,'gw-browser-column');
+      box.setAttribute('aria-label',name);
+      box.append(el('h4',`${name} (${items.length})`,'gw-browser-column-title'));
+      const list = el('div',null,'gw-browser-list '+kind);
+      if (!items.length) list.append(el('p','표시할 Job이 없습니다.','gw-item-sub'));
+      for (const j of items) {
+        const card = el('article',null,'gw-browser-card gw-job-card'+(j.id===selectedJobId?' selected':''));
+        const top = el('div',null,'gw-browser-card-top');
+        const select = btn(j.item_key,()=>{selectedJobId=j.id;renderTable();renderDetail(j);});
+        select.classList.add('gw-job-select');
+        select.setAttribute('aria-pressed', String(j.id===selectedJobId));
+        top.append(select,pill(j.state));
+        const meta = [j.namespace,`#${j.id.slice(0,8)}`,`시도 ${j.attempts}회`];
+        if(j.reason) meta.push(j.reason);
+        const timestamps = [`등록 ${jobKst(j.created)}`,`${isTerminalJob(j)?'종료':'갱신'} ${jobKst(j.updated)} KST`];
+        card.append(top,el('div',meta.join(' · '),'gw-browser-dates'),el('div',timestamps.join(' · '),'gw-browser-dates'));
+        if (j.result_ref || j.evidence_ref) card.append(renderRefNode(j.result_ref || j.evidence_ref));
+        list.append(card);
+      }
+      box.append(list);
+      return {box,list,prior};
+    };
+    const active = make('대기·진행·보류',total.filter(j=>!isTerminalJob(j)),'active-jobs');
+    const terminal = make('종료된 Job',total.filter(isTerminalJob),'terminal-jobs');
+    jobListsEl.replaceChildren(active.box,terminal.box);
+    active.list.scrollTop=active.prior;
+    terminal.list.scrollTop=terminal.prior;
+  }
 
-      const evCount = (runLogEventsByJob.get(j.id) || []).length;
-      const itemTd = el('td');
-      itemTd.append(
-        el('div', j.item_key, 'gw-item-title'),
-        el('div', `${j.namespace} · #${j.id.slice(0, 8)}${evCount ? ` · ${evCount} log events` : ''}`, 'gw-item-sub'),
-      );
-
-      const statusTd = el('td');
-      statusTd.append(pill(j.state));
-      if (j.reason) statusTd.append(el('div', j.reason, 'gw-item-sub'));
-
-      const refTd = el('td');
-      if (j.result_ref) refTd.append(el('div', 'Result: ' + j.result_ref, 'gw-item-sub'));
-      if (j.evidence_ref) refTd.append(el('div', 'Evidence: ' + j.evidence_ref, 'gw-item-sub'));
-      if (!j.result_ref && !j.evidence_ref) refTd.append(el('span', '—', 'gw-item-sub'));
-
-      const attTd = el('td', `${j.attempts} / f${j.fence}`, 'gw-item-sub');
-
-      const timeTd = el('td');
-      const rel = el('div', relTime(j.updated));
-      rel.title = fullTime(j.updated);
-      timeTd.append(rel, el('div', fullTime(j.updated), 'gw-item-sub'));
-
-      tr.append(itemTd, statusTd, refTd, attTd, timeTd);
-      tbodyEl.append(tr);
-    }
+  async function refreshJobColumns() {
+    if (document.hidden || quickJobBusy || !jobListsEl) return;
+    quickJobBusy=true;
+    const key=jobFilterKey();
+    try {
+      const jobs=await loadJobLists();
+      if (key!==jobFilterKey() || JSON.stringify(jobs)===JSON.stringify(allJobs)) return;
+      const before=allJobs.find(j=>j.id===selectedJobId);
+      allJobs=jobs;
+      const selected=allJobs.find(j=>j.id===selectedJobId);
+      if(!selected) selectedJobId=null;
+      renderTable();
+      if (JSON.stringify(before)!==JSON.stringify(selected)) renderDetail(selected || null);
+    } catch (_) { /* Existing list stays visible; use Refresh for detailed error. */ }
+    finally { quickJobBusy=false; }
   }
 
   async function refresh() {
@@ -497,23 +513,15 @@
     try {
       const [st, ls] = await Promise.all([
         api('status', { all_owners: true }),
-        api('list_jobs', {
-          all_owners: true,
-          limit: 100,
-          ...(activeNs ? { namespace: activeNs } : {}),
-          ...(stateSelect.value ? { state: stateSelect.value } : {}),
-        }),
+        loadJobLists(),
         loadRunLogs(),
       ]);
       renderKpis(st.counts || {}, st.archive_capacity_per_namespace);
       renderNamespaces(st.namespaces || []);
-      allJobs = ls.jobs || [];
+      allJobs = ls || [];
 
       if (selectedJobId && !allJobs.some((x) => x.id === selectedJobId)) {
         selectedJobId = null;
-      }
-      if (!selectedJobId && allJobs.length) {
-        selectedJobId = allJobs[0].id;
       }
       renderTable();
       renderDetail(allJobs.find((x) => x.id === selectedJobId) || null);
@@ -642,21 +650,10 @@
     toastEl = el('div', 'Loading queue…', 'gw-toast');
 
     gridEl = el('div', null, 'gw-grid');
-    const wrap = el('div', null, 'gw-table-wrap');
-    const table = el('table', null, 'gw-table');
-    const thead = el('thead');
-    const htr = el('tr');
-    for (const h of ['Item', 'Status', 'Evidence / Result', 'Attempts', 'Updated']) {
-      htr.append(el('th', h));
-    }
-    thead.append(htr);
-    tbodyEl = el('tbody');
-    table.append(thead, tbodyEl);
-    wrap.append(table);
-
+    jobListsEl = el('div', null, 'gw-browser-columns gw-job-columns');
     detailEl = el('aside', null, 'gw-detail');
     detailEl.style.display = 'none';
-    gridEl.append(wrap, detailEl);
+    gridEl.append(jobListsEl,detailEl);
 
     const runsBox = el('details', null, 'gw-details-box');
     runsBox.open = true;
@@ -680,10 +677,14 @@
     browserQueueUpdated = el('p', '브라우저 요청 목록 로딩 중…', 'gw-item-sub');
     browserQueueBody = el('div', null, 'gw-browser-body');
     browserBox.append(browserQueueUpdated, browserQueueBody);
-    root.append(hero, browserBox, kpisEl, alertEl, toolbar, toastEl, gridEl, runsBox, toolsBox);
+    const jobBox = el('section', null, 'gw-browser-panel gw-job-panel');
+    jobBox.append(el('h3','실시간 작업 큐'),el('p','5초마다 갱신 · 브라우저 결과와 별도로 추적 · 각 영역 최근 100건','gw-item-sub'),
+      alertEl,toolbar,toastEl,gridEl);
+    root.append(hero,browserBox,jobBox,kpisEl,runsBox,toolsBox);
     void refreshBrowserQueue();
     setInterval(() => void refreshBrowserQueue(), 5000);
-    document.addEventListener('visibilitychange', () => void refreshBrowserQueue());
+    setInterval(() => void refreshJobColumns(),5000);
+    document.addEventListener('visibilitychange', () => { void refreshBrowserQueue(); void refreshJobColumns(); });
     host.append(root);
     void refresh();
   }
