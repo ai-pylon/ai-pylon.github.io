@@ -142,13 +142,16 @@ test('loader bounds diagnostic storage and exposes the effective asset version',
   assert.ok(sandbox.AppUIAssets.diagnostics().assetVersion);
 });
 
-test('gateway-rewritten loader preserves prefixed AppUI asset and bundle paths', async () => {
+// The gateway rewrite is server code: the sibling pylon-server checkout (or PYLON_SERVER_DIR) runs it.
+const serverDir = process.env.PYLON_SERVER_DIR || path.resolve(root, '..', '..', 'pylon-server');
+test('gateway-rewritten loader preserves prefixed AppUI asset and bundle paths',
+  {skip: !fs.existsSync(path.join(serverDir, 'framework')) && 'no pylon-server checkout'}, async () => {
   const {spawnSync} = require('node:child_process');
   const prefix = '/owner/pylon-server';
   const py = process.env.PYTHON || (process.platform === 'win32' ? 'python' : 'python3');
   const rewrite = spawnSync(py, ['-c',
     'import sys; from framework.aiweb.rewrite import rewrite_body; sys.stdout.write(rewrite_body(sys.stdin.read(), sys.argv[1]))', prefix],
-    {cwd: path.resolve(root, '../..'), input: source('loader.js'), encoding: 'utf8'});
+    {cwd: serverDir, input: source('loader.js'), encoding: 'utf8'});
   assert.equal(rewrite.status, 0, rewrite.stderr);
   for (const base of [prefix + '/appui/', prefix + '/portable/appui/']) {
     const requests = [];
@@ -183,7 +186,7 @@ test('markdown :::details blocks fold into <details> without enabling raw HTML',
 
 test('markdown :::details also folds with the marked engine (the path pages use)', () => {
   const sandbox = context();
-  vm.runInContext(fs.readFileSync(path.join(root, '..', '..', 'dependencies', 'marked', 'marked.min.js'), 'utf8'), sandbox);
+  vm.runInContext(fs.readFileSync(path.join(root, '..', 'dependencies', 'marked', 'marked.min.js'), 'utf8'), sandbox);
   vm.runInContext(source('src/runtime/markdown.js'), sandbox);
   const md = sandbox._AppUICoreMarkdown;
   const out = md.renderMarkdown('| a | b |\n|---|---|\n| 1 | 2 |\n\n:::details Enum values\n- `X` 1\n:::\n\nraw <script>x</script>');

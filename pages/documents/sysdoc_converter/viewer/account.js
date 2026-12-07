@@ -53,7 +53,7 @@
   // app URLs. Falls back to '' (same-level) if the path is shallow.
   function ownerBase() {
     var parts = window.location.pathname.split('/').filter(Boolean);
-    // parts[0] is the owner (e.g. 'someuser'); parts[1] is this app's slug.
+    // parts[0] is the owner (e.g. 'owner'); parts[1] is this app's slug.
     return parts.length >= 1 ? '/' + parts[0] : '';
   }
   function thisSlug() {

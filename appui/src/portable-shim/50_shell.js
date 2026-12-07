@@ -106,6 +106,11 @@
       }
       return shell;
     },
+    /** The page scripts app packs contribute to appId's page; needs AppUIApi (foundation/api.js), else []. */
+    loadContributions: function (appId, options) {
+      return window.AppUIApi && window.AppUIApi.loadContributions
+        ? window.AppUIApi.loadContributions(appId, options) : Promise.resolve([]);
+    },
   };
 
   window.AppUI = AppUI;

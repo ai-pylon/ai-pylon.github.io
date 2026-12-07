@@ -258,6 +258,11 @@ const AppUI = (function() {
       get SidebarDock() { return window.AppUISidebarDockFeature || null; },
     },
     get breadcrumb() { return window.AppUIShellBreadcrumb || null; },
+    /** The page scripts app packs contribute to ``appId``'s page (AppUIApi.loadContributions). */
+    loadContributions(appId, options) {
+      return window.AppUIApi && window.AppUIApi.loadContributions
+        ? window.AppUIApi.loadContributions(appId, options) : Promise.resolve([]);
+    },
   };
 })();
 window.AppUI = AppUI;

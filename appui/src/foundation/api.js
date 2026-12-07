@@ -153,6 +153,34 @@ var AppUIApi = window.AppUIApi || (function () {
     return request(path, null, options);
   }
 
+  /** Load the page scripts enabled app packs contribute to an app's page (manifest contributes.page_modules), which
+   * the host serves at GET /v1/apps/<app>/_contrib/page_modules. Each script loads once per page, in list order.
+   * Resolves to the [{name, src}] that loaded: [] when nothing is contributed or the host is unreachable. */
+  const _contribScripts = {};
+  async function loadContributions(appId, options) {
+    if (typeof appId !== 'string' || !/^[A-Za-z0-9_-]+(?:\/[A-Za-z0-9_-]+)+$/.test(appId)) return [];
+    const prefix = '/v1/apps/' + appId + '/_contrib/page_modules';
+    const r = await request(prefix, null, { timeout: 15000, ...(options || {}) });
+    const mods = r && r.ok === true && Array.isArray(r.modules) ? r.modules : [];
+    const loaded = [];
+    for (const m of mods) {
+      if (!m || typeof m.src !== 'string' || !m.src.startsWith(prefix + '/')) continue;
+      const url = resolvePath(m.src);
+      if (!_contribScripts[url]) {
+        _contribScripts[url] = new Promise((resolve) => {
+          const s = document.createElement('script');
+          s.src = url;
+          s.async = false;
+          s.onload = () => resolve(true);
+          s.onerror = () => resolve(false);
+          document.head.appendChild(s);
+        });
+      }
+      if (await _contribScripts[url]) loaded.push({ name: String(m.name || ''), src: m.src });
+    }
+    return loaded;
+  }
+
   /** Call a v2 app operation without throwing across a page's UI handlers.
    * Application failures retain their payload; transport failures use the same
    * {ok:false,error} shape. Options support the existing timeout and signal API.
@@ -298,6 +326,7 @@ var AppUIApi = window.AppUIApi || (function () {
     }
   }
 
-  return { resolvePath, request, requestResponse, requestOrThrow, operation, runJob, tool, get, post, generateTraceId };
+  return { resolvePath, request, requestResponse, requestOrThrow, operation, runJob, tool, get, post, generateTraceId,
+    loadContributions };
 })();
 window.AppUIApi = AppUIApi;

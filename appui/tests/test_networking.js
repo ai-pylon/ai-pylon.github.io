@@ -279,3 +279,24 @@ test('conditional catalog responses keep cached data without reporting network f
  const result=await sandbox.AppUIApi.requestResponse('/apps/personal/music_player/library/catalog',null,{method:'GET',decode:res=>res.status===304?{cached:true}:res.json()});
  assert.equal(result.status,304);assert.equal(result.data.cached,true);assert.equal(errors.length,0);
 });
+
+
+test('pack page modules load once, in order, only from the app\'s contribution path', async () => {
+  const fetched = [], scripts = [];
+  const P = '/v1/apps/knowledge/workspace/_contrib/page_modules';
+  const list = {ok: true, modules: [{name: 'a.js', src: P + '/a.js'}, {name: 'evil.js', src: '/v1/apps/other/x/y.js'},
+    {name: 'b.js', src: P + '/b.js'}, {name: 'bad.js', src: P + '/bad.js'}]};
+  const sandbox = environment([], {
+    fetch: async (url) => { fetched.push(url); return new Response(JSON.stringify(url.endsWith('/x/_contrib/page_modules') ? {error: 'down'} : list), {status: url.endsWith('/x/_contrib/page_modules') ? 500 : 200}); },
+    document: {baseURI: 'https://example.test/page', createElement: () => ({}),
+      head: {appendChild(s) { scripts.push(s.src); queueMicrotask(() => (s.src.endsWith('/bad.js') ? s.onerror : s.onload)()); }}}});
+  vm.runInContext(fs.readFileSync(path.join(__dirname, '../src/foundation/api.js'), 'utf8'), sandbox);
+  const first = await sandbox.AppUIApi.loadContributions('knowledge/workspace');
+  assert.deepEqual([...first].map(m => m.name), ['a.js', 'b.js']);
+  assert.deepEqual(scripts, [P + '/a.js', P + '/b.js', P + '/bad.js']);
+  await sandbox.AppUIApi.loadContributions('knowledge/workspace');
+  assert.equal(scripts.length, 3);                                  // each script is added to the page once
+  assert.deepEqual([...await sandbox.AppUIApi.loadContributions('../../etc')], []);
+  assert.deepEqual([...await sandbox.AppUIApi.loadContributions('broken/x')], []);   // a host error: nothing loads
+  assert.deepEqual(fetched, [P, P, '/v1/apps/broken/x/_contrib/page_modules']);
+});
