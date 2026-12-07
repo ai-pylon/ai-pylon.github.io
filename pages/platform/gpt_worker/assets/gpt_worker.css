@@ -219,3 +219,6 @@
 .gw-job-card.selected { outline:1px solid #38bdf8; outline-offset:-1px; border-radius:6px; }
 .gw-job-card > span,.gw-job-card > a { overflow-wrap:anywhere; font-size:.76rem; }
 .gw-job-panel .gw-detail { width:100%; max-width:none; box-sizing:border-box; }
+
+.gw-browser-handoff { display:flex; flex-wrap:wrap; align-items:center; gap:6px; padding-top:5px; }
+.gw-browser-handoff .btn { padding:3px 7px; font-size:.74rem; width:auto; }

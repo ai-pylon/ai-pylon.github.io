@@ -161,6 +161,34 @@
     }
   }
 
+  async function openLinkedJob(link) {
+    const id=link.job_id;
+    const findCard=()=>document.getElementById('gw-job-'+id);
+    try {
+      let j=allJobs.find(x=>x.id===id);
+      if (!j) {
+        const response=await api('get_job',{job_id:id,all_owners:true});
+        j=response.job;
+        if(!j) throw new Error('작업을 찾을 수 없습니다.');
+      }
+      const detailJob=j;
+      selectedJobId=j.id;
+      renderTable();
+      renderDetail(detailJob);
+      (findCard() || detailEl).scrollIntoView({behavior:'smooth',block:'center'});
+      if (!findCard()) {
+        detailEl.tabIndex=-1;
+        detailEl.focus({preventScroll:true});
+      }
+    } catch (e) {
+      tell('연결된 Job을 열지 못했습니다: '+e.message,'err');
+    }
+  }
+  const handoffStatesKst = {
+    ready:'보관 대기', archive_claimed:'보관 중', archive_hold:'보관 보류',
+    done:'보관 완료', failed:'처리 실패', research_pending:'검증 대기', research_claimed:'검증 중'
+  };
+
   async function openBrowserResult(batch,row,opener) {
     const dlg = el('dialog',null,'gw-result-dialog');
     dlg.setAttribute('aria-labelledby','gw-result-title');
@@ -229,6 +257,8 @@
         const summary = el('div', `실제 Google 요청 ${b.google_sent}건 · 서로 다른 쿼리 종료 ${b.google_finished}/${b.goal} · 등록 목표 ${b.google_planned}/${b.goal}`, 'gw-browser-metrics');
         const run = el('a', 'Run Log ↗', 'gw-link');
         run.href = runLogHref(b.evidence_ref.slice(8)); run.target = '_blank'; run.rel = 'noopener noreferrer';
+        if (typeof b.linked_jobs==='number') summary.append(document.createTextNode(
+          ` · 이 회차 보관 접수 ${b.linked_jobs}건 · 검색 결과 있으나 보관 미접수 ${b.unsubmitted_results || 0}개`));
         summary.append(document.createTextNode(' · '), run);
         block.append(summary);
         const grid = el('div', null, 'gw-browser-columns');
@@ -264,6 +294,22 @@
               view.classList.add('gw-capture-button');
               wrap.append(view);
             }
+            const transition=el('div',null,'gw-browser-handoff');
+            if (row.jobs?.length) {
+              transition.append(el('span','작업 큐로 전달 →','gw-item-sub'));
+              for (const j of row.jobs) {
+                const tag=btn(`${handoffStatesKst[j.state] || j.state} · #${j.job_id.slice(0,8)}${j.same_batch ? '' : ' (다른 회차)'}`,()=>void openLinkedJob(j));
+                tag.title=(j.reason ? j.reason+' · ' : '')+'연결된 Job 열기';
+                transition.append(tag);
+              }
+            } else if (row.handoff_status==='not_submitted') {
+              transition.append(el('span','보관 미접수 · 검증 완료 후 접수','gw-item-sub'));
+            } else if (row.handoff_status==='reference_only') {
+              transition.append(el('span','참고 URL · 음반별 Job과 별개','gw-item-sub'));
+            } else if (row.handoff_status==='no_result') {
+              transition.append(el('span','검색 결과 없음 · Job 미생성','gw-item-sub'));
+            }
+            if (transition.childNodes.length) wrap.append(transition);
             list.append(wrap);
           }
           col.append(list);
@@ -469,6 +515,7 @@
       if (!items.length) list.append(el('p','표시할 Job이 없습니다.','gw-item-sub'));
       for (const j of items) {
         const card = el('article',null,'gw-browser-card gw-job-card'+(j.id===selectedJobId?' selected':''));
+        card.id='gw-job-'+j.id;
         const top = el('div',null,'gw-browser-card-top');
         const select = btn(j.item_key,()=>{selectedJobId=j.id;renderTable();renderDetail(j);});
         select.classList.add('gw-job-select');
