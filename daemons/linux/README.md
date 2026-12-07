@@ -10,6 +10,7 @@ Capabilities are Linux-specific so existing desktop operations never round-robin
 | `cap:linux.terminal` | `run`, `create`, `read`, `write`, `resize`, `kill`, `list` |
 | `cap:linux.files` | `list`, `read`, `write` |
 | `cap:linux.download` | `submit`, `status` (URL download service) |
+| `cap:linux.youtube` | `capture`, `list`, `jobs`, `read`, `status`, `setup` (detached YouTube capture jobs; libraries in their own venv, see `api/personal/web-youtube/docs/YOUTUBE_VM.md` in pylon-server) |
 | `cap:_daemon` | `versions`, `list_caps` |
 
 Terminal `run` returns separate stdout/stderr and a real exit code, limits output to 1 MiB per stream, and kills the process group on timeout (maximum five minutes). Interactive terminals use native POSIX PTYs with controlling terminals. File access is rooted at the daemon user's home by default, bounded to 1 MiB per file and rejects resolved paths outside the root. Set `PYLON2_FILE_ROOT` to restrict it further. Files are published atomically. The daemon runs with its service user's permissions.
