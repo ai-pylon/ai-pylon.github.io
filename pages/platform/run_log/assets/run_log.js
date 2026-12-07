@@ -194,48 +194,53 @@
       const dest = (destInput.value || '').trim();
       let prettyMode = false;
 
-      AppUIDialog.open({
+      const container = el('div');
+      const errBox = el('div', '', 'rl-toast err');
+      errBox.style.display = 'none';
+      errBox.style.marginBottom = '8px';
+
+      const meta = el('div', null, 'rl-bar');
+      meta.style.marginBottom = '10px';
+      meta.style.justifyContent = 'space-between';
+      const info = el('div', `${events.length} event(s) · ${byteSize.toLocaleString()} bytes${d.total_events > events.length ? ` (showing first ${events.length} of ${d.total_events})` : ''}`, 'rl-mono');
+      const pre = el('pre', rawJsonl || '(empty)', 'rl-event-data');
+      pre.style.maxHeight = '52vh';
+      pre.style.margin = '0';
+      const modeBtn = btn('Pretty JSON', () => {
+        prettyMode = !prettyMode;
+        modeBtn.textContent = prettyMode ? 'Raw JSONL' : 'Pretty JSON';
+        pre.textContent = prettyMode ? prettyJson : rawJsonl;
+      });
+      meta.append(info, modeBtn);
+
+      container.append(errBox);
+      if (dest) {
+        const destRow = el('div', `Export target: ${dest}`, 'rl-mono');
+        destRow.style.marginBottom = '8px';
+        container.append(destRow);
+      }
+      container.append(meta, pre);
+
+      const showErr = (msg) => { errBox.textContent = msg; errBox.style.display = 'block'; };
+
+      AppUIDialog.show({
         title: `JSONL Preview — ${activeRunId}`,
-        width: 880,
-        render(body) {
-          const meta = el('div', null, 'rl-bar');
-          meta.style.marginBottom = '10px';
-          meta.style.justifyContent = 'space-between';
-          const info = el('div', `${events.length} event(s) · ${byteSize.toLocaleString()} bytes${d.total_events > events.length ? ` (showing first ${events.length} of ${d.total_events})` : ''}`, 'rl-mono');
-          const modeBtn = btn('Pretty JSON', () => {
-            prettyMode = !prettyMode;
-            modeBtn.textContent = prettyMode ? 'Raw JSONL' : 'Pretty JSON';
-            pre.textContent = prettyMode ? prettyJson : rawJsonl;
-          });
-          meta.append(info, modeBtn);
-
-          const pre = el('pre', rawJsonl || '(empty)', 'rl-event-data');
-          pre.style.maxHeight = '55vh';
-          pre.style.margin = '0';
-
-          if (dest) {
-            const destRow = el('div', `Export target: ${dest}`, 'rl-mono');
-            destRow.style.marginBottom = '8px';
-            body.append(destRow);
-          }
-          body.append(meta, pre);
-        },
-        actions: [
+        width: '880px',
+        body: container,
+        buttons: [
           {
-            label: 'Copy JSONL',
-            keepOpen: true,
-            onClick(dlg) {
+            text: 'Copy JSONL',
+            action() {
               navigator.clipboard?.writeText(rawJsonl).then(
                 () => tell(`Copied ${events.length} JSONL line(s) to clipboard.`, 'ok'),
-                (err) => dlg.error('Copy failed: ' + err.message),
+                (err) => showErr('Copy failed: ' + err.message),
               );
               return false;
             },
           },
           {
-            label: 'Download .jsonl',
-            keepOpen: true,
-            onClick() {
+            text: 'Download .jsonl',
+            action() {
               const blob = new Blob([rawJsonl], { type: 'application/x-ndjson;charset=utf-8' });
               const a = document.createElement('a');
               a.href = URL.createObjectURL(blob);
@@ -246,17 +251,18 @@
             },
           },
           {
-            label: 'Export to VFS/Drive',
+            text: 'Export to VFS/Drive',
             primary: true,
-            keepOpen: true,
-            async onClick(dlg) {
-              const ok = await exportJsonl(dest);
-              if (ok) dlg.close();
-              else dlg.error(statusEl?.textContent || 'Export failed');
+            action() {
+              errBox.style.display = 'none';
+              exportJsonl(dest).then((ok) => {
+                if (ok) AppUIDialog.close?.();
+                else showErr(statusEl?.textContent || 'Export failed');
+              });
               return false;
             },
           },
-          { label: 'Close' },
+          { text: 'Close' },
         ],
       });
       tell(`Previewing ${events.length} JSONL line(s) for "${activeRunId}".`, 'ok');
