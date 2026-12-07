@@ -165,7 +165,7 @@
       tbody.appendChild(tr);
     });
     tt.appendChild(tbody); body.appendChild(tt);
-    body.appendChild(node("p", "Acceptance gates (gate-*) pass only with recorded evidence in .ops/acceptance/<name> from a real end-to-end test. " +
+    body.appendChild(node("p", "Acceptance gates (gate-*) pass only with recorded evidence in the ops data dir (tasks/acceptance/<name>) from a real end-to-end test. " +
       "VM-only checks report skipped on other hosts.", {"class": "op-note"}));
     // ---- maintenance ----------------------------------------------------------------
     body.appendChild(node("h2", "Maintenance"));
