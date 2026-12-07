@@ -248,3 +248,5 @@
 .gw-archive-path { overflow-wrap:anywhere; }
 .gw-archive-location a { justify-self:start; }
 [id^="gw-queue-"] { scroll-margin-top:12px; }
+
+.gw-verification-exception { display:grid; gap:3px; margin:7px 0; padding:7px 9px; border-inline-start:2px solid #f59e0b; font-size:.8rem; }

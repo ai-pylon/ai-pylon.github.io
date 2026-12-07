@@ -574,6 +574,7 @@
     };
     row('Status', pill(job.state));
     if (job.lane === 'archive') row('보관 위치', archiveLocation(job));
+    if (job.verification_exception) row('예외 인계', verificationException(job));
     if (job.archive_job_id) row('연결된 보관 작업', linkedArchiveButton(job));
     row('Namespace', job.namespace);
     row('Job ID', job.id);
@@ -643,6 +644,21 @@
   const jobFilterKey = () => JSON.stringify([activeNs,stateSelect.value]);
   let quickJobBusy = false;
 
+  function verificationException(job) {
+    const x = job.verification_exception;
+    const box = el('div', null, 'gw-verification-exception');
+    if (x.kind !== 'multidisc') return box;
+    box.append(el('strong', x.handoff_to === 'pylon_multidisc_support'
+      ? 'Pylon 보관기 지원 대기' : 'Dot 확인 필요'));
+    box.append(el('span', `멀티 CD ${x.disc_count}장 · CUE ${x.verified_cues}/${x.disc_count} · 재생 길이 ${x.exact_durations}/${x.disc_count}`));
+    if (x.dot_receipt) {
+      box.append(el('span', x.dot_receipt.decision === 'layout_confirmed'
+        ? 'Dot이 디스크 구성을 확인함 · 폴더 이동 없음' : '추가 확인 필요 · 폴더 이동 없음'));
+      if (x.dot_receipt.evidence_ref) box.append(renderRefNode(x.dot_receipt.evidence_ref));
+    }
+    return box;
+  }
+
   function archiveLocation(job) {
     const info = job.archive_location;
     const section = el('div', null, 'gw-archive-location');
@@ -705,6 +721,7 @@
         const timestamps = [`등록 ${jobKst(j.created)}`,`${isTerminalJob(j)?'종료':'갱신'} ${jobKst(j.updated)} KST`];
         card.append(top,el('div',meta.join(' · '),'gw-browser-dates'),el('div',timestamps.join(' · '),'gw-browser-dates'));
         if (j.lane === 'archive') card.append(archiveLocation(j));
+        if (j.verification_exception) card.append(verificationException(j));
         if (j.archive_job_id) card.append(linkedArchiveButton(j));
         else if (j.result_ref || j.evidence_ref) card.append(renderRefNode(j.result_ref || j.evidence_ref));
         list.append(card);
