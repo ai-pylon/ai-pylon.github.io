@@ -27,6 +27,7 @@
   let runLogRunByJob = new Map();
   let logViewMode = 'job'; // 'job' | 'all'
   let selectedJobId = null;
+  const jobQueueLanes = {};
   let autoTimer = null;
   let browserQueueBody, browserQueueUpdated, browserQueueBusy = false;
   let lastBrowserQueueRows = null;
@@ -323,7 +324,9 @@
     const grid = el('div', null, 'gw-lane-list');
     for (const [i, [name, state, tone, detail]] of lanes.entries()) {
       const card = el('div', null, 'gw-lane-card ' + tone);
-      card.append(el('div', name, 'gw-lane-name'), el('strong', state, 'gw-lane-badge'),
+      const link = el('a', name, 'gw-lane-name gw-link');
+      link.href = '#gw-queue-' + ['browser','verification','archive'][i];
+      card.append(link, el('strong', state, 'gw-lane-badge'),
         el('div', detail, 'gw-lane-detail'));
       if (activity[i].length) {
         const body = el('div', null, 'gw-lane-activity');
@@ -530,7 +533,7 @@
     const q = (searchInput?.value || '').trim().toLowerCase();
     if (!q) return allJobs;
     return allJobs.filter((j) =>
-      [j.item_key, j.namespace, j.state, j.evidence_ref, j.result_ref, j.reason, j.id]
+      [j.item_key, j.namespace, j.state, j.evidence_ref, j.result_ref, j.reason, j.id, j.display_title, j.archive_location?.path]
         .some((v) => String(v || '').toLowerCase().includes(q)));
   }
 
@@ -546,7 +549,7 @@
 
     const head = el('div', null, 'gw-detail-head');
     const titleWrap = el('div');
-    titleWrap.append(el('h3', job.item_key, 'gw-detail-title'), el('div', `${job.namespace} · updated ${relTime(job.updated)}`, 'gw-item-sub'));
+    titleWrap.append(el('h3', job.display_title || job.item_key, 'gw-detail-title'), el('div', `${job.namespace} · updated ${relTime(job.updated)}`, 'gw-item-sub'));
     const closeBtn = btn('✕', () => { selectedJobId = null; renderTable(); renderDetail(null); });
     head.append(titleWrap, closeBtn);
 
@@ -570,6 +573,8 @@
       kv.append(v);
     };
     row('Status', pill(job.state));
+    if (job.lane === 'archive') row('보관 위치', archiveLocation(job));
+    if (job.archive_job_id) row('연결된 보관 작업', linkedArchiveButton(job));
     row('Namespace', job.namespace);
     row('Job ID', job.id);
     row('Attempts / Fence', `${job.attempts} attempt(s) · fence #${job.fence}`);
@@ -638,12 +643,40 @@
   const jobFilterKey = () => JSON.stringify([activeNs,stateSelect.value]);
   let quickJobBusy = false;
 
+  function archiveLocation(job) {
+    const info = job.archive_location;
+    const section = el('div', null, 'gw-archive-location');
+    if (!info?.path) {
+      section.append(el('span', '확인된 보관 경로 정보 없음', 'gw-item-sub'));
+      return section;
+    }
+    section.append(el('span', info.verified ? '보관 경로' : '예정 경로', 'gw-archive-location-label'),
+      el('span', info.path, 'gw-archive-path'));
+    const target = info.verified ? info.folder_url : info.parent_url;
+    if (typeof target === 'string' && /^https:\/\/drive\.google\.com\/drive\/folders\/[A-Za-z0-9_-]{18,100}$/.test(target)) {
+      const link = el('a', info.verified ? 'Drive 앨범 폴더 열기 ↗' : 'Drive 대상 시리즈 폴더 열기 ↗', 'gw-link');
+      link.href = target;
+      link.target = '_blank';
+      link.rel = 'noopener noreferrer';
+      section.append(link);
+    }
+    return section;
+  }
+
+  function linkedArchiveButton(job) {
+    return btn('보관 큐 작업 보기 →', () => openLinkedJob({ job_id: job.archive_job_id }));
+  }
+
   async function loadJobLists() {
     const args = {all_owners:true,limit:100,
       ...(activeNs ? {namespace:activeNs} : {}),
       ...(stateSelect.value ? {state:stateSelect.value} : {})};
-    const [active,terminal] = await Promise.all([api('list_jobs',{...args,group:'active'}),api('list_jobs',{...args,group:'terminal'})]);
-    return [...(active.jobs||[]).filter(j=>!isTerminalJob(j)),...(terminal.jobs||[]).filter(isTerminalJob)];
+    const lanes = ['verification','archive'];
+    const groups = ['active','terminal'];
+    const responses = await Promise.all(lanes.flatMap(lane => groups.map(group =>
+      api('list_jobs', {...args, lane, group}).then(result =>
+        (result.jobs || []).filter(j => j.lane === lane && isTerminalJob(j) === (group === 'terminal'))))));
+    return responses.flat();
   }
 
   function renderTable() {
@@ -659,25 +692,34 @@
         const card = el('article',null,'gw-browser-card gw-job-card'+(j.id===selectedJobId?' selected':''));
         card.id='gw-job-'+j.id;
         const top = el('div',null,'gw-browser-card-top');
-        const select = btn(j.item_key,()=>{selectedJobId=j.id;renderTable();renderDetail(j);});
+        const select = btn(j.display_title || j.item_key,()=>{selectedJobId=j.id;renderTable();renderDetail(j);});
         select.classList.add('gw-job-select');
         select.setAttribute('aria-pressed', String(j.id===selectedJobId));
-        top.append(select,pill(j.state));
+        const statusLabel = j.state === 'done' ?
+          (j.lane === 'archive' ? '보관 완료' : '검토 완료') : handoffStatesKst[j.state];
+        const status = pill(j.state);
+        if (statusLabel) status.textContent = statusLabel;
+        top.append(select,status);
         const meta = [j.namespace,`#${j.id.slice(0,8)}`,`시도 ${j.attempts}회`];
         if(j.reason) meta.push(j.reason);
         const timestamps = [`등록 ${jobKst(j.created)}`,`${isTerminalJob(j)?'종료':'갱신'} ${jobKst(j.updated)} KST`];
         card.append(top,el('div',meta.join(' · '),'gw-browser-dates'),el('div',timestamps.join(' · '),'gw-browser-dates'));
-        if (j.result_ref || j.evidence_ref) card.append(renderRefNode(j.result_ref || j.evidence_ref));
+        if (j.lane === 'archive') card.append(archiveLocation(j));
+        if (j.archive_job_id) card.append(linkedArchiveButton(j));
+        else if (j.result_ref || j.evidence_ref) card.append(renderRefNode(j.result_ref || j.evidence_ref));
         list.append(card);
       }
       box.append(list);
       return {box,list,prior};
     };
-    const active = make('대기·진행·보류',total.filter(j=>!isTerminalJob(j)),'active-jobs');
-    const terminal = make('종료된 Job',total.filter(isTerminalJob),'terminal-jobs');
-    jobListsEl.replaceChildren(active.box,terminal.box);
-    active.list.scrollTop=active.prior;
-    terminal.list.scrollTop=terminal.prior;
+    for (const [lane, host] of Object.entries(jobQueueLanes)) {
+      const jobs = total.filter(j => j.lane === lane);
+      const active = make('대기·진행·보류', jobs.filter(j => !isTerminalJob(j)), lane+'-active');
+      const terminal = make('완료·실패', jobs.filter(isTerminalJob), lane+'-terminal');
+      host.replaceChildren(active.box, terminal.box);
+      active.list.scrollTop = active.prior;
+      terminal.list.scrollTop = terminal.prior;
+    }
   }
 
   async function refreshJobColumns() {
@@ -789,10 +831,10 @@
     const hLeft = el('div');
     hLeft.append(
       el('h2', 'GPT Worker Queue', 'gw-hero-title'),
-      el('p', 'Two-stage workflow queue integrated with Run Log: parallel research workers verify items, then a single exclusive archive writer commits changes safely.', 'gw-hero-sub'),
+      el('p', '브라우저 요청, 원본·판본 검토, Pylon 보관을 각각 추적합니다. 보관은 한 번에 한 작업만 실행됩니다.', 'gw-hero-sub'),
     );
     const pipe = el('div', null, 'gw-pipeline');
-    ['⏳ Queued', '→', '🔎 Research (parallel)', '→', '📦 Ready', '→', '🔒 Archive (1 writer)', '→', '✓ Done']
+    ['브라우저 요청', '→', '원본·판본 검토', '→', 'Pylon 보관']
       .forEach((t) => pipe.append(el('span', t, t === '→' ? '' : 'gw-stage-chip')));
     hLeft.append(pipe);
 
@@ -839,7 +881,17 @@
     toastEl = el('div', 'Loading queue…', 'gw-toast');
 
     gridEl = el('div', null, 'gw-grid');
-    jobListsEl = el('div', null, 'gw-browser-columns gw-job-columns');
+    jobListsEl = el('div', null, 'gw-job-lane-stack');
+    for (const [lane,title] of [['verification','실시간 원본·판본 검토 큐'],['archive','실시간 Pylon 보관 큐']]) {
+      const box = el('section', null, 'gw-browser-panel');
+      box.id = 'gw-queue-' + lane;
+      const heading = el('h3', title);
+      heading.id = box.id + '-title';
+      box.setAttribute('aria-labelledby', heading.id);
+      jobQueueLanes[lane] = el('div', null, 'gw-browser-columns gw-job-columns');
+      box.append(heading, jobQueueLanes[lane]);
+      jobListsEl.append(box);
+    }
     detailEl = el('aside', null, 'gw-detail');
     detailEl.style.display = 'none';
     gridEl.append(jobListsEl,detailEl);
@@ -862,12 +914,13 @@
     toolsBox.append(toolsBody);
 
     const browserBox = el('section', null, 'gw-browser-panel');
+    browserBox.id = 'gw-queue-browser';
     browserBox.append(el('h3', '실시간 브라우저 요청 큐'));
     browserQueueUpdated = el('p', '브라우저 요청 목록 로딩 중…', 'gw-item-sub');
     browserQueueBody = el('div', null, 'gw-browser-body');
     browserBox.append(browserQueueUpdated, browserQueueBody);
-    const jobBox = el('section', null, 'gw-browser-panel gw-job-panel');
-    jobBox.append(el('h3','실시간 작업 큐'),el('p','5초마다 갱신 · 브라우저 결과와 별도로 추적 · 각 영역 최근 100건','gw-item-sub'),
+    const jobBox = el('div', null, 'gw-job-panel');
+    jobBox.append(el('p','검토·보관 큐 공통 필터 · 5초마다 갱신 · 각 열 최근 100건','gw-item-sub'),
       alertEl,toolbar,toastEl,gridEl);
     liveLanesEl = el('section', null, 'gw-live-lanes');
     liveLanesEl.setAttribute('role', 'status');
