@@ -11,9 +11,14 @@ import types
 import unittest
 from unittest.mock import patch
 
-ROOT = Path(__file__).resolve().parents[3]
+# Work Runner is server code: the sibling pylon-server checkout (or PYLON_SERVER_DIR).
+import os
+ROOT = Path(os.environ.get("PYLON_SERVER_DIR") or Path(__file__).resolve().parents[3] / "pylon-server")
+IMPL = ROOT / "api/platform/work_runner/impl"
+if not IMPL.is_dir():
+    print("skip: no pylon-server checkout at %s" % ROOT)
+    raise SystemExit(0)
 sys.path.insert(0, str(ROOT))
-IMPL = ROOT / "apps/platform/work_runner/impl"
 package = types.ModuleType("appui_submission_test")
 package.__path__ = [str(IMPL)]
 sys.modules[package.__name__] = package
