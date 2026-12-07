@@ -195,3 +195,12 @@
 .gw-browser-label { font-weight:600; }
 .gw-browser-url { overflow-wrap:anywhere; font-size:.78rem; }
 @media(max-width:650px) { .gw-browser-row { grid-template-columns:minmax(0,1fr) auto; } .gw-browser-row > .gw-item-sub { display:none; } }
+
+.gw-browser-columns { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:12px; }
+.gw-browser-column { min-width:0; border:1px solid var(--border-color,#475569); border-radius:8px; padding:9px; }
+.gw-browser-column-title { margin:0 0 6px; font-size:.88rem; }
+.gw-browser-card { padding:7px 0; border-top:1px solid var(--border-color,#475569); min-width:0; }
+.gw-browser-card-top { display:flex; align-items:flex-start; gap:6px; justify-content:space-between; }
+.gw-browser-card-top .gw-browser-label { overflow-wrap:anywhere; }
+.gw-browser-dates { font-size:.75rem; margin-top:4px; opacity:.78; overflow-wrap:anywhere; }
+@media(max-width:670px) { .gw-browser-columns { grid-template-columns:minmax(0,1fr); } }

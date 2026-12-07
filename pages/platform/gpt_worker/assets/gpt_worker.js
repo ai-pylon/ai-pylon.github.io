@@ -26,6 +26,7 @@
   let selectedJobId = null;
   let autoTimer = null;
   let browserQueueBody, browserQueueUpdated, browserQueueBusy = false;
+  let lastBrowserQueueRows = null;
   const requestStates = {
     pending: '대기', not_attempted: '대기', permit_active: '요청 준비', receipt_missing: '확인 필요',
     submitted: '전송됨', opened: '열림', result: '결과 있음', no_result: '결과 없음',
@@ -166,11 +167,20 @@
     try {
       const data = await api('browser_queue', { all_owners: true });
       const groups = data.batches || [];
+      browserQueueUpdated.textContent = '5초마다 갱신 · ' + new Date(data.as_of_ms).toLocaleTimeString('ko-KR', {timeZone:'Asia/Seoul'}) + ' KST';
+      const snapshot = JSON.stringify(groups);
+      if (snapshot === lastBrowserQueueRows) return;
+      lastBrowserQueueRows = snapshot;
+      const previous = new Map(Array.from(browserQueueBody.children, old => [old.dataset.round, old]));
+      const fmt = new Intl.DateTimeFormat('ko-KR', {timeZone:'Asia/Seoul',month:'numeric',day:'numeric',hour:'2-digit',minute:'2-digit',second:'2-digit',hour12:false});
+      const displayTime = t => typeof t === 'number' && t > 0 ? fmt.format(t) : null;
+      const isDone = row => ['result','no_result','skipped'].includes(row.state);
+
       const fragment = document.createDocumentFragment();
       if (!groups.length) fragment.append(el('p', '등록된 브라우저 요청이 없습니다.', 'gw-item-sub'));
       for (const [i, b] of groups.entries()) {
         const block = el('details', null, 'gw-browser-batch');
-        block.open = i === 0 || Array.from(browserQueueBody.children).some(v => v.dataset.round === b.evidence_ref && v.open);
+        block.open = previous.has(b.evidence_ref) ? previous.get(b.evidence_ref).open : i === 0;
         block.dataset.round = b.evidence_ref;
         const time = b.evidence_ref.slice(8,28).replace(/T(\d\d)-(\d\d)-(\d\d)Z$/, 'T$1:$2:$3Z');
         const dt = new Date(time);
@@ -181,28 +191,47 @@
         run.href = runLogHref(b.evidence_ref.slice(8)); run.target = '_blank'; run.rel = 'noopener noreferrer';
         summary.append(document.createTextNode(' · '), run);
         block.append(summary);
-        const list = el('div', null, 'gw-browser-list');
-        for (const [j, row] of b.rows.entries()) {
-          const wrap = el('div', null, 'gw-browser-row');
-          const main = el('div');
-          main.append(el('div', `${j+1}. ${row.label}`, 'gw-browser-label'));
-          const link = el('a', row.url, 'gw-link gw-browser-url');
-          try {
-            const parsed = new URL(row.url);
-            if (parsed.protocol === 'https:' && !parsed.username && !parsed.password) link.href = row.url;
-          } catch (_) { /* display as text */ }
-          link.target = '_blank'; link.rel = 'noopener noreferrer';
-          main.append(link);
-          const state = el('span', requestStates[row.state] || row.state, 'gw-pill ' +
-            (row.state === 'result' || row.state === 'no_result' ? 'done' : row.state === 'blocked' || row.state === 'verification_wait' ? 'archive_hold' : 'ready'));
-          const via = el('span', row.source === 'google' ? 'Google' : 'Pylon 브라우저 검토', 'gw-item-sub');
-          wrap.append(main, via, state);
-          list.append(wrap);
-        }
-        block.append(list); fragment.append(block);
+        const grid = el('div', null, 'gw-browser-columns');
+        const numbered = b.rows.map((row,j) => ({row,ordinal:j+1}));
+        const waiting = numbered.filter(v => !isDone(v.row));
+        const finished = numbered.filter(v => isDone(v.row)).sort((x,y) =>
+          (y.row.observed_ms || y.row.permit_ms || 0) - (x.row.observed_ms || x.row.permit_ms || 0) || y.ordinal-x.ordinal);
+        const drawColumn = (heading,rows,kind) => {
+          const col = el('section', null, 'gw-browser-column');
+          col.setAttribute('aria-label', heading);
+          col.append(el('h4', `${heading} (${rows.length})`, 'gw-browser-column-title'));
+          const list = el('div', null, 'gw-browser-list ' + kind);
+          if (!rows.length) list.append(el('p', '아직 URL이 없습니다.', 'gw-item-sub'));
+          for (const {row,ordinal} of rows) {
+            const wrap = el('div', null, 'gw-browser-card');
+            const top = el('div', null, 'gw-browser-card-top');
+            top.append(el('span', `${ordinal}. ${row.label}`, 'gw-browser-label'), el('span', requestStates[row.state] || row.state, 'gw-pill ' +
+              (isDone(row) ? 'done' : row.state === 'blocked' || row.state === 'verification_wait' ? 'archive_hold' : 'ready')));
+            const link = el('a', row.url, 'gw-link gw-browser-url');
+            try {
+              const parsed = new URL(row.url);
+              if (parsed.protocol === 'https:' && !parsed.username && !parsed.password) link.href = row.url;
+            } catch (_) { /* display as text */ }
+            link.target = '_blank'; link.rel = 'noopener noreferrer';
+            const dates = [row.source === 'google' ? 'Google' : 'Pylon 검토', '등록 ' + (displayTime(row.created_ms) || '—')];
+            if (row.submitted_ms) dates.push('전송 확인 ' + displayTime(row.submitted_ms));
+            else if (row.permit_ms) dates.push('요청 허가 ' + displayTime(row.permit_ms));
+            if (row.observed_ms) dates.push((isDone(row) ? '완료 확인 ' : '상태 확인 ') + displayTime(row.observed_ms));
+            else if (isDone(row)) dates.push('완료 시각 기록 없음');
+            wrap.append(top,link,el('div',dates.join(' · '),'gw-browser-dates'));
+            list.append(wrap);
+          }
+          col.append(list);
+          const prior = previous.get(b.evidence_ref)?.querySelector('.gw-browser-list.'+kind);
+          col.savedScroll = prior?.scrollTop || 0;
+          return col;
+        };
+        grid.append(drawColumn('대기·진행·확인 필요',waiting,'waiting'),drawColumn('완료 URL',finished,'finished'));
+        block.append(grid); fragment.append(block);
       }
       browserQueueBody.replaceChildren(fragment);
-      browserQueueUpdated.textContent = '5초마다 갱신 · ' + new Date(data.as_of_ms).toLocaleTimeString('ko-KR', {timeZone:'Asia/Seoul'}) + ' KST';
+      for (const col of browserQueueBody.querySelectorAll('.gw-browser-column')) col.querySelector('.gw-browser-list').scrollTop = col.savedScroll;
+
     } catch (e) {
       browserQueueUpdated.textContent = '브라우저 요청 목록을 불러오지 못했습니다: ' + e.message;
     } finally {
