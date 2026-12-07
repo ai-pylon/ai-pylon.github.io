@@ -881,6 +881,10 @@ def _render_launcher_html(base_path: str, api_origin: str) -> str:
               for (const a of pk.apps) if (a && a.id) byId.set(a.id, a);
               apps = [...byId.values()].sort((x, y) => String(x.id).localeCompare(String(y.id)));
             }}
+          }} else if (pkRes.status === 401) {{
+            // Clear stale/expired token so subsequent loads do not keep 401-looping
+            setToken(origin, '', true);
+            updateAuthBar();
           }}
         }}
       }} catch (_) {{}}
