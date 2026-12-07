@@ -1326,6 +1326,8 @@ def build(out: Path, api_origin: str, base_path: str = "", clean: bool = True) -
             sp = ROOT / rel
             if sp.is_file():
                 _copy_safe(sp, out / rel)
+        if (ROOT / "appui" / "sw.js").is_file():
+            _copy_safe(ROOT / "appui" / "sw.js", out / "sw.js")
         for folder in ("src", "assets", "lib", "vendor"):
             sub = ROOT / "appui" / folder
             if not sub.is_dir():

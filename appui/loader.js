@@ -895,7 +895,13 @@ window.AppUIAssets = window.AppUIAssets || {};
     // with the default updateViaCache 'imports', which bypasses the HTTP cache) - ~2k requests per 60k log lines.
     // Now: the HTTP cache serves sw.js for its short max-age (updateViaCache 'all'), and the explicit update runs at
     // most every 30 min per browser. A new worker still lands within minutes.
-    return navigator.serviceWorker.register('/appui/sw.js', {scope: '/', updateViaCache: 'all'}).then(function(registration) {
+    // Static hosts (e.g. GitHub Pages) cannot send Service-Worker-Allowed: /,
+    // so register the root /sw.js copy when PYLON_STATIC_BASE is present.
+    var isStatic = typeof window.PYLON_STATIC_BASE === 'string';
+    var swBase = isStatic ? (window.PYLON_STATIC_BASE || '') : '';
+    var swUrl = isStatic ? (swBase + '/sw.js') : '/appui/sw.js';
+    var swScope = isStatic ? (swBase + '/') : '/';
+    return navigator.serviceWorker.register(swUrl, {scope: swScope, updateViaCache: 'all'}).then(function(registration) {
       var now = Date.now(), last = 0;
       try { last = Number(localStorage.getItem('appui.sw.updatedAt')) || 0; } catch (e) {}
       if (now - last > 30 * 60 * 1000) {
