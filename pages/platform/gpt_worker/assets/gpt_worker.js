@@ -13,13 +13,16 @@
   };
   const STATES = Object.keys(STATE_META);
 
-  let app, kpisEl, alertEl, chipsEl, toastEl, gridEl, tbodyEl, detailEl, logEl;
+  let app, kpisEl, alertEl, chipsEl, toastEl, gridEl, tbodyEl, detailEl, recentRunsEl, logEl;
   let searchInput, stateSelect, eqNsInput, eqKeyInput, autoChk;
   let activeNs = localStorage.getItem('pylon.gpt_worker.ns') || '';
   let allJobs = [];
   let runLogRuns = [];
+  let allRecentRuns = [];
+  let allWorkerLogEvents = [];
   let runLogEventsByJob = new Map();
   let runLogRunByJob = new Map();
+  let logViewMode = 'job'; // 'job' | 'all'
   let selectedJobId = null;
   let autoTimer = null;
 
@@ -94,21 +97,60 @@
   async function loadRunLogs() {
     runLogEventsByJob = new Map();
     runLogRunByJob = new Map();
+    allWorkerLogEvents = [];
     try {
-      const lr = await apiApp(RUN_LOG_APP, 'list_runs', { app: APP_ID, limit: 20 });
-      runLogRuns = lr.runs || [];
+      const [lrWorker, lrAll] = await Promise.all([
+        apiApp(RUN_LOG_APP, 'list_runs', { app: APP_ID, limit: 20 }),
+        apiApp(RUN_LOG_APP, 'list_runs', { limit: 15 }),
+      ]);
+      runLogRuns = lrWorker.runs || [];
+      allRecentRuns = lrAll.runs || [];
       for (const r of runLogRuns.slice(0, 8)) {
         const offset = Math.max(0, Number(r.total_events || 0) - 200);
         const det = await apiApp(RUN_LOG_APP, 'get_run', { run_id: r.run_id, offset, limit: 200 });
         for (const ev of det.events || []) {
-          if (!ev.item_id) continue;
-          if (!runLogEventsByJob.has(ev.item_id)) runLogEventsByJob.set(ev.item_id, []);
-          runLogEventsByJob.get(ev.item_id).push(ev);
-          runLogRunByJob.set(ev.item_id, r.run_id);
+          allWorkerLogEvents.push(ev);
+          const keys = new Set([ev.item_id, ev?.data?.item_key].filter(Boolean));
+          for (const k of keys) {
+            if (!runLogEventsByJob.has(k)) runLogEventsByJob.set(k, []);
+            runLogEventsByJob.get(k).push(ev);
+            runLogRunByJob.set(k, r.run_id);
+          }
         }
       }
+      allWorkerLogEvents.sort((a, b) => (b.seq || 0) - (a.seq || 0));
     } catch (_) {
       // Run Log may be unavailable or empty; degrade gracefully.
+    }
+  }
+
+  function renderRecentRuns() {
+    if (!recentRunsEl) return;
+    recentRunsEl.replaceChildren();
+    if (!allRecentRuns.length) {
+      recentRunsEl.append(el('div', 'No Run Logs recorded yet.', 'gw-item-sub'));
+      return;
+    }
+    for (const r of allRecentRuns) {
+      const card = el('div', null, 'gw-tl-item');
+      const top = el('div', null, 'gw-tl-top');
+      const left = el('div', null, 'gw-actions');
+      left.append(
+        el('span', r.app || 'generic', 'gw-pill ready'),
+        el('span', r.run_id, 'gw-tl-kind'),
+      );
+      const right = el('div', null, 'gw-actions');
+      right.append(
+        el('span', `${r.total_events || 0} events · ${r.updated_at ? new Date(r.updated_at).toLocaleString() : ''}`, 'gw-tl-time'),
+      );
+      const openLink = el('a', 'Open ↗', 'gw-link');
+      openLink.href = runLogHref(r.run_id);
+      openLink.target = '_blank';
+      openLink.rel = 'noopener';
+      right.append(openLink);
+      top.append(left, right);
+      card.append(top);
+      recentRunsEl.append(card);
     }
   }
 
@@ -232,12 +274,19 @@
     }
 
     // Linked Run Log timeline
-    const events = runLogEventsByJob.get(job.id) || [];
+    const jobEvents = runLogEventsByJob.get(job.id) || runLogEventsByJob.get(job.item_key) || [];
+    const shownEvents = logViewMode === 'all' ? allWorkerLogEvents : [...jobEvents].reverse();
     const linkedRunId = runLogRunByJob.get(job.id) || runLogRuns[0]?.run_id || '';
     const secHead = el('div', null, 'gw-section-head');
-    secHead.append(el('h4', `Run Log History (${events.length})`, 'gw-section-title'));
+    secHead.append(el('h4', `Run Log History`, 'gw-section-title'));
     const secActs = el('div', null, 'gw-actions');
-    secActs.append(btn('↻ Sync & Refresh Log', () => syncLog()));
+    const bJob = el('button', `This Job (${jobEvents.length})`, 'gw-chip' + (logViewMode === 'job' ? ' active' : ''));
+    bJob.type = 'button';
+    bJob.onclick = () => { logViewMode = 'job'; renderDetail(job); };
+    const bAll = el('button', `All Worker (${allWorkerLogEvents.length})`, 'gw-chip' + (logViewMode === 'all' ? ' active' : ''));
+    bAll.type = 'button';
+    bAll.onclick = () => { logViewMode = 'all'; renderDetail(job); };
+    secActs.append(bJob, bAll, btn('↻ Sync & Refresh', () => syncLog()));
     if (linkedRunId) {
       const openLink = el('a', 'Open in Run Log ↗', 'gw-link');
       openLink.href = runLogHref(linkedRunId);
@@ -249,10 +298,10 @@
     detailEl.append(secHead);
 
     const tl = el('div', null, 'gw-timeline');
-    if (!events.length) {
-      tl.append(el('div', 'No synced Run Log events for this job yet. Click "Sync to Run Log" above to drain queued audit events.', 'gw-item-sub'));
+    if (!shownEvents.length) {
+      tl.append(el('div', 'No synced Run Log events yet. Click "Sync & Refresh" to drain queued audit events.', 'gw-item-sub'));
     } else {
-      for (const ev of [...events].reverse()) {
+      for (const ev of shownEvents) {
         const card = el('div', null, 'gw-tl-item');
         const top = el('div', null, 'gw-tl-top');
         const left = el('div', null, 'gw-actions');
@@ -338,6 +387,7 @@
       }
       renderTable();
       renderDetail(allJobs.find((x) => x.id === selectedJobId) || null);
+      renderRecentRuns();
       tell(`Showing ${allJobs.length} job(s)${activeNs ? ` in "${activeNs}"` : ' across all namespaces'} · synced with Run Log · ${new Date().toLocaleTimeString()}`, 'ok');
     } catch (e) {
       tell('Failed to load queue: ' + e.message, 'err');
@@ -478,6 +528,12 @@
     detailEl.style.display = 'none';
     gridEl.append(wrap, detailEl);
 
+    const runsBox = el('details', null, 'gw-details-box');
+    runsBox.open = true;
+    runsBox.append(el('summary', 'Recent Run Logs (All Apps — GPT Worker, Music, etc.)'));
+    recentRunsEl = el('div', null, 'gw-details-body');
+    runsBox.append(recentRunsEl);
+
     const toolsBox = el('details', null, 'gw-details-box');
     toolsBox.append(el('summary', 'Manual Actions & Raw Output (Enqueue / Debug Log)'));
     const toolsBody = el('div', null, 'gw-details-body');
@@ -489,7 +545,7 @@
     toolsBody.append(eqBar, logEl);
     toolsBox.append(toolsBody);
 
-    root.append(hero, kpisEl, alertEl, toolbar, toastEl, gridEl, toolsBox);
+    root.append(hero, kpisEl, alertEl, toolbar, toastEl, gridEl, runsBox, toolsBox);
     host.append(root);
     void refresh();
   }
