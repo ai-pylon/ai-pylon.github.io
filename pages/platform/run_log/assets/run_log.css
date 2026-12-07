@@ -1,0 +1,36 @@
+.rl-main { padding: 16px; display: grid; grid-template-columns: 300px 1fr; gap: 16px; max-width: 1360px; }
+@media (max-width: 900px) { .rl-main { grid-template-columns: 1fr; } }
+.rl-col { display: flex; flex-direction: column; gap: 10px; min-width: 0; }
+.rl-bar { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.rl-input {
+  padding: 6px 10px; border-radius: 6px; border: 1px solid var(--border, #334155);
+  background: var(--surface, #111827); color: var(--text, #e2e8f0); font-size: 13px;
+}
+.rl-status { font-size: 13px; color: var(--muted, #94a3b8); }
+.rl-runs { display: flex; flex-direction: column; gap: 6px; max-height: 70vh; overflow: auto; }
+.rl-run {
+  padding: 10px; border-radius: 8px; border: 1px solid var(--border, #334155);
+  background: rgba(255,255,255,0.02); cursor: pointer; display: flex; flex-direction: column; gap: 4px;
+}
+.rl-run.active { border-color: #3b82f6; background: rgba(59,130,246,0.12); }
+.rl-run-id { font-weight: 600; font-size: 13px; word-break: break-all; }
+.rl-run-meta { font-size: 11px; color: var(--muted, #94a3b8); display: flex; gap: 8px; flex-wrap: wrap; }
+.rl-cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: 10px; }
+.rl-card {
+  padding: 10px 12px; border-radius: 8px; border: 1px solid var(--border, #334155);
+  background: rgba(255,255,255,0.03);
+}
+.rl-card-label { font-size: 11px; text-transform: uppercase; color: var(--muted, #94a3b8); }
+.rl-card-val { font-size: 16px; font-weight: 700; margin-top: 4px; word-break: break-word; }
+.rl-table-wrap { overflow-x: auto; border: 1px solid var(--border, #334155); border-radius: 8px; }
+.rl-table { width: 100%; border-collapse: collapse; font-size: 12.5px; }
+.rl-table th, .rl-table td { padding: 7px 10px; border-bottom: 1px solid var(--border, #1e293b); text-align: left; vertical-align: top; }
+.rl-table th { font-size: 11px; text-transform: uppercase; color: var(--muted, #94a3b8); }
+.rl-pill { display: inline-block; padding: 2px 7px; border-radius: 999px; font-size: 11px; font-weight: 600; background: #334155; color: #e2e8f0; }
+.rl-pill.ok { background: #14532d; color: #86efac; }
+.rl-pill.err { background: #7f1d1d; color: #fca5a5; }
+.rl-mono { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 11.5px; word-break: break-all; }
+.rl-log {
+  margin: 0; padding: 10px 12px; border-radius: 8px; border: 1px solid var(--border, #334155);
+  background: rgba(0,0,0,0.25); font-size: 12px; max-height: 180px; overflow: auto; white-space: pre-wrap;
+}

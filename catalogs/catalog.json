@@ -1,7 +1,7 @@
 {
   "schema_version": 1,
-  "count": 122,
-  "page_count": 108,
+  "count": 124,
+  "page_count": 110,
   "apps": [
     {
       "id": "ai/kiro_doctor",
@@ -1859,6 +1859,26 @@
       ]
     },
     {
+      "id": "platform/gpt_worker",
+      "group": "platform",
+      "name": "gpt_worker",
+      "title": "GPT Worker",
+      "category": "platform/automation",
+      "description": "Transactional caller-scoped workflow queue with fenced research and archive leases, explicit reconciliation and Run Log export.",
+      "tags": [],
+      "workspace": {
+        "role": "infra"
+      },
+      "api": "/v1/apps/platform/gpt_worker",
+      "has_api": true,
+      "page": "/pages/platform/gpt_worker/",
+      "has_page": true,
+      "needs_apps": [
+        "platform/work_runner",
+        "platform/run_log"
+      ]
+    },
+    {
       "id": "platform/home",
       "group": "platform",
       "name": "home",
@@ -2091,6 +2111,31 @@
       "page": "/pages/platform/router/",
       "has_page": true,
       "needs_apps": []
+    },
+    {
+      "id": "platform/run_log",
+      "group": "platform",
+      "name": "run_log",
+      "title": "Run Log",
+      "category": "platform/observability",
+      "description": "Domain-agnostic append-only run event log for batch workflows (music, movie, book, etc.): idempotent append_events with server sequence/timestamps, get_run progress/failure/last-verified summary, list_runs, and export_jsonl to VFS/Drive.",
+      "tags": [
+        "logging",
+        "runs",
+        "events",
+        "jsonl",
+        "audit"
+      ],
+      "workspace": {
+        "role": "infra"
+      },
+      "api": "/v1/apps/platform/run_log",
+      "has_api": true,
+      "page": "/pages/platform/run_log/",
+      "has_page": true,
+      "needs_apps": [
+        "file/vfs"
+      ]
     },
     {
       "id": "platform/settings",

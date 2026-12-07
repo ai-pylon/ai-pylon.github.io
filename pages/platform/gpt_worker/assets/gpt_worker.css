@@ -1,0 +1,29 @@
+.gw-main { padding: 16px; display: flex; flex-direction: column; gap: 14px; max-width: 1200px; }
+.gw-bar { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.gw-input, .gw-select {
+  padding: 6px 10px; border-radius: 6px; border: 1px solid var(--border, #334155);
+  background: var(--surface, #111827); color: var(--text, #e2e8f0); font-size: 13px;
+}
+.gw-status { font-size: 13px; color: var(--muted, #94a3b8); }
+.gw-cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(130px, 1fr)); gap: 10px; }
+.gw-card {
+  padding: 10px 12px; border-radius: 8px; border: 1px solid var(--border, #334155);
+  background: var(--surface-2, rgba(255,255,255,0.03)); display: flex; flex-direction: column; gap: 4px;
+}
+.gw-card-label { font-size: 11px; text-transform: uppercase; letter-spacing: .04em; color: var(--muted, #94a3b8); }
+.gw-card-val { font-size: 20px; font-weight: 700; }
+.gw-table-wrap { overflow-x: auto; border: 1px solid var(--border, #334155); border-radius: 8px; }
+.gw-table { width: 100%; border-collapse: collapse; font-size: 13px; }
+.gw-table th, .gw-table td { padding: 8px 10px; border-bottom: 1px solid var(--border, #1e293b); text-align: left; vertical-align: top; }
+.gw-table th { font-size: 11px; text-transform: uppercase; color: var(--muted, #94a3b8); background: rgba(255,255,255,0.02); }
+.gw-pill { display: inline-block; padding: 2px 8px; border-radius: 999px; font-size: 11px; font-weight: 600; background: #334155; color: #e2e8f0; }
+.gw-pill.done { background: #14532d; color: #86efac; }
+.gw-pill.ready { background: #1e3a8a; color: #93c5fd; }
+.gw-pill.archive_hold, .gw-pill.failed { background: #7f1d1d; color: #fca5a5; }
+.gw-pill.research_claimed, .gw-pill.archive_claimed { background: #713f12; color: #fde047; }
+.gw-mono { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12px; word-break: break-all; }
+.gw-log {
+  margin: 0; padding: 10px 12px; border-radius: 8px; border: 1px solid var(--border, #334155);
+  background: rgba(0,0,0,0.25); font-size: 12px; max-height: 220px; overflow: auto; white-space: pre-wrap;
+}
+.gw-actions { display: flex; gap: 6px; flex-wrap: wrap; }
