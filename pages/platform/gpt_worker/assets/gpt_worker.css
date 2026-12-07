@@ -222,3 +222,16 @@
 
 .gw-browser-handoff { display:flex; flex-wrap:wrap; align-items:center; gap:6px; padding-top:5px; }
 .gw-browser-handoff .btn { padding:3px 7px; font-size:.74rem; width:auto; }
+
+/* Actual live lane status, above the detailed queues. */
+.gw-live-lanes { padding:10px 14px; border:1px solid var(--border-light,#cbd5e1); border-radius:10px; }
+.gw-live-lanes h3 { margin:0 0 8px; font-size:1rem; }
+.gw-lane-list { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:8px; }
+.gw-lane-card { border:1px solid var(--border-light,#cbd5e1); border-radius:8px; padding:8px; display:grid; grid-template-columns:1fr auto; align-items:center; gap:5px; min-width:0; }
+.gw-lane-name { font-weight:600; font-size:.85rem; }
+.gw-lane-badge { font-size:.78rem; padding:2px 7px; border-radius:9px; background:#e2e8f0; color:#334155; }
+.gw-lane-card.active .gw-lane-badge { background:#dcfce7; color:#166534; }
+.gw-lane-card.hold .gw-lane-badge { background:#fef3c7; color:#92400e; }
+.gw-lane-card.wait .gw-lane-badge { background:#dbeafe; color:#1e40af; }
+.gw-lane-detail { grid-column:1/-1; font-size:.76rem; overflow-wrap:anywhere; opacity:.83; }
+@media(max-width:600px) { .gw-lane-list { grid-template-columns:1fr; } }

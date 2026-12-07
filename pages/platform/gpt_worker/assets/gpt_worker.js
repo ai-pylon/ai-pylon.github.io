@@ -30,6 +30,7 @@
   let autoTimer = null;
   let browserQueueBody, browserQueueUpdated, browserQueueBusy = false;
   let lastBrowserQueueRows = null;
+  let liveLanesEl, browserLane, workerLane, laneBusy = false, lastLaneKey = '';
   const requestStates = {
     pending: '대기', not_attempted: '대기', permit_active: '요청 준비', receipt_missing: '확인 필요',
     submitted: '전송됨', opened: '열림', result: '결과 있음', no_result: '결과 없음',
@@ -232,12 +233,84 @@
     }
   }
 
+  function liveLaneRows(browser, worker, now = Date.now()) {
+    const fresh = sample => sample && !sample.error && now - sample.at <= 20000;
+    const state = (title, active, wait, hold, opts = {}) => {
+      const label = active ? opts.active || '진행 중' : hold ? opts.hold || '확인 필요' : wait ? '대기 중' : '작업 없음';
+      const tone = active ? 'active' : hold ? 'hold' : wait ? 'wait' : 'idle';
+      return [title, label, tone, opts.detail || [active && ('진행 ' + active),
+        wait && ('대기 ' + wait), hold && ((opts.hold || '확인 필요') + ' ' + hold)].filter(Boolean).join(' · ') ||
+        '진행 중인 항목 없음'];
+    };
+    const names = ['브라우저 요청', '원본·판본 검토', 'Pylon 보관'];
+    const lanes = names.map(n => [n, '상태 확인 중', 'unknown', '현재 상태를 확인하지 못했습니다.']);
+    if (fresh(browser)) {
+      let sent = 0, permit = 0, wait = 0, hold = 0;
+      for (const row of browser.rows) {
+        const age = now - Number(row.submitted_ms || row.updated_ms || 0);
+        const permitAge = now - Number(row.permit_ms || row.updated_ms || 0);
+        if (row.state === 'submitted' && age >= 0 && age <= 120000) sent++;
+        else if (row.state === 'permit_active' && permitAge >= 0 && permitAge <= 10000) permit++;
+        else if (['verification_wait','blocked','receipt_missing','opened','submitted'].includes(row.state)) hold++;
+        else if (['pending','not_attempted','permit_active'].includes(row.state)) wait++;
+      }
+      lanes[0] = state(names[0], sent + permit, wait, hold, {
+        active: sent ? '진행 중' : '요청 준비',
+        detail: [sent && ('결과 수신 중 ' + sent), permit && ('요청 준비 ' + permit),
+          wait && ('대기 ' + wait), hold && ('확인 필요 ' + hold)].filter(Boolean).join(' · ')
+      });
+    }
+    if (fresh(worker)) {
+      const count = name => Math.max(0, Number(worker.counts[name]) || 0);
+      const active = count('verification_running') + count('research_claimed');
+      const wait = count('verification_pending') + count('research_pending');
+      const review = count('verification_review');
+      lanes[1] = state(names[1], active, wait + review, 0, {detail: [
+        active && ('조사·점검 ' + active), wait && ('시작 대기 ' + wait), review && ('판본·표지 대기 ' + review),
+      ].filter(Boolean).join(' · ')});
+      lanes[2] = state(names[2], count('archive_claimed'), count('ready'), count('archive_hold'), {hold:'보류'});
+    }
+    return lanes;
+  }
+
+  function renderLiveLanes() {
+    if (!liveLanesEl) return;
+    const lanes = liveLaneRows(browserLane, workerLane);
+    const key = JSON.stringify(lanes);
+    if (key === lastLaneKey) return;
+    lastLaneKey = key;
+    const grid = el('div', null, 'gw-lane-list');
+    for (const [name, state, tone, detail] of lanes) {
+      const card = el('div', null, 'gw-lane-card ' + tone);
+      card.append(el('div', name, 'gw-lane-name'), el('strong', state, 'gw-lane-badge'),
+        el('div', detail, 'gw-lane-detail'));
+      grid.append(card);
+    }
+    liveLanesEl.replaceChildren(el('h3', '현재 큐 상태'), grid);
+  }
+
+  async function refreshLiveJobCounts() {
+    if (laneBusy || document.hidden) return;
+    laneBusy = true;
+    try {
+      const status = await api('status', {all_owners:true});
+      workerLane = {at: Date.now(), counts: status.counts || {}};
+    } catch (_) {
+      workerLane = {error:true};
+    } finally {
+      laneBusy = false;
+      renderLiveLanes();
+    }
+  }
+
   async function refreshBrowserQueue() {
     if (!browserQueueBody || browserQueueBusy || document.hidden) return;
     browserQueueBusy = true;
     try {
       const data = await api('browser_queue', { all_owners: true });
       const groups = data.batches || [];
+      browserLane = {at: Date.now(), rows: groups.flatMap(group => group.rows || [])};
+      renderLiveLanes();
       browserQueueUpdated.textContent = '5초마다 갱신 · ' + new Date(data.as_of_ms).toLocaleTimeString('ko-KR', {timeZone:'Asia/Seoul'}) + ' KST';
       const snapshot = JSON.stringify(groups);
       if (snapshot === lastBrowserQueueRows) return;
@@ -334,6 +407,8 @@
       for (const col of browserQueueBody.querySelectorAll('.gw-browser-column')) col.querySelector('.gw-browser-list').scrollTop = col.savedScroll;
 
     } catch (e) {
+      browserLane = {error:true};
+      renderLiveLanes();
       browserQueueUpdated.textContent = '브라우저 요청 목록을 불러오지 못했습니다: ' + e.message;
     } finally {
       browserQueueBusy = false;
@@ -344,7 +419,7 @@
     kpisEl.replaceChildren();
     const c = (k) => Number(counts?.[k] || 0);
     const total = Object.values(counts || {}).reduce((a, b) => a + Number(b || 0), 0);
-    const inProg = c('research_pending') + c('research_claimed') + c('archive_claimed');
+    const inProg = c('research_claimed') + c('verification_running') + c('archive_claimed');
     const ready = c('ready');
     const done = c('done');
     const attention = c('archive_hold') + c('failed');
@@ -353,7 +428,7 @@
     const cards = [
       { label: 'Total Jobs', val: total, hint: `Archive limit: ${cap ?? 1} / namespace`, cls: '' },
       { label: 'Completed', val: done, hint: total ? `${Math.round((done / total) * 100)}% finished` : 'No jobs yet', cls: done ? 'ok' : '' },
-      { label: 'In Progress', val: inProg, hint: `${c('research_pending')} queued · ${c('research_claimed')} researching · ${c('archive_claimed')} archiving`, cls: inProg ? 'warn' : '' },
+      { label: 'In Progress', val: inProg, hint: [c('research_claimed') + ' researching', c('verification_running') + ' checking originals', c('archive_claimed') + ' archiving'].join(' · '), cls: inProg ? 'warn' : '' },
       { label: 'Ready to Archive', val: ready, hint: 'Verified & waiting for archive lane', cls: '' },
       { label: 'Run Log Events', val: totalLogEvents, hint: `${runLogRuns.length} synced worker run(s)`, cls: totalLogEvents ? 'ok' : '' },
       { label: 'Needs Attention', val: attention, hint: `${c('archive_hold')} archive hold · ${c('failed')} failed`, cls: attention ? 'err' : '' },
@@ -674,7 +749,7 @@
     openRl.rel = 'noopener';
     openRl.style.textDecoration = 'none';
     hRight.append(
-      btn('↻ Refresh', refresh, true),
+      btn('↻ Refresh', () => { void refresh(); void refreshBrowserQueue(); void refreshLiveJobCounts(); }, true),
       btn('Sync to Run Log', syncLog),
       btn('Test Work Runner', verifyRunner),
       openRl,
@@ -737,12 +812,20 @@
     const jobBox = el('section', null, 'gw-browser-panel gw-job-panel');
     jobBox.append(el('h3','실시간 작업 큐'),el('p','5초마다 갱신 · 브라우저 결과와 별도로 추적 · 각 영역 최근 100건','gw-item-sub'),
       alertEl,toolbar,toastEl,gridEl);
-    root.append(hero,browserBox,jobBox,kpisEl,runsBox,toolsBox);
-    void refreshBrowserQueue();
-    setInterval(() => void refreshBrowserQueue(), 5000);
-    setInterval(() => void refreshJobColumns(),5000);
-    document.addEventListener('visibilitychange', () => { void refreshBrowserQueue(); void refreshJobColumns(); });
+    liveLanesEl = el('section', null, 'gw-live-lanes');
+    liveLanesEl.setAttribute('role', 'status');
+    liveLanesEl.setAttribute('aria-live', 'polite');
+    root.append(hero,liveLanesEl,browserBox,jobBox,kpisEl,runsBox,toolsBox);
     host.append(root);
+    const refreshLive = () => {
+      renderLiveLanes();
+      void refreshBrowserQueue();
+      void refreshLiveJobCounts();
+      void refreshJobColumns();
+    };
+    refreshLive();
+    setInterval(refreshLive, 5000);
+    document.addEventListener('visibilitychange', refreshLive);
     void refresh();
   }
 
