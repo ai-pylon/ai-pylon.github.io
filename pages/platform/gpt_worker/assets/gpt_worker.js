@@ -161,6 +161,46 @@
     }
   }
 
+  async function openBrowserResult(batch,row,opener) {
+    const dlg = el('dialog',null,'gw-result-dialog');
+    dlg.setAttribute('aria-labelledby','gw-result-title');
+    const heading = el('h3',row.label);
+    heading.id = 'gw-result-title';
+    const bar = el('div',null,'gw-browser-card-top');
+    bar.append(heading,btn('닫기',() => dlg.close()));
+    const body = el('div','결과 불러오는 중…','gw-result-body');
+    dlg.append(bar,body);
+    dlg.addEventListener('close',() => { dlg.remove(); if (opener?.isConnected) opener.focus(); },{once:true});
+    document.body.append(dlg);
+    dlg.showModal();
+    try {
+      if (!row.has_capture) {
+        body.textContent = '이 URL에 저장된 결과 캡처가 없습니다.';
+        return;
+      }
+      const result = await api('browser_result_get',{evidence_ref:batch,job_id:row.item,all_owners:true});
+      if (!dlg.open) return;
+      body.replaceChildren();
+      if (!result.has_capture) { body.textContent = '이 URL에 저장된 결과 캡처가 없습니다.'; return; }
+      const when = new Date(result.captured_ms).toLocaleString('ko-KR',{timeZone:'Asia/Seoul'});
+      body.append(el('p',`캡처 ${when} KST · 공개 결과 링크만 표시합니다. 전체 페이지 원본은 아닙니다.`,'gw-item-sub'));
+      const list = el('ol');
+      for (const v of result.results || []) {
+        const item = el('li'), link = el('a',v.title,'gw-link');
+        try { if (new URL(v.url).protocol === 'https:') link.href = v.url; } catch (_) {}
+        link.target='_blank'; link.rel='noopener noreferrer';
+        item.append(link); list.append(item);
+      }
+      if (!(result.results || []).length) body.append(el('p','캡처할 공개 결과 링크가 없었습니다.'));
+      else body.append(list);
+      const raw = el('details',null,'gw-details-box');
+      raw.append(el('summary','정리된 HTML 소스'),el('pre',result.html || '', 'gw-result-source'));
+      body.append(raw);
+    } catch (err) {
+      if (dlg.open) body.textContent = '결과를 불러오지 못했습니다: ' + err.message;
+    }
+  }
+
   async function refreshBrowserQueue() {
     if (!browserQueueBody || browserQueueBusy || document.hidden) return;
     browserQueueBusy = true;
@@ -219,6 +259,11 @@
             if (row.observed_ms) dates.push((isDone(row) ? '완료 확인 ' : '상태 확인 ') + displayTime(row.observed_ms));
             else if (isDone(row)) dates.push('완료 시각 기록 없음');
             wrap.append(top,link,el('div',dates.join(' · '),'gw-browser-dates'));
+            if (isDone(row)) {
+              const view = btn(row.has_capture ? '결과 보기' : '캡처 없음',() => void openBrowserResult(b.evidence_ref,row,view));
+              view.classList.add('gw-capture-button');
+              wrap.append(view);
+            }
             list.append(wrap);
           }
           col.append(list);

@@ -204,3 +204,11 @@
 .gw-browser-card-top .gw-browser-label { overflow-wrap:anywhere; }
 .gw-browser-dates { font-size:.75rem; margin-top:4px; opacity:.78; overflow-wrap:anywhere; }
 @media(max-width:670px) { .gw-browser-columns { grid-template-columns:minmax(0,1fr); } }
+
+.gw-capture-button { margin-top:6px; }
+.gw-result-dialog { width:min(720px,calc(100% - 24px)); color:var(--text-color,#1f2937); background:var(--surface-color,#fff); border:1px solid var(--border-color,#475569); border-radius:12px; padding:14px; overflow:auto; }
+.gw-result-dialog::backdrop { background:#0f172a99; }
+.gw-result-dialog h3 { margin:0; }
+.gw-result-body { overflow-wrap:anywhere; }
+.gw-result-body li { margin:.35rem 0; }
+.gw-result-source { background:#17212c; color:#f1f5f9; padding:.75rem; white-space:pre-wrap; overflow-wrap:anywhere; }
