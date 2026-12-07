@@ -1,7 +1,7 @@
 {
   "schema_version": 1,
-  "count": 124,
-  "page_count": 110,
+  "count": 125,
+  "page_count": 111,
   "apps": [
     {
       "id": "ai/kiro_doctor",
@@ -1485,7 +1485,7 @@
       "page": "/pages/personal/web-youtube/",
       "has_page": true,
       "needs_apps": [
-        "file/vfs",
+        "personal/google_vm",
         "platform/work_runner",
         "personal/web_archive",
         "platform/downloader"
@@ -2370,6 +2370,28 @@
         "analytics/report",
         "platform/knowhow_manager"
       ]
+    },
+    {
+      "id": "sync/bundle_sync",
+      "group": "sync",
+      "name": "bundle_sync",
+      "title": "Bundle Sync",
+      "category": "sync/bundle",
+      "description": "Offline and air-gapped code sync via git bundle (core repos only, boundary-guarded, zero data leakage) plus clean initial bootstrap zip builder.",
+      "tags": [
+        "sync",
+        "git",
+        "bundle",
+        "offline"
+      ],
+      "workspace": {
+        "role": "infra"
+      },
+      "api": "/v1/apps/sync/bundle_sync",
+      "has_api": true,
+      "page": "/pages/sync/bundle_sync/",
+      "has_page": true,
+      "needs_apps": []
     },
     {
       "id": "sync/drive_sync",
