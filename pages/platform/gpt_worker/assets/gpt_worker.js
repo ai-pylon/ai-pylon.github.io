@@ -5,7 +5,7 @@
     'research_pending', 'research_claimed', 'ready',
     'archive_claimed', 'archive_hold', 'done', 'failed',
   ];
-  let app, statusEl, cardsEl, tbodyEl, logEl, nsInput, stateSelect, keyInput;
+  let app, statusEl, cardsEl, nsChipsEl, tbodyEl, logEl, nsInput, stateSelect, keyInput;
 
   const el = (tag, text, cls) => {
     const n = document.createElement(tag);
@@ -42,12 +42,25 @@
     }
   }
 
+  function renderNamespaces(namespaces) {
+    nsChipsEl.replaceChildren();
+    const cur = (nsInput.value || '').trim();
+    const mk = (label, val) => {
+      const b = btn(label, () => { nsInput.value = val; void refresh(); }, cur === val);
+      return b;
+    };
+    nsChipsEl.append(mk('All namespaces', ''));
+    for (const item of namespaces || []) {
+      nsChipsEl.append(mk(`${item.namespace} (${item.count})`, item.namespace));
+    }
+  }
+
   function renderJobs(jobs) {
     tbodyEl.replaceChildren();
     if (!jobs.length) {
       const tr = el('tr');
-      const td = el('td', 'No jobs in this namespace.', 'gw-status');
-      td.colSpan = 8;
+      const td = el('td', 'No jobs found.', 'gw-status');
+      td.colSpan = 9;
       tr.append(td);
       tbodyEl.append(tr);
       return;
@@ -55,13 +68,14 @@
     for (const j of jobs) {
       const tr = el('tr');
       tr.append(
-        el('td', j.id, 'gw-mono'),
+        el('td', j.namespace || '—', 'gw-mono'),
         el('td', j.item_key, 'gw-mono'),
         (() => { const td = el('td'); td.append(el('span', j.state, 'gw-pill ' + j.state)); return td; })(),
         el('td', `${j.attempts} / f${j.fence}`),
         el('td', j.evidence_ref || '—', 'gw-mono'),
         el('td', j.result_ref || '—', 'gw-mono'),
         el('td', j.reason || '—'),
+        el('td', j.id, 'gw-mono'),
         (() => {
           const td = el('td');
           td.append(el('div', fmtTs(j.updated), 'gw-status'));
@@ -82,21 +96,18 @@
 
   async function refresh() {
     const ns = (nsInput.value || '').trim();
-    if (ns) localStorage.setItem('pylon.gpt_worker.ns', ns);
+    localStorage.setItem('pylon.gpt_worker.ns', ns);
     tell('Loading GPT Worker queue…');
     try {
-      const st = await api('status');
+      const st = await api('status', { all_owners: true });
       renderCounts(st.counts || {}, st.archive_capacity_per_namespace);
-      if (ns) {
-        const args = { namespace: ns, limit: 100 };
-        if (stateSelect.value) args.state = stateSelect.value;
-        const ls = await api('list_jobs', args);
-        renderJobs(ls.jobs || []);
-        tell(`Loaded ${(ls.jobs || []).length} job(s) in namespace "${ns}".`);
-      } else {
-        renderJobs([]);
-        tell('Queue summary loaded. Enter a namespace to list jobs.');
-      }
+      renderNamespaces(st.namespaces || []);
+      const args = { all_owners: true, limit: 100 };
+      if (ns) args.namespace = ns;
+      if (stateSelect.value) args.state = stateSelect.value;
+      const ls = await api('list_jobs', args);
+      renderJobs(ls.jobs || []);
+      tell(`Loaded ${(ls.jobs || []).length} job(s)${ns ? ` in namespace "${ns}"` : ' across all namespaces'}.`);
     } catch (e) {
       tell('Load failed: ' + e.message);
       logEl.textContent = e.message;
@@ -159,8 +170,8 @@
 
     const bar = el('div', null, 'gw-bar');
     nsInput = el('input', null, 'gw-input');
-    nsInput.placeholder = 'namespace (e.g. music)';
-    nsInput.value = localStorage.getItem('pylon.gpt_worker.ns') || 'music';
+    nsInput.placeholder = 'All namespaces (or filter…)';
+    nsInput.value = localStorage.getItem('pylon.gpt_worker.ns') || '';
     stateSelect = el('select', null, 'gw-select');
     stateSelect.append(el('option', 'All states'));
     stateSelect.firstChild.value = '';
@@ -184,13 +195,14 @@
     eqBar.append(keyInput, btn('Enqueue Item', enqueueItem));
 
     statusEl = el('div', 'Loading…', 'gw-status');
+    nsChipsEl = el('div', null, 'gw-bar');
     cardsEl = el('div', null, 'gw-cards');
 
     const wrap = el('div', null, 'gw-table-wrap');
     const table = el('table', null, 'gw-table');
     const thead = el('thead');
     const htr = el('tr');
-    for (const h of ['Job ID', 'Item Key', 'State', 'Attempts / Fence', 'Evidence Ref', 'Result Ref', 'Reason', 'Updated / Actions']) {
+    for (const h of ['Namespace', 'Item Key', 'State', 'Attempts / Fence', 'Evidence Ref', 'Result Ref', 'Reason', 'Job ID', 'Updated / Actions']) {
       htr.append(el('th', h));
     }
     thead.append(htr);
@@ -199,7 +211,7 @@
     wrap.append(table);
 
     logEl = el('pre', '', 'gw-log');
-    root.append(bar, eqBar, statusEl, cardsEl, wrap, logEl);
+    root.append(bar, eqBar, statusEl, nsChipsEl, cardsEl, wrap, logEl);
     host.append(root);
     void refresh();
   }
