@@ -235,3 +235,8 @@
 .gw-lane-card.wait .gw-lane-badge { background:#dbeafe; color:#1e40af; }
 .gw-lane-detail { grid-column:1/-1; font-size:.76rem; overflow-wrap:anywhere; opacity:.83; }
 @media(max-width:600px) { .gw-lane-list { grid-template-columns:1fr; } }
+
+.gw-lane-intro { margin:0 0 9px; font-size:.78rem; opacity:.78; }
+.gw-lane-activity { grid-column:1/-1; border-top:1px solid var(--border-light,#cbd5e1); padding-top:5px; display:grid; gap:4px; }
+.gw-lane-recent { font-size:.76rem; overflow-wrap:anywhere; font-weight:600; }
+.gw-lane-note { font-size:.70rem; opacity:.68; overflow-wrap:anywhere; }

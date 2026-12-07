@@ -273,28 +273,85 @@
     return lanes;
   }
 
+  function laneActivityLines(browser, worker, now = Date.now()) {
+    const fmt = new Intl.DateTimeFormat('ko-KR', {timeZone:'Asia/Seoul',hour:'2-digit',minute:'2-digit',second:'2-digit',hour12:false});
+    const clock = ms => fmt.format(ms) + ' KST';
+    const sampleFresh = v => v && !v.error && now - v.at <= 20000;
+    const recent = (what, ms, name) => ms > 0 ? what + ' ' + clock(ms) + (name ? ' · ' + name : '') : '';
+    const rows = browser?.rows || [];
+    const nameByItem = new Map(rows.map(r => [r.item, r.label]));
+    const byTimestamp = (a, b) => b.ms - a.ms;
+    const newest = (list) => [...list].sort(byTimestamp)[0];
+    const browserDone = newest(rows.filter(r => ['result','no_result'].includes(r.state) && r.observed_ms)
+      .map(r => ({ms:r.observed_ms,name:r.label})));
+    const liveSearch = newest(rows.filter(r => ['submitted','permit_active'].includes(r.state))
+      .map(r => ({ms:r.state==='submitted' ? r.submitted_ms : r.permit_ms,name:r.label,state:r.state}))
+      .filter(r => r.ms>0 && now-r.ms>=0 && now-r.ms<=(r.state==='submitted'?120000:10000)));
+    const jobName = j => nameByItem.get(String(j.item_key || '').split('/').pop()) || (j.id ? 'Job #' + j.id.slice(0, 8) : '');
+    const latestJob = (jobs, allowed) => newest((jobs || []).filter(j => allowed(j.state,j))
+      .map(j => ({ms:Number(j.updated) * 1000,name:jobName(j)})));
+    const verify = latestJob(worker?.verification, (st,j) => st==='done' && String(j.result_ref || '').startsWith('archive-job/'));
+    const archive = latestJob(worker?.archives, st => st==='done');
+    const activeArchive = latestJob(worker?.activeArchive, st => st==='archive_claimed');
+    const activeVerify = latestJob(worker?.activeVerify, st => st==='verification_running');
+    return [
+      !sampleFresh(browser) ? [] : [
+        liveSearch && recent(liveSearch.state==='submitted'?'현재 검색':'현재 요청 준비',liveSearch.ms,liveSearch.name),
+        browserDone && recent('최근 검색 종료',browserDone.ms,browserDone.name),
+        '표시 중인 회차 합계 · Google 요청 사이에는 대기할 수 있음',
+      ].filter(Boolean),
+      !sampleFresh(worker) ? [] : [
+        activeVerify && recent('현재 원본 점검',activeVerify.ms,activeVerify.name),
+        verify && recent('최근 판본 검토 통과',verify.ms,verify.name),
+        '원본 점검과 표지·판본 대조는 별도 단계',
+      ].filter(Boolean),
+      !sampleFresh(worker) ? [] : [
+        activeArchive && recent('현재 보관 시작',activeArchive.ms,activeArchive.name),
+        archive && recent('최근 보관 완료',archive.ms,archive.name),
+        '검색과 별도로 실행 · 대기는 다음 보관 차례',
+      ].filter(Boolean)
+    ];
+  }
+
   function renderLiveLanes() {
     if (!liveLanesEl) return;
     const lanes = liveLaneRows(browserLane, workerLane);
-    const key = JSON.stringify(lanes);
+    const activity = laneActivityLines(browserLane, workerLane);
+    const key = JSON.stringify([lanes,activity]);
     if (key === lastLaneKey) return;
     lastLaneKey = key;
     const grid = el('div', null, 'gw-lane-list');
-    for (const [name, state, tone, detail] of lanes) {
+    for (const [i, [name, state, tone, detail]] of lanes.entries()) {
       const card = el('div', null, 'gw-lane-card ' + tone);
       card.append(el('div', name, 'gw-lane-name'), el('strong', state, 'gw-lane-badge'),
         el('div', detail, 'gw-lane-detail'));
+      if (activity[i].length) {
+        const body = el('div', null, 'gw-lane-activity');
+        for (const [n,line] of activity[i].entries()) body.append(el('div',line,n===activity[i].length-1?'gw-lane-note':'gw-lane-recent'));
+        card.append(body);
+      }
       grid.append(card);
     }
-    liveLanesEl.replaceChildren(el('h3', '현재 큐 상태'), grid);
+    liveLanesEl.replaceChildren(el('h3', '현재 큐 상태'),
+      el('p','각 단계는 독립적으로 진행됩니다. 대기 중에도 최근 처리 기록이 표시됩니다.','gw-lane-intro'),grid);
   }
 
   async function refreshLiveJobCounts() {
     if (laneBusy || document.hidden) return;
     laneBusy = true;
     try {
+      const list = (namespace,state) => api('list_jobs',{namespace,state,limit:8,all_owners:true})
+        .then(x=>x.jobs || []).catch(()=>[]);
       const status = await api('status', {all_owners:true});
-      workerLane = {at: Date.now(), counts: status.counts || {}};
+      const counts = status.counts || {};
+      const active = (namespace,state) => counts[state] ? list(namespace,state) : Promise.resolve([]);
+      workerLane = {...workerLane, at: Date.now(), error: false, counts};
+      renderLiveLanes();
+      const [archives,verification,activeArchive,activeVerify] = await Promise.all([
+        list('music-archive-research','done'), list('music-release-verification','done'),
+        active('music-archive-research','archive_claimed'), active('music-release-verification','verification_running')
+      ]);
+      workerLane = {...workerLane, archives, verification, activeArchive, activeVerify};
     } catch (_) {
       workerLane = {error:true};
     } finally {
