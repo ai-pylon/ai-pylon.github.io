@@ -25,6 +25,12 @@
   let logViewMode = 'job'; // 'job' | 'all'
   let selectedJobId = null;
   let autoTimer = null;
+  let browserQueueBody, browserQueueUpdated, browserQueueBusy = false;
+  const requestStates = {
+    pending: '대기', not_attempted: '대기', permit_active: '요청 준비', receipt_missing: '확인 필요',
+    submitted: '전송됨', opened: '열림', result: '결과 있음', no_result: '결과 없음',
+    verification_wait: '사람 확인 대기', blocked: '차단', skipped: '건너뜀'
+  };
 
   const el = (tag, text, cls) => {
     const n = document.createElement(tag);
@@ -151,6 +157,56 @@
       top.append(left, right);
       card.append(top);
       recentRunsEl.append(card);
+    }
+  }
+
+  async function refreshBrowserQueue() {
+    if (!browserQueueBody || browserQueueBusy || document.hidden) return;
+    browserQueueBusy = true;
+    try {
+      const data = await api('browser_queue', { all_owners: true });
+      const groups = data.batches || [];
+      const fragment = document.createDocumentFragment();
+      if (!groups.length) fragment.append(el('p', '등록된 브라우저 요청이 없습니다.', 'gw-item-sub'));
+      for (const [i, b] of groups.entries()) {
+        const block = el('details', null, 'gw-browser-batch');
+        block.open = i === 0 || Array.from(browserQueueBody.children).some(v => v.dataset.round === b.evidence_ref && v.open);
+        block.dataset.round = b.evidence_ref;
+        const time = b.evidence_ref.slice(8,28).replace(/T(\d\d)-(\d\d)-(\d\d)Z$/, 'T$1:$2:$3Z');
+        const dt = new Date(time);
+        const title = Number.isNaN(dt.getTime()) ? b.evidence_ref.slice(8) : dt.toLocaleString('ko-KR', { timeZone: 'Asia/Seoul' }) + ' KST';
+        block.append(el('summary', `${title} · URL ${b.total}개 · 대기/진행 ${b.pending} · 확인 필요 ${b.attention} · 종료 ${b.finished}`));
+        const summary = el('div', `실제 Google 요청 ${b.google_sent}건 · 서로 다른 쿼리 종료 ${b.google_finished}/${b.goal} · 등록 목표 ${b.google_planned}/${b.goal}`, 'gw-browser-metrics');
+        const run = el('a', 'Run Log ↗', 'gw-link');
+        run.href = runLogHref(b.evidence_ref.slice(8)); run.target = '_blank'; run.rel = 'noopener noreferrer';
+        summary.append(document.createTextNode(' · '), run);
+        block.append(summary);
+        const list = el('div', null, 'gw-browser-list');
+        for (const [j, row] of b.rows.entries()) {
+          const wrap = el('div', null, 'gw-browser-row');
+          const main = el('div');
+          main.append(el('div', `${j+1}. ${row.label}`, 'gw-browser-label'));
+          const link = el('a', row.url, 'gw-link gw-browser-url');
+          try {
+            const parsed = new URL(row.url);
+            if (parsed.protocol === 'https:' && !parsed.username && !parsed.password) link.href = row.url;
+          } catch (_) { /* display as text */ }
+          link.target = '_blank'; link.rel = 'noopener noreferrer';
+          main.append(link);
+          const state = el('span', requestStates[row.state] || row.state, 'gw-pill ' +
+            (row.state === 'result' || row.state === 'no_result' ? 'done' : row.state === 'blocked' || row.state === 'verification_wait' ? 'archive_hold' : 'ready'));
+          const via = el('span', row.source === 'google' ? 'Google' : 'Pylon 브라우저 검토', 'gw-item-sub');
+          wrap.append(main, via, state);
+          list.append(wrap);
+        }
+        block.append(list); fragment.append(block);
+      }
+      browserQueueBody.replaceChildren(fragment);
+      browserQueueUpdated.textContent = '5초마다 갱신 · ' + new Date(data.as_of_ms).toLocaleTimeString('ko-KR', {timeZone:'Asia/Seoul'}) + ' KST';
+    } catch (e) {
+      browserQueueUpdated.textContent = '브라우저 요청 목록을 불러오지 못했습니다: ' + e.message;
+    } finally {
+      browserQueueBusy = false;
     }
   }
 
@@ -545,7 +601,15 @@
     toolsBody.append(eqBar, logEl);
     toolsBox.append(toolsBody);
 
-    root.append(hero, kpisEl, alertEl, toolbar, toastEl, gridEl, runsBox, toolsBox);
+    const browserBox = el('section', null, 'gw-browser-panel');
+    browserBox.append(el('h3', '실시간 브라우저 요청 큐'));
+    browserQueueUpdated = el('p', '브라우저 요청 목록 로딩 중…', 'gw-item-sub');
+    browserQueueBody = el('div', null, 'gw-browser-body');
+    browserBox.append(browserQueueUpdated, browserQueueBody);
+    root.append(hero, browserBox, kpisEl, alertEl, toolbar, toastEl, gridEl, runsBox, toolsBox);
+    void refreshBrowserQueue();
+    setInterval(() => void refreshBrowserQueue(), 5000);
+    document.addEventListener('visibilitychange', () => void refreshBrowserQueue());
     host.append(root);
     void refresh();
   }
