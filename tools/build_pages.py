@@ -868,12 +868,11 @@ def _render_launcher_html(base_path: str, api_origin: str) -> str:
         }} catch (_) {{}}
       }}
 
-      // Merge private server app packs (pylon-apps-*) when authenticated or local
+      // Merge private server app packs (pylon-apps-*) when authenticated
       try {{
         const tok = (getTokens()[origin] || '');
-        const isLocal = /^http:\/\/(?:127\.0\.0\.1|localhost|\[::1\])(?::|$)/i.test(origin);
-        if (tok || isLocal) {{
-          const hdrs = tok ? {{ 'Authorization': 'Bearer ' + tok }} : {{}};
+        if (tok) {{
+          const hdrs = {{ 'Authorization': 'Bearer ' + tok }};
           const pkRes = await fetch(origin + '/catalogs/packs.json', {{ mode: 'cors', headers: hdrs }});
           if (pkRes.ok) {{
             const pk = await pkRes.json();
