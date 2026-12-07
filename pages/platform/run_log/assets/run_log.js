@@ -1,8 +1,9 @@
 (() => {
   'use strict';
   const APP_ID = 'platform/run_log';
-  let app, statusEl, appFilterInput, runsEl, cardsEl, tbodyEl, destInput, logEl;
+  let app, statusEl, appFilterInput, eventSearchInput, runsEl, cardsEl, failEl, timelineEl, destInput;
   let activeRunId = null;
+  let activeEvents = [];
 
   const el = (tag, text, cls) => {
     const n = document.createElement(tag);
@@ -21,71 +22,114 @@
     if (!d || d.ok !== true) throw new Error(d?.error || d?._error || 'Request failed');
     return d;
   };
-  const tell = (msg) => {
-    if (statusEl) statusEl.textContent = msg;
+  function tell(msg, tone = '') {
+    if (statusEl) {
+      statusEl.textContent = msg;
+      statusEl.className = 'rl-toast' + (tone ? ' ' + tone : '');
+    }
     app?.setStatus?.(msg);
-  };
+  }
+  function relIso(iso) {
+    if (!iso) return '—';
+    const ms = Date.parse(iso);
+    if (Number.isNaN(ms)) return iso;
+    const sec = Math.max(0, Math.round((Date.now() - ms) / 1000));
+    if (sec < 60) return `${sec}s ago`;
+    if (sec < 3600) return `${Math.floor(sec / 60)}m ago`;
+    if (sec < 86400) return `${Math.floor(sec / 3600)}h ago`;
+    return `${Math.floor(sec / 86400)}d ago`;
+  }
 
   function renderRuns(runs) {
     runsEl.replaceChildren();
     if (!runs.length) {
-      runsEl.append(el('div', 'No runs recorded yet.', 'rl-status'));
+      runsEl.append(el('div', 'No runs recorded yet.', 'rl-empty'));
       return;
     }
     for (const r of runs) {
       const card = el('div', null, 'rl-run' + (r.run_id === activeRunId ? ' active' : ''));
       card.onclick = () => selectRun(r.run_id);
-      card.append(
-        el('div', r.run_id, 'rl-run-id'),
-        el('div', `${r.app || 'generic'} · ${r.total_events || 0} events · ${r.updated_at || ''}`, 'rl-run-meta'),
+      const meta = el('div', null, 'rl-run-meta');
+      meta.append(
+        el('span', r.app || 'generic', 'rl-pill app'),
+        el('span', `${r.total_events || 0} events`),
+        el('span', relIso(r.updated_at)),
       );
+      card.append(el('div', r.run_id, 'rl-run-id'), meta);
       runsEl.append(card);
+    }
+  }
+
+  function renderEvents() {
+    timelineEl.replaceChildren();
+    const q = (eventSearchInput?.value || '').trim().toLowerCase();
+    const list = q
+      ? activeEvents.filter((ev) =>
+          [ev.kind, ev.status, ev.item_id, ev.message, JSON.stringify(ev.data || '')]
+            .some((v) => String(v || '').toLowerCase().includes(q)))
+      : activeEvents;
+
+    if (!list.length) {
+      timelineEl.append(el('div', 'No matching events in this run.', 'rl-empty'));
+      return;
+    }
+    for (const ev of [...list].reverse()) {
+      const card = el('div', null, 'rl-event');
+      const isErr = ev.status === 'failed' || ev.status === 'error';
+      const isOk = ev.verified || ev.status === 'verified' || ev.status === 'done' || ev.status === 'ready';
+      const pillCls = isErr ? 'rl-pill err' : (isOk ? 'rl-pill ok' : 'rl-pill');
+      const icon = isErr ? '✕' : (isOk ? '✓' : '•');
+
+      const head = el('div', null, 'rl-event-head');
+      const left = el('div', null, 'rl-event-left');
+      left.append(
+        el('span', `#${ev.seq}`, 'rl-mono'),
+        el('span', `${icon} ${ev.status || 'info'}`, pillCls),
+        el('span', ev.kind || 'event', 'rl-pill'),
+      );
+      if (ev.item_id) left.append(el('span', ev.item_id, 'rl-mono'));
+      const time = el('span', relIso(ev.at), 'rl-mono');
+      time.title = ev.at || '';
+      head.append(left, time);
+      card.append(head);
+
+      if (ev.message) card.append(el('div', ev.message, 'rl-event-msg'));
+      if (ev.data && Object.keys(ev.data).length) {
+        const det = el('details');
+        det.append(el('summary', 'Payload details', 'rl-mono'));
+        det.append(el('pre', JSON.stringify(ev.data, null, 2), 'rl-event-data'));
+        card.append(det);
+      }
+      timelineEl.append(card);
     }
   }
 
   function renderDetail(d) {
     cardsEl.replaceChildren();
     const lv = d.last_verified;
-    const fails = (d.failures || []).length;
-    const summary = [
-      ['Run ID', d.run_id],
-      ['App', d.app || '—'],
-      ['Total Events', String(d.total_events || 0)],
-      ['Failures', String(fails)],
-      ['Last Verified', lv ? `#${lv.seq} ${lv.item_id || lv.message || ''}` : 'None'],
+    const fails = d.failures || [];
+    const cards = [
+      { label: 'Total Events', val: String(d.total_events || 0), hint: d.app || 'generic', cls: '' },
+      { label: 'Last Verified', val: lv ? `#${lv.seq}` : 'None', hint: lv ? (lv.item_id || lv.message || relIso(lv.at)) : 'No verified checkpoint yet', cls: lv ? 'ok' : '' },
+      { label: 'Failures', val: String(fails.length), hint: fails.length ? 'See failure summary below' : 'No failures recorded', cls: fails.length ? 'err' : '' },
     ];
-    for (const [k, v] of summary) {
-      const c = el('div', null, 'rl-card');
-      c.append(el('div', k, 'rl-card-label'), el('div', v, 'rl-card-val'));
-      cardsEl.append(c);
+    for (const c of cards) {
+      const box = el('div', null, 'rl-card ' + c.cls);
+      box.append(el('div', c.label, 'rl-card-label'), el('div', c.val, 'rl-card-val'), el('div', c.hint, 'rl-card-hint'));
+      cardsEl.append(box);
     }
 
-    tbodyEl.replaceChildren();
-    const events = d.events || [];
-    if (!events.length) {
-      const tr = el('tr');
-      const td = el('td', 'No events.', 'rl-status');
-      td.colSpan = 7;
-      tr.append(td);
-      tbodyEl.append(tr);
-      return;
+    failEl.replaceChildren();
+    failEl.style.display = fails.length ? 'flex' : 'none';
+    if (fails.length) {
+      failEl.append(el('strong', `⚠️ ${fails.length} Failure(s)`));
+      for (const f of fails.slice(0, 10)) {
+        failEl.append(el('div', `#${f.seq} [${f.item_id || f.kind}] ${f.message || f.status}`));
+      }
     }
-    for (const ev of events) {
-      const tr = el('tr');
-      const isErr = ev.status === 'failed' || ev.status === 'error';
-      const isOk = ev.verified || ev.status === 'verified' || ev.status === 'done';
-      const pillCls = isErr ? 'rl-pill err' : (isOk ? 'rl-pill ok' : 'rl-pill');
-      tr.append(
-        el('td', String(ev.seq), 'rl-mono'),
-        el('td', ev.at || '', 'rl-mono'),
-        el('td', ev.kind || 'event'),
-        (() => { const td = el('td'); td.append(el('span', ev.status || 'info', pillCls)); return td; })(),
-        el('td', ev.item_id || '—', 'rl-mono'),
-        el('td', ev.message || ''),
-        el('td', ev.data ? JSON.stringify(ev.data) : '—', 'rl-mono'),
-      );
-      tbodyEl.append(tr);
-    }
+
+    activeEvents = d.events || [];
+    renderEvents();
   }
 
   async function selectRun(runId) {
@@ -95,11 +139,10 @@
     try {
       const d = await api('get_run', { run_id: runId, limit: 200 });
       renderDetail(d);
-      tell(`Loaded run "${runId}" (${d.total_events || 0} events).`);
+      tell(`Loaded "${runId}" (${d.total_events || 0} events · newest first).`, 'ok');
       void refreshRuns(false);
     } catch (e) {
-      tell('Load run failed: ' + e.message);
-      logEl.textContent = e.message;
+      tell('Failed to load run: ' + e.message, 'err');
     }
   }
 
@@ -114,66 +157,68 @@
       if (autoSelect && !activeRunId && runs.length) {
         await selectRun(runs[0].run_id);
       } else if (autoSelect) {
-        tell(`Loaded ${runs.length} run(s).`);
+        tell(`Loaded ${runs.length} run(s).`, 'ok');
       }
     } catch (e) {
-      tell('List runs failed: ' + e.message);
-      logEl.textContent = e.message;
+      tell('Failed to list runs: ' + e.message, 'err');
     }
   }
 
   async function exportJsonl() {
-    if (!activeRunId) { tell('Select a run first.'); return; }
+    if (!activeRunId) { tell('Select a run first.', 'err'); return; }
     const dest = (destInput.value || '').trim();
-    if (!dest) { tell('Enter dest_vfs path.'); return; }
+    if (!dest) { tell('Enter a VFS/Drive destination path.', 'err'); return; }
     try {
       const r = await api('export_jsonl', { run_id: activeRunId, dest_vfs: dest, confirm: true });
-      logEl.textContent = JSON.stringify(r, null, 2);
-      tell(`Exported ${r.lines || 0} lines to ${dest}.`);
+      tell(`Exported ${r.lines || 0} lines to ${dest}.`, 'ok');
     } catch (e) {
-      logEl.textContent = e.message;
-      tell('Export failed: ' + e.message);
+      tell('Export failed: ' + e.message, 'err');
     }
   }
 
   function mount(host) {
     const root = el('div', null, 'rl-main');
 
+    const hero = el('div', null, 'rl-hero');
+    const hLeft = el('div');
+    hLeft.append(
+      el('h2', 'Run Log', 'rl-hero-title'),
+      el('p', 'Server-side append-only audit timeline for batch workflows, with failure tracking and Google Drive JSONL export.', 'rl-hero-sub'),
+    );
+    hero.append(hLeft, btn('↻ Refresh Runs', () => refreshRuns(true), true));
+
+    const layout = el('div', null, 'rl-layout');
+
     const left = el('div', null, 'rl-col');
     const lbar = el('div', null, 'rl-bar');
     appFilterInput = el('input', null, 'rl-input');
-    appFilterInput.placeholder = 'Filter by app…';
+    appFilterInput.placeholder = 'Filter by app (e.g. gpt_worker)…';
     appFilterInput.style.flex = '1';
-    lbar.append(appFilterInput, btn('Refresh', () => refreshRuns(true), true));
+    appFilterInput.onkeydown = (e) => { if (e.key === 'Enter') void refreshRuns(true); };
+    lbar.append(appFilterInput);
     runsEl = el('div', null, 'rl-runs');
     left.append(lbar, runsEl);
 
     const right = el('div', null, 'rl-col');
-    statusEl = el('div', 'Loading runs…', 'rl-status');
+    statusEl = el('div', 'Loading runs…', 'rl-toast');
     cardsEl = el('div', null, 'rl-cards');
+    failEl = el('div', null, 'rl-failures');
+    failEl.style.display = 'none';
 
     const expBar = el('div', null, 'rl-bar');
+    eventSearchInput = el('input', null, 'rl-input');
+    eventSearchInput.placeholder = 'Filter events…';
+    eventSearchInput.oninput = renderEvents;
     destInput = el('input', null, 'rl-input');
     destInput.placeholder = 'vfs://gdrive://run-logs/<run_id>.jsonl';
     destInput.style.flex = '1';
-    expBar.append(destInput, btn('Export JSONL', exportJsonl));
+    expBar.append(eventSearchInput, destInput, btn('Export JSONL', exportJsonl));
 
-    const wrap = el('div', null, 'rl-table-wrap');
-    const table = el('table', null, 'rl-table');
-    const thead = el('thead');
-    const htr = el('tr');
-    for (const h of ['Seq', 'At (UTC)', 'Kind', 'Status', 'Item ID', 'Message', 'Data']) {
-      htr.append(el('th', h));
-    }
-    thead.append(htr);
-    tbodyEl = el('tbody');
-    table.append(thead, tbodyEl);
-    wrap.append(table);
+    timelineEl = el('div', null, 'rl-timeline');
+    right.append(statusEl, cardsEl, failEl, expBar, timelineEl);
 
-    logEl = el('pre', '', 'rl-log');
-    right.append(statusEl, cardsEl, expBar, wrap, logEl);
-
-    root.append(left, right);
+    layout.append(left, right);
+    root.append(hero, layout);
     host.append(root);
     void refreshRuns(true);
   }
