@@ -39,3 +39,4 @@ Do not add an independent copy of a general helper to a page.
 - UI-002: Verify real browser load, assets, editing, confirm/cancel and responsive layout.
 
 - UI-003: Use existing AppUIUrlFields.link/read/prefill with an explicit field schema for cross-app form links; never route secrets or operations through URL parameters. Preserve manual review and confirmation. Verify links through login as well as an already authenticated page.
+- Charts take UTC times as strings (F-022); register AppUIHostHooks after AppUIReady (F-023).
