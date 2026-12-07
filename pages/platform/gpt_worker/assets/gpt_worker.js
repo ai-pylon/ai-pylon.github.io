@@ -98,7 +98,8 @@
       const lr = await apiApp(RUN_LOG_APP, 'list_runs', { app: APP_ID, limit: 20 });
       runLogRuns = lr.runs || [];
       for (const r of runLogRuns.slice(0, 8)) {
-        const det = await apiApp(RUN_LOG_APP, 'get_run', { run_id: r.run_id, limit: 200 });
+        const offset = Math.max(0, Number(r.total_events || 0) - 200);
+        const det = await apiApp(RUN_LOG_APP, 'get_run', { run_id: r.run_id, offset, limit: 200 });
         for (const ev of det.events || []) {
           if (!ev.item_id) continue;
           if (!runLogEventsByJob.has(ev.item_id)) runLogEventsByJob.set(ev.item_id, []);
@@ -235,13 +236,16 @@
     const linkedRunId = runLogRunByJob.get(job.id) || runLogRuns[0]?.run_id || '';
     const secHead = el('div', null, 'gw-section-head');
     secHead.append(el('h4', `Run Log History (${events.length})`, 'gw-section-title'));
+    const secActs = el('div', null, 'gw-actions');
+    secActs.append(btn('↻ Sync & Refresh Log', () => syncLog()));
     if (linkedRunId) {
       const openLink = el('a', 'Open in Run Log ↗', 'gw-link');
       openLink.href = runLogHref(linkedRunId);
       openLink.target = '_blank';
       openLink.rel = 'noopener';
-      secHead.append(openLink);
+      secActs.append(openLink);
     }
+    secHead.append(secActs);
     detailEl.append(secHead);
 
     const tl = el('div', null, 'gw-timeline');
@@ -372,11 +376,12 @@
   }
 
   async function syncLog() {
+    tell('Syncing worker outbox to Run Log…');
     try {
-      const r = await api('sync_log', { confirm: true });
+      const r = await api('sync_log', { all_owners: true, confirm: true });
       logEl.textContent = JSON.stringify(r, null, 2);
-      tell(`Synced ${r.pushed || 0} event(s) to Run Log (cursor ${r.after}).`, 'ok');
       await refresh();
+      tell(`Synced ${r.pushed || 0} new event(s) to Run Log (${r.duplicates || 0} already synced, cursor #${r.after}).`, 'ok');
     } catch (e) {
       logEl.textContent = e.message;
       tell('Sync failed: ' + e.message, 'err');
