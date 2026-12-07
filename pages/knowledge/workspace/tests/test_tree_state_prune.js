@@ -69,7 +69,8 @@ const WS = 'remote-ws-workspace-tree';  // may be single-root (no prefix require
 assert(keep(BR, '__root0/Users/me/proj') === true, 'BR keeps a normal prefixed local path');
 assert(keep(BR, '__root1/etc/nginx') === true, 'BR keeps an endpoint-root prefixed path');
 assert(keep(BR, 'Users/me/proj') === false, 'BR drops a non-prefixed (stale) key');
-assert(keep(BR, '__root0/devhost') === false, 'BR drops a __root0/<FQDN> host-leak key');
+assert(keep(BR, '__root0/dev-host.lab.example.net') === false, 'BR drops a __root0/<FQDN> host-leak key');
+assert(keep(BR, '__root0/devhost') === true, 'BR keeps a dotless first segment (a plain folder name)');
 assert(keep(BR, '__root0/host.sub.example/sub') === false, 'BR drops a dotted-FQDN first segment under a root');
 assert(keep(BR, '__glsrv/gitlab.example/repo') === false, 'BR drops a stale __glsrv endpoint-prefix key');
 assert(keep(BR, '__ep/ssh/host') === false, 'BR drops a stale __ep/ key');
