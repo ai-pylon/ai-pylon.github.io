@@ -10,6 +10,9 @@
     archive_hold:     { label: 'Archive Hold', icon: '⚠️', step: 2, desc: 'Paused after an uncertain write or expired lease. Reconcile before next archive.' },
     done:             { label: 'Done', icon: '✓', step: 3, desc: 'Verified and completed.' },
     failed:           { label: 'Failed', icon: '✕', step: 1, desc: 'Stopped after retries or validation failure.' },
+    verification_pending: { label: '검증 대기', icon: '⏳', step: 0, desc: '검색 결과가 연결되어 원본 검증을 기다립니다.' },
+    verification_running: { label: '원본 점검 중', icon: '🔎', step: 1, desc: '원본 파일, CUE 및 가능한 경우 재생 길이를 읽기 전용으로 확인합니다.' },
+    verification_review: { label: '판본·표지 검토', icon: '🔎', step: 1, desc: '검증 단계입니다. 정확한 판본과 표지가 확인되기 전에는 보관하지 않습니다.' },
   };
   const STATES = Object.keys(STATE_META);
 
@@ -258,7 +261,7 @@
         const run = el('a', 'Run Log ↗', 'gw-link');
         run.href = runLogHref(b.evidence_ref.slice(8)); run.target = '_blank'; run.rel = 'noopener noreferrer';
         if (typeof b.linked_jobs==='number') summary.append(document.createTextNode(
-          ` · 이 회차 보관 접수 ${b.linked_jobs}건 · 검색 결과 있으나 보관 미접수 ${b.unsubmitted_results || 0}개`));
+          ` · 이 회차 보관 접수 ${b.linked_jobs}건 · 검색 결과 있으나 보관 미접수 ${b.unsubmitted_results || 0}개 · 검증 Job ${b.verification_jobs || 0}개`));
         summary.append(document.createTextNode(' · '), run);
         block.append(summary);
         const grid = el('div', null, 'gw-browser-columns');
@@ -302,6 +305,13 @@
                 tag.title=(j.reason ? j.reason+' · ' : '')+'연결된 Job 열기';
                 transition.append(tag);
               }
+            } else if (row.verification_job) {
+              const j=row.verification_job;
+              transition.append(el('span','검증 큐로 전달 →','gw-item-sub'));
+              const b=btn(`${STATE_META[j.state]?.label || j.state} · #${j.job_id.slice(0,8)}`,()=>void openLinkedJob(j));
+              b.title='검증 Job 상세 열기';
+              transition.append(b);
+              if (j.state==='verification_review') transition.append(el('span','보관 전 확인 필요','gw-item-sub'));
             } else if (row.handoff_status==='not_submitted') {
               transition.append(el('span','보관 미접수 · 검증 완료 후 접수','gw-item-sub'));
             } else if (row.handoff_status==='reference_only') {
