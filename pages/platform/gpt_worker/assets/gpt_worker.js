@@ -1,6 +1,7 @@
 (() => {
   'use strict';
   const APP_ID = 'platform/gpt_worker';
+  const RUN_LOG_APP = 'platform/run_log';
   const STATE_META = {
     research_pending: { label: 'Queued', icon: '⏳', step: 0, desc: 'Waiting for a research worker to pick up.' },
     research_claimed: { label: 'Researching', icon: '🔎', step: 1, desc: 'Currently being researched & verified.' },
@@ -16,6 +17,9 @@
   let searchInput, stateSelect, eqNsInput, eqKeyInput, autoChk;
   let activeNs = localStorage.getItem('pylon.gpt_worker.ns') || '';
   let allJobs = [];
+  let runLogRuns = [];
+  let runLogEventsByJob = new Map();
+  let runLogRunByJob = new Map();
   let selectedJobId = null;
   let autoTimer = null;
 
@@ -31,11 +35,12 @@
     b.onclick = fn;
     return b;
   };
-  const api = async (op, args = {}) => {
-    const d = await AppUIApi.operation(APP_ID, op, args, { timeout: 60000 });
+  const apiApp = async (appId, op, args = {}) => {
+    const d = await AppUIApi.operation(appId, op, args, { timeout: 60000 });
     if (!d || d.ok !== true) throw new Error(d?.error || d?._error || 'Request failed');
     return d;
   };
+  const api = (op, args = {}) => apiApp(APP_ID, op, args);
 
   function tell(msg, tone = '') {
     if (toastEl) {
@@ -54,6 +59,11 @@
     return `${Math.floor(sec / 86400)}d ago`;
   }
   const fullTime = (ts) => (ts ? new Date(ts * 1000).toLocaleString() : '—');
+  function eventTime(ev) {
+    const u = ev?.data?.occurred_unix;
+    if (typeof u === 'number' && u > 0) return fullTime(u);
+    return ev?.at ? new Date(ev.at).toLocaleString() : '—';
+  }
 
   function pill(state) {
     const m = STATE_META[state] || { label: state, icon: '•' };
@@ -72,6 +82,35 @@
     return el('span', val);
   }
 
+  function runLogHref(runId) {
+    const base = (typeof window.PYLON_STATIC_BASE === 'string') ? window.PYLON_STATIC_BASE : '';
+    const srv = new URLSearchParams(location.search).get('server');
+    const q = new URLSearchParams();
+    if (srv) q.set('server', srv);
+    if (runId) q.set('run', runId);
+    return `${base}/pages/platform/run_log/?${q.toString()}`;
+  }
+
+  async function loadRunLogs() {
+    runLogEventsByJob = new Map();
+    runLogRunByJob = new Map();
+    try {
+      const lr = await apiApp(RUN_LOG_APP, 'list_runs', { app: APP_ID, limit: 20 });
+      runLogRuns = lr.runs || [];
+      for (const r of runLogRuns.slice(0, 8)) {
+        const det = await apiApp(RUN_LOG_APP, 'get_run', { run_id: r.run_id, limit: 200 });
+        for (const ev of det.events || []) {
+          if (!ev.item_id) continue;
+          if (!runLogEventsByJob.has(ev.item_id)) runLogEventsByJob.set(ev.item_id, []);
+          runLogEventsByJob.get(ev.item_id).push(ev);
+          runLogRunByJob.set(ev.item_id, r.run_id);
+        }
+      }
+    } catch (_) {
+      // Run Log may be unavailable or empty; degrade gracefully.
+    }
+  }
+
   function renderKpis(counts, cap) {
     kpisEl.replaceChildren();
     const c = (k) => Number(counts?.[k] || 0);
@@ -80,12 +119,14 @@
     const ready = c('ready');
     const done = c('done');
     const attention = c('archive_hold') + c('failed');
+    const totalLogEvents = runLogRuns.reduce((a, r) => a + Number(r.total_events || 0), 0);
 
     const cards = [
       { label: 'Total Jobs', val: total, hint: `Archive limit: ${cap ?? 1} / namespace`, cls: '' },
       { label: 'Completed', val: done, hint: total ? `${Math.round((done / total) * 100)}% finished` : 'No jobs yet', cls: done ? 'ok' : '' },
       { label: 'In Progress', val: inProg, hint: `${c('research_pending')} queued · ${c('research_claimed')} researching · ${c('archive_claimed')} archiving`, cls: inProg ? 'warn' : '' },
       { label: 'Ready to Archive', val: ready, hint: 'Verified & waiting for archive lane', cls: '' },
+      { label: 'Run Log Events', val: totalLogEvents, hint: `${runLogRuns.length} synced worker run(s)`, cls: totalLogEvents ? 'ok' : '' },
       { label: 'Needs Attention', val: attention, hint: `${c('archive_hold')} archive hold · ${c('failed')} failed`, cls: attention ? 'err' : '' },
     ];
     for (const k of cards) {
@@ -188,6 +229,37 @@
       );
       detailEl.append(box);
     }
+
+    // Linked Run Log timeline
+    const events = runLogEventsByJob.get(job.id) || [];
+    const linkedRunId = runLogRunByJob.get(job.id) || runLogRuns[0]?.run_id || '';
+    const secHead = el('div', null, 'gw-section-head');
+    secHead.append(el('h4', `Run Log History (${events.length})`, 'gw-section-title'));
+    if (linkedRunId) {
+      const openLink = el('a', 'Open in Run Log ↗', 'gw-link');
+      openLink.href = runLogHref(linkedRunId);
+      openLink.target = '_blank';
+      openLink.rel = 'noopener';
+      secHead.append(openLink);
+    }
+    detailEl.append(secHead);
+
+    const tl = el('div', null, 'gw-timeline');
+    if (!events.length) {
+      tl.append(el('div', 'No synced Run Log events for this job yet. Click "Sync to Run Log" above to drain queued audit events.', 'gw-item-sub'));
+    } else {
+      for (const ev of [...events].reverse()) {
+        const card = el('div', null, 'gw-tl-item');
+        const top = el('div', null, 'gw-tl-top');
+        const left = el('div', null, 'gw-actions');
+        left.append(el('span', `#${ev.seq} ${ev.kind}`, 'gw-tl-kind'), pill(ev.status || 'info'));
+        top.append(left, el('span', eventTime(ev), 'gw-tl-time'));
+        card.append(top);
+        if (ev.message) card.append(el('div', ev.message, 'gw-tl-msg'));
+        tl.append(card);
+      }
+    }
+    detailEl.append(tl);
   }
 
   function renderTable() {
@@ -209,10 +281,11 @@
         renderDetail(j);
       };
 
+      const evCount = (runLogEventsByJob.get(j.id) || []).length;
       const itemTd = el('td');
       itemTd.append(
         el('div', j.item_key, 'gw-item-title'),
-        el('div', `${j.namespace} · #${j.id.slice(0, 8)}`, 'gw-item-sub'),
+        el('div', `${j.namespace} · #${j.id.slice(0, 8)}${evCount ? ` · ${evCount} log events` : ''}`, 'gw-item-sub'),
       );
 
       const statusTd = el('td');
@@ -237,27 +310,31 @@
   }
 
   async function refresh() {
-    tell('Refreshing GPT Worker queue…');
+    tell('Refreshing GPT Worker queue & Run Log…');
     try {
-      const st = await api('status', { all_owners: true });
+      const [st, ls] = await Promise.all([
+        api('status', { all_owners: true }),
+        api('list_jobs', {
+          all_owners: true,
+          limit: 100,
+          ...(activeNs ? { namespace: activeNs } : {}),
+          ...(stateSelect.value ? { state: stateSelect.value } : {}),
+        }),
+        loadRunLogs(),
+      ]);
       renderKpis(st.counts || {}, st.archive_capacity_per_namespace);
       renderNamespaces(st.namespaces || []);
-
-      const args = { all_owners: true, limit: 100 };
-      if (activeNs) args.namespace = activeNs;
-      if (stateSelect.value) args.state = stateSelect.value;
-      const ls = await api('list_jobs', args);
       allJobs = ls.jobs || [];
 
       if (selectedJobId && !allJobs.some((x) => x.id === selectedJobId)) {
         selectedJobId = null;
       }
-      if (!selectedJobId && allJobs.length === 1) {
+      if (!selectedJobId && allJobs.length) {
         selectedJobId = allJobs[0].id;
       }
       renderTable();
       renderDetail(allJobs.find((x) => x.id === selectedJobId) || null);
-      tell(`Showing ${allJobs.length} job(s)${activeNs ? ` in "${activeNs}"` : ' across all namespaces'} · updated ${new Date().toLocaleTimeString()}`, 'ok');
+      tell(`Showing ${allJobs.length} job(s)${activeNs ? ` in "${activeNs}"` : ' across all namespaces'} · synced with Run Log · ${new Date().toLocaleTimeString()}`, 'ok');
     } catch (e) {
       tell('Failed to load queue: ' + e.message, 'err');
       logEl.textContent = e.message;
@@ -299,6 +376,7 @@
       const r = await api('sync_log', { confirm: true });
       logEl.textContent = JSON.stringify(r, null, 2);
       tell(`Synced ${r.pushed || 0} event(s) to Run Log (cursor ${r.after}).`, 'ok');
+      await refresh();
     } catch (e) {
       logEl.textContent = e.message;
       tell('Sync failed: ' + e.message, 'err');
@@ -319,9 +397,7 @@
 
   function toggleAuto() {
     if (autoTimer) { clearInterval(autoTimer); autoTimer = null; }
-    if (autoChk.checked) {
-      autoTimer = setInterval(() => void refresh(), 15000);
-    }
+    if (autoChk.checked) autoTimer = setInterval(() => void refresh(), 15000);
   }
 
   function mount(host) {
@@ -331,7 +407,7 @@
     const hLeft = el('div');
     hLeft.append(
       el('h2', 'GPT Worker Queue', 'gw-hero-title'),
-      el('p', 'Two-stage workflow queue: parallel research workers verify items, then a single exclusive archive writer commits changes safely.', 'gw-hero-sub'),
+      el('p', 'Two-stage workflow queue integrated with Run Log: parallel research workers verify items, then a single exclusive archive writer commits changes safely.', 'gw-hero-sub'),
     );
     const pipe = el('div', null, 'gw-pipeline');
     ['⏳ Queued', '→', '🔎 Research (parallel)', '→', '📦 Ready', '→', '🔒 Archive (1 writer)', '→', '✓ Done']
@@ -342,10 +418,16 @@
     const autoLbl = el('label', null, 'gw-chip');
     autoChk = el('input'); autoChk.type = 'checkbox'; autoChk.onchange = toggleAuto;
     autoLbl.append(autoChk, document.createTextNode(' Auto-refresh (15s)'));
+    const openRl = el('a', 'Run Log ↗', 'gw-chip');
+    openRl.href = runLogHref('');
+    openRl.target = '_blank';
+    openRl.rel = 'noopener';
+    openRl.style.textDecoration = 'none';
     hRight.append(
       btn('↻ Refresh', refresh, true),
       btn('Sync to Run Log', syncLog),
       btn('Test Work Runner', verifyRunner),
+      openRl,
       autoLbl,
     );
     hero.append(hLeft, hRight);

@@ -2,7 +2,7 @@
   'use strict';
   const APP_ID = 'platform/run_log';
   let app, statusEl, appFilterInput, eventSearchInput, runsEl, cardsEl, failEl, timelineEl, destInput;
-  let activeRunId = null;
+  let activeRunId = new URLSearchParams(location.search).get('run') || null;
   let activeEvents = [];
 
   const el = (tag, text, cls) => {
@@ -154,7 +154,9 @@
       const d = await api('list_runs', args);
       const runs = d.runs || [];
       renderRuns(runs);
-      if (autoSelect && !activeRunId && runs.length) {
+      if (autoSelect && activeRunId) {
+        await selectRun(activeRunId);
+      } else if (autoSelect && runs.length) {
         await selectRun(runs[0].run_id);
       } else if (autoSelect) {
         tell(`Loaded ${runs.length} run(s).`, 'ok');
