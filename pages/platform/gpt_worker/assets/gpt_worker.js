@@ -266,8 +266,16 @@
       const active = count('verification_running') + count('research_claimed');
       const wait = count('verification_pending') + count('research_pending');
       const review = count('verification_review');
-      lanes[1] = state(names[1], active, wait + review, 0, {detail: [
-        active && ('조사·점검 ' + active), wait && ('시작 대기 ' + wait), review && ('판본·표지 대기 ' + review),
+      const split = worker.verificationBreakdown;
+      const reviewLines = split && [
+        split.edition_review && ('판본·표지 대기 ' + split.edition_review),
+        split.evidence_conflict && ('원본 불일치 ' + split.evidence_conflict),
+        split.writer_support && ('멀티 CD 보관기 대기 ' + split.writer_support),
+        split.preserved_variant && ('원본 보존 ' + split.preserved_variant)
+      ].filter(Boolean);
+      const waiting = split ? Math.max(0, review - (split.preserved_variant || 0)) : review;
+      lanes[1] = state(names[1], active, wait + waiting, 0, {detail: [
+        active && ('조사·점검 ' + active), wait && ('시작 대기 ' + wait), ...(reviewLines || [review && ('판본·표지 대기 ' + review)]),
       ].filter(Boolean).join(' · ')});
       lanes[2] = state(names[2], count('archive_claimed'), count('ready'), count('archive_hold'), {hold:'보류'});
     }
@@ -348,7 +356,7 @@
       const status = await api('status', {all_owners:true});
       const counts = status.counts || {};
       const active = (namespace,state) => counts[state] ? list(namespace,state) : Promise.resolve([]);
-      workerLane = {...workerLane, at: Date.now(), error: false, counts};
+      workerLane = {...workerLane, at: Date.now(), error: false, counts, verificationBreakdown: status.verification_breakdown};
       renderLiveLanes();
       const [archives,verification,activeArchive,activeVerify] = await Promise.all([
         list('music-archive-research','done'), list('music-release-verification','done'),
@@ -647,13 +655,23 @@
   function verificationException(job) {
     const x = job.verification_exception;
     const box = el('div', null, 'gw-verification-exception');
+    if (x.kind === 'preserved_variant') {
+      box.append(el('strong', '같은 판본 보관됨 · 원본은 보존'));
+      if (typeof x.kept_folder_url === 'string' && /^https:\/\/drive\.google\.com\/drive\/folders\/[A-Za-z0-9_-]{18,100}$/.test(x.kept_folder_url)) {
+        const a = el('a', '기존 Music2 폴더 열기 ↗', 'gw-link');
+        a.href = x.kept_folder_url; a.target = '_blank'; a.rel = 'noopener noreferrer';
+        box.append(a);
+      }
+      return box;
+    }
     if (x.kind !== 'multidisc') return box;
     box.append(el('strong', x.handoff_to === 'pylon_multidisc_support'
       ? 'Pylon 보관기 지원 대기' : 'Dot 확인 필요'));
     box.append(el('span', `멀티 CD ${x.disc_count}장 · CUE ${x.verified_cues}/${x.disc_count} · 재생 길이 ${x.exact_durations}/${x.disc_count}`));
     if (x.dot_receipt) {
       box.append(el('span', x.dot_receipt.decision === 'layout_confirmed'
-        ? 'Dot이 디스크 구성을 확인함 · 폴더 이동 없음' : '추가 확인 필요 · 폴더 이동 없음'));
+        ? 'Dot이 디스크 구성을 확인함 · 폴더 이동 없음' : x.dot_receipt.decision === 'edition_confirmed'
+          ? '판본·표지 확인 완료 · 폴더 이동 없음' : '추가 확인 필요 · 폴더 이동 없음'));
       if (x.dot_receipt.evidence_ref) box.append(renderRefNode(x.dot_receipt.evidence_ref));
     }
     return box;
