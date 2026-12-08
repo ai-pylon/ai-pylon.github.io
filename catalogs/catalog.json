@@ -1,7 +1,7 @@
 {
   "schema_version": 1,
-  "count": 126,
-  "page_count": 112,
+  "count": 128,
+  "page_count": 113,
   "apps": [
     {
       "id": "ai/kiro_doctor",
@@ -482,6 +482,23 @@
       "page": "/pages/file/disk/",
       "has_page": true,
       "needs_apps": []
+    },
+    {
+      "id": "file/drive_index",
+      "group": "file",
+      "name": "drive_index",
+      "title": "Drive Index",
+      "category": "file/storage",
+      "description": "Owner-only sharded My Drive file metadata. Music2 pilot.",
+      "tags": [],
+      "workspace": {},
+      "api": "/v1/apps/file/drive_index",
+      "has_api": true,
+      "page": "/pages/file/drive_index/",
+      "has_page": true,
+      "needs_apps": [
+        "file/gdrive"
+      ]
     },
     {
       "id": "file/drive_manager",
@@ -1812,7 +1829,10 @@
         "system/notify",
         "file/vfs",
         "personal/web-youtube",
-        "system/cdp"
+        "system/cdp",
+        "platform/gpt_worker",
+        "platform/run_log",
+        "platform/web_parser"
       ]
     },
     {
@@ -1874,8 +1894,14 @@
       "page": "/pages/platform/gpt_worker/",
       "has_page": true,
       "needs_apps": [
+        "platform/work_queue",
         "platform/work_runner",
-        "platform/run_log"
+        "platform/run_log",
+        "platform/downloader",
+        "platform/web_parser",
+        "file/vfs",
+        "file/gdrive",
+        "personal/music_player"
       ]
     },
     {
@@ -2323,22 +2349,37 @@
       ]
     },
     {
+      "id": "platform/web_parser",
+      "group": "platform",
+      "name": "web_parser",
+      "title": "Web Parser",
+      "category": "platform/tools",
+      "description": "Offline parsing of public browser captures. No fetching, browser automation or archive decisions.",
+      "tags": [],
+      "workspace": {},
+      "api": "/v1/apps/platform/web_parser",
+      "has_api": true,
+      "page": null,
+      "has_page": false,
+      "needs_apps": []
+    },
+    {
       "id": "platform/work_queue",
       "group": "platform",
       "name": "work_queue",
       "title": "Work Queue",
       "category": "platform/automation",
-      "description": "Typed workflows with owner-only execution, dependency and browser-wait dashboard.",
+      "description": "Typed workflow routing with durable Work Runner execution receipts.",
       "tags": [],
-      "workspace": {
-        "role": "infra"
-      },
+      "workspace": {},
       "api": "/v1/apps/platform/work_queue",
       "has_api": true,
       "page": "/pages/platform/work_queue/",
       "has_page": true,
       "needs_apps": [
-        "platform/work_runner"
+        "platform/work_runner",
+        "file/drive_index",
+        "platform/run_log"
       ]
     },
     {
