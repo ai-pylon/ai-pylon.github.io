@@ -1,7 +1,7 @@
 {
   "schema_version": 1,
-  "count": 125,
-  "page_count": 111,
+  "count": 126,
+  "page_count": 112,
   "apps": [
     {
       "id": "ai/kiro_doctor",
@@ -2320,6 +2320,25 @@
       "needs_apps": [
         "ai/llm_server",
         "platform/knowhow_manager"
+      ]
+    },
+    {
+      "id": "platform/work_queue",
+      "group": "platform",
+      "name": "work_queue",
+      "title": "Work Queue",
+      "category": "platform/automation",
+      "description": "Typed workflows with owner-only execution, dependency and browser-wait dashboard.",
+      "tags": [],
+      "workspace": {
+        "role": "infra"
+      },
+      "api": "/v1/apps/platform/work_queue",
+      "has_api": true,
+      "page": "/pages/platform/work_queue/",
+      "has_page": true,
+      "needs_apps": [
+        "platform/work_runner"
       ]
     },
     {
