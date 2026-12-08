@@ -10,10 +10,13 @@
     archive_hold:     { label: 'Archive Hold', icon: '⚠️', step: 2, desc: 'Paused after an uncertain write or expired lease. Reconcile before next archive.' },
     done:             { label: 'Done', icon: '✓', step: 3, desc: 'Verified and completed.' },
     failed:           { label: 'Failed', icon: '✕', step: 1, desc: 'Stopped after retries or validation failure.' },
+    verification_pending: { label: '검증 대기', icon: '⏳', step: 0, desc: '검색 결과가 연결되어 원본 검증을 기다립니다.' },
+    verification_running: { label: '원본 점검 중', icon: '🔎', step: 1, desc: '원본 파일, CUE 및 가능한 경우 재생 길이를 읽기 전용으로 확인합니다.' },
+    verification_review: { label: '판본·표지 검토', icon: '🔎', step: 1, desc: '검증 단계입니다. 정확한 판본과 표지가 확인되기 전에는 보관하지 않습니다.' },
   };
   const STATES = Object.keys(STATE_META);
 
-  let app, kpisEl, alertEl, chipsEl, toastEl, gridEl, tbodyEl, detailEl, recentRunsEl, logEl;
+  let app, kpisEl, alertEl, chipsEl, toastEl, gridEl, jobListsEl, detailEl, recentRunsEl, logEl;
   let searchInput, stateSelect, eqNsInput, eqKeyInput, autoChk;
   let activeNs = localStorage.getItem('pylon.gpt_worker.ns') || '';
   let allJobs = [];
@@ -25,6 +28,13 @@
   let logViewMode = 'job'; // 'job' | 'all'
   let selectedJobId = null;
   let autoTimer = null;
+  let browserQueueBody, browserQueueUpdated, browserQueueBusy = false;
+  let lastBrowserQueueRows = null;
+  const requestStates = {
+    pending: '대기', not_attempted: '대기', permit_active: '요청 준비', receipt_missing: '확인 필요',
+    submitted: '전송됨', opened: '열림', result: '결과 있음', no_result: '결과 없음',
+    verification_wait: '사람 확인 대기', blocked: '차단', skipped: '건너뜀'
+  };
 
   const el = (tag, text, cls) => {
     const n = document.createElement(tag);
@@ -151,6 +161,182 @@
       top.append(left, right);
       card.append(top);
       recentRunsEl.append(card);
+    }
+  }
+
+  async function openLinkedJob(link) {
+    const id=link.job_id;
+    const findCard=()=>document.getElementById('gw-job-'+id);
+    try {
+      let j=allJobs.find(x=>x.id===id);
+      if (!j) {
+        const response=await api('get_job',{job_id:id,all_owners:true});
+        j=response.job;
+        if(!j) throw new Error('작업을 찾을 수 없습니다.');
+      }
+      const detailJob=j;
+      selectedJobId=j.id;
+      renderTable();
+      renderDetail(detailJob);
+      (findCard() || detailEl).scrollIntoView({behavior:'smooth',block:'center'});
+      if (!findCard()) {
+        detailEl.tabIndex=-1;
+        detailEl.focus({preventScroll:true});
+      }
+    } catch (e) {
+      tell('연결된 Job을 열지 못했습니다: '+e.message,'err');
+    }
+  }
+  const handoffStatesKst = {
+    ready:'보관 대기', archive_claimed:'보관 중', archive_hold:'보관 보류',
+    done:'보관 완료', failed:'처리 실패', research_pending:'검증 대기', research_claimed:'검증 중'
+  };
+
+  async function openBrowserResult(batch,row,opener) {
+    const dlg = el('dialog',null,'gw-result-dialog');
+    dlg.setAttribute('aria-labelledby','gw-result-title');
+    const heading = el('h3',row.label);
+    heading.id = 'gw-result-title';
+    const bar = el('div',null,'gw-browser-card-top');
+    bar.append(heading,btn('닫기',() => dlg.close()));
+    const body = el('div','결과 불러오는 중…','gw-result-body');
+    dlg.append(bar,body);
+    dlg.addEventListener('close',() => { dlg.remove(); if (opener?.isConnected) opener.focus(); },{once:true});
+    document.body.append(dlg);
+    dlg.showModal();
+    try {
+      if (!row.has_capture) {
+        body.textContent = '이 URL에 저장된 결과 캡처가 없습니다.';
+        return;
+      }
+      const result = await api('browser_result_get',{evidence_ref:batch,job_id:row.item,all_owners:true});
+      if (!dlg.open) return;
+      body.replaceChildren();
+      if (!result.has_capture) { body.textContent = '이 URL에 저장된 결과 캡처가 없습니다.'; return; }
+      const when = new Date(result.captured_ms).toLocaleString('ko-KR',{timeZone:'Asia/Seoul'});
+      body.append(el('p',`캡처 ${when} KST · 공개 결과 링크만 표시합니다. 전체 페이지 원본은 아닙니다.`,'gw-item-sub'));
+      const list = el('ol');
+      for (const v of result.results || []) {
+        const item = el('li'), link = el('a',v.title,'gw-link');
+        try { if (new URL(v.url).protocol === 'https:') link.href = v.url; } catch (_) {}
+        link.target='_blank'; link.rel='noopener noreferrer';
+        item.append(link); list.append(item);
+      }
+      if (!(result.results || []).length) body.append(el('p','캡처할 공개 결과 링크가 없었습니다.'));
+      else body.append(list);
+      const raw = el('details',null,'gw-details-box');
+      raw.append(el('summary','정리된 HTML 소스'),el('pre',result.html || '', 'gw-result-source'));
+      body.append(raw);
+    } catch (err) {
+      if (dlg.open) body.textContent = '결과를 불러오지 못했습니다: ' + err.message;
+    }
+  }
+
+  async function refreshBrowserQueue() {
+    if (!browserQueueBody || browserQueueBusy || document.hidden) return;
+    browserQueueBusy = true;
+    try {
+      const data = await api('browser_queue', { all_owners: true });
+      const groups = data.batches || [];
+      browserQueueUpdated.textContent = '5초마다 갱신 · ' + new Date(data.as_of_ms).toLocaleTimeString('ko-KR', {timeZone:'Asia/Seoul'}) + ' KST';
+      const snapshot = JSON.stringify(groups);
+      if (snapshot === lastBrowserQueueRows) return;
+      lastBrowserQueueRows = snapshot;
+      const previous = new Map(Array.from(browserQueueBody.children, old => [old.dataset.round, old]));
+      const fmt = new Intl.DateTimeFormat('ko-KR', {timeZone:'Asia/Seoul',month:'numeric',day:'numeric',hour:'2-digit',minute:'2-digit',second:'2-digit',hour12:false});
+      const displayTime = t => typeof t === 'number' && t > 0 ? fmt.format(t) : null;
+      const isDone = row => ['result','no_result','skipped'].includes(row.state);
+
+      const fragment = document.createDocumentFragment();
+      if (!groups.length) fragment.append(el('p', '등록된 브라우저 요청이 없습니다.', 'gw-item-sub'));
+      for (const [i, b] of groups.entries()) {
+        const block = el('details', null, 'gw-browser-batch');
+        block.open = previous.has(b.evidence_ref) ? previous.get(b.evidence_ref).open : i === 0;
+        block.dataset.round = b.evidence_ref;
+        const time = b.evidence_ref.slice(8,28).replace(/T(\d\d)-(\d\d)-(\d\d)Z$/, 'T$1:$2:$3Z');
+        const dt = new Date(time);
+        const title = Number.isNaN(dt.getTime()) ? b.evidence_ref.slice(8) : dt.toLocaleString('ko-KR', { timeZone: 'Asia/Seoul' }) + ' KST';
+        block.append(el('summary', `${title} · URL ${b.total}개 · 대기/진행 ${b.pending} · 확인 필요 ${b.attention} · 종료 ${b.finished}`));
+        const summary = el('div', `실제 Google 요청 ${b.google_sent}건 · 서로 다른 쿼리 종료 ${b.google_finished}/${b.goal} · 등록 목표 ${b.google_planned}/${b.goal}`, 'gw-browser-metrics');
+        const run = el('a', 'Run Log ↗', 'gw-link');
+        run.href = runLogHref(b.evidence_ref.slice(8)); run.target = '_blank'; run.rel = 'noopener noreferrer';
+        if (typeof b.linked_jobs==='number') summary.append(document.createTextNode(
+          ` · 이 회차 보관 접수 ${b.linked_jobs}건 · 검색 결과 있으나 보관 미접수 ${b.unsubmitted_results || 0}개 · 검증 Job ${b.verification_jobs || 0}개`));
+        summary.append(document.createTextNode(' · '), run);
+        block.append(summary);
+        const grid = el('div', null, 'gw-browser-columns');
+        const numbered = b.rows.map((row,j) => ({row,ordinal:j+1}));
+        const waiting = numbered.filter(v => !isDone(v.row));
+        const finished = numbered.filter(v => isDone(v.row)).sort((x,y) =>
+          (y.row.observed_ms || y.row.permit_ms || 0) - (x.row.observed_ms || x.row.permit_ms || 0) || y.ordinal-x.ordinal);
+        const drawColumn = (heading,rows,kind) => {
+          const col = el('section', null, 'gw-browser-column');
+          col.setAttribute('aria-label', heading);
+          col.append(el('h4', `${heading} (${rows.length})`, 'gw-browser-column-title'));
+          const list = el('div', null, 'gw-browser-list ' + kind);
+          if (!rows.length) list.append(el('p', '아직 URL이 없습니다.', 'gw-item-sub'));
+          for (const {row,ordinal} of rows) {
+            const wrap = el('div', null, 'gw-browser-card');
+            const top = el('div', null, 'gw-browser-card-top');
+            top.append(el('span', `${ordinal}. ${row.label}`, 'gw-browser-label'), el('span', requestStates[row.state] || row.state, 'gw-pill ' +
+              (isDone(row) ? 'done' : row.state === 'blocked' || row.state === 'verification_wait' ? 'archive_hold' : 'ready')));
+            const link = el('a', row.url, 'gw-link gw-browser-url');
+            try {
+              const parsed = new URL(row.url);
+              if (parsed.protocol === 'https:' && !parsed.username && !parsed.password) link.href = row.url;
+            } catch (_) { /* display as text */ }
+            link.target = '_blank'; link.rel = 'noopener noreferrer';
+            const dates = [row.source === 'google' ? 'Google' : 'Pylon 검토', '등록 ' + (displayTime(row.created_ms) || '—')];
+            if (row.submitted_ms) dates.push('전송 확인 ' + displayTime(row.submitted_ms));
+            else if (row.permit_ms) dates.push('요청 허가 ' + displayTime(row.permit_ms));
+            if (row.observed_ms) dates.push((isDone(row) ? '완료 확인 ' : '상태 확인 ') + displayTime(row.observed_ms));
+            else if (isDone(row)) dates.push('완료 시각 기록 없음');
+            wrap.append(top,link,el('div',dates.join(' · '),'gw-browser-dates'));
+            if (isDone(row)) {
+              const view = btn(row.has_capture ? '결과 보기' : '캡처 없음',() => void openBrowserResult(b.evidence_ref,row,view));
+              view.classList.add('gw-capture-button');
+              wrap.append(view);
+            }
+            const transition=el('div',null,'gw-browser-handoff');
+            if (row.jobs?.length) {
+              transition.append(el('span','작업 큐로 전달 →','gw-item-sub'));
+              for (const j of row.jobs) {
+                const tag=btn(`${handoffStatesKst[j.state] || j.state} · #${j.job_id.slice(0,8)}${j.same_batch ? '' : ' (다른 회차)'}`,()=>void openLinkedJob(j));
+                tag.title=(j.reason ? j.reason+' · ' : '')+'연결된 Job 열기';
+                transition.append(tag);
+              }
+            } else if (row.verification_job) {
+              const j=row.verification_job;
+              transition.append(el('span','검증 큐로 전달 →','gw-item-sub'));
+              const b=btn(`${STATE_META[j.state]?.label || j.state} · #${j.job_id.slice(0,8)}`,()=>void openLinkedJob(j));
+              b.title='검증 Job 상세 열기';
+              transition.append(b);
+              if (j.state==='verification_review') transition.append(el('span','보관 전 확인 필요','gw-item-sub'));
+            } else if (row.handoff_status==='not_submitted') {
+              transition.append(el('span','보관 미접수 · 검증 완료 후 접수','gw-item-sub'));
+            } else if (row.handoff_status==='reference_only') {
+              transition.append(el('span','참고 URL · 음반별 Job과 별개','gw-item-sub'));
+            } else if (row.handoff_status==='no_result') {
+              transition.append(el('span','검색 결과 없음 · Job 미생성','gw-item-sub'));
+            }
+            if (transition.childNodes.length) wrap.append(transition);
+            list.append(wrap);
+          }
+          col.append(list);
+          const prior = previous.get(b.evidence_ref)?.querySelector('.gw-browser-list.'+kind);
+          col.savedScroll = prior?.scrollTop || 0;
+          return col;
+        };
+        grid.append(drawColumn('대기·진행·확인 필요',waiting,'waiting'),drawColumn('완료 URL',finished,'finished'));
+        block.append(grid); fragment.append(block);
+      }
+      browserQueueBody.replaceChildren(fragment);
+      for (const col of browserQueueBody.querySelectorAll('.gw-browser-column')) col.querySelector('.gw-browser-list').scrollTop = col.savedScroll;
+
+    } catch (e) {
+      browserQueueUpdated.textContent = '브라우저 요청 목록을 불러오지 못했습니다: ' + e.message;
+    } finally {
+      browserQueueBusy = false;
     }
   }
 
@@ -315,51 +501,68 @@
     detailEl.append(tl);
   }
 
+  const isTerminalJob = j => ['done','failed','pilot_done','pilot_failed'].includes(j.state);
+  const jobKst = t => t ? new Date(t*1000).toLocaleString('ko-KR',{timeZone:'Asia/Seoul',hour12:false}) : '—';
+  const jobFilterKey = () => JSON.stringify([activeNs,stateSelect.value]);
+  let quickJobBusy = false;
+
+  async function loadJobLists() {
+    const args = {all_owners:true,limit:100,
+      ...(activeNs ? {namespace:activeNs} : {}),
+      ...(stateSelect.value ? {state:stateSelect.value} : {})};
+    const [active,terminal] = await Promise.all([api('list_jobs',{...args,group:'active'}),api('list_jobs',{...args,group:'terminal'})]);
+    return [...(active.jobs||[]).filter(j=>!isTerminalJob(j)),...(terminal.jobs||[]).filter(isTerminalJob)];
+  }
+
   function renderTable() {
-    tbodyEl.replaceChildren();
-    const list = filteredJobs();
-    if (!list.length) {
-      const tr = el('tr');
-      const td = el('td', 'No matching jobs. Try clearing the search filter or enqueueing a new item.', 'gw-empty');
-      td.colSpan = 5;
-      tr.append(td);
-      tbodyEl.append(tr);
-      return;
-    }
-    for (const j of list) {
-      const tr = el('tr', null, j.id === selectedJobId ? 'selected' : '');
-      tr.onclick = () => {
-        selectedJobId = j.id;
-        renderTable();
-        renderDetail(j);
-      };
+    const total = filteredJobs();
+    const make = (name,items,kind) => {
+      const prior = jobListsEl.querySelector('.gw-browser-list.'+kind)?.scrollTop || 0;
+      const box = el('section',null,'gw-browser-column');
+      box.setAttribute('aria-label',name);
+      box.append(el('h4',`${name} (${items.length})`,'gw-browser-column-title'));
+      const list = el('div',null,'gw-browser-list '+kind);
+      if (!items.length) list.append(el('p','표시할 Job이 없습니다.','gw-item-sub'));
+      for (const j of items) {
+        const card = el('article',null,'gw-browser-card gw-job-card'+(j.id===selectedJobId?' selected':''));
+        card.id='gw-job-'+j.id;
+        const top = el('div',null,'gw-browser-card-top');
+        const select = btn(j.item_key,()=>{selectedJobId=j.id;renderTable();renderDetail(j);});
+        select.classList.add('gw-job-select');
+        select.setAttribute('aria-pressed', String(j.id===selectedJobId));
+        top.append(select,pill(j.state));
+        const meta = [j.namespace,`#${j.id.slice(0,8)}`,`시도 ${j.attempts}회`];
+        if(j.reason) meta.push(j.reason);
+        const timestamps = [`등록 ${jobKst(j.created)}`,`${isTerminalJob(j)?'종료':'갱신'} ${jobKst(j.updated)} KST`];
+        card.append(top,el('div',meta.join(' · '),'gw-browser-dates'),el('div',timestamps.join(' · '),'gw-browser-dates'));
+        if (j.result_ref || j.evidence_ref) card.append(renderRefNode(j.result_ref || j.evidence_ref));
+        list.append(card);
+      }
+      box.append(list);
+      return {box,list,prior};
+    };
+    const active = make('대기·진행·보류',total.filter(j=>!isTerminalJob(j)),'active-jobs');
+    const terminal = make('종료된 Job',total.filter(isTerminalJob),'terminal-jobs');
+    jobListsEl.replaceChildren(active.box,terminal.box);
+    active.list.scrollTop=active.prior;
+    terminal.list.scrollTop=terminal.prior;
+  }
 
-      const evCount = (runLogEventsByJob.get(j.id) || []).length;
-      const itemTd = el('td');
-      itemTd.append(
-        el('div', j.item_key, 'gw-item-title'),
-        el('div', `${j.namespace} · #${j.id.slice(0, 8)}${evCount ? ` · ${evCount} log events` : ''}`, 'gw-item-sub'),
-      );
-
-      const statusTd = el('td');
-      statusTd.append(pill(j.state));
-      if (j.reason) statusTd.append(el('div', j.reason, 'gw-item-sub'));
-
-      const refTd = el('td');
-      if (j.result_ref) refTd.append(el('div', 'Result: ' + j.result_ref, 'gw-item-sub'));
-      if (j.evidence_ref) refTd.append(el('div', 'Evidence: ' + j.evidence_ref, 'gw-item-sub'));
-      if (!j.result_ref && !j.evidence_ref) refTd.append(el('span', '—', 'gw-item-sub'));
-
-      const attTd = el('td', `${j.attempts} / f${j.fence}`, 'gw-item-sub');
-
-      const timeTd = el('td');
-      const rel = el('div', relTime(j.updated));
-      rel.title = fullTime(j.updated);
-      timeTd.append(rel, el('div', fullTime(j.updated), 'gw-item-sub'));
-
-      tr.append(itemTd, statusTd, refTd, attTd, timeTd);
-      tbodyEl.append(tr);
-    }
+  async function refreshJobColumns() {
+    if (document.hidden || quickJobBusy || !jobListsEl) return;
+    quickJobBusy=true;
+    const key=jobFilterKey();
+    try {
+      const jobs=await loadJobLists();
+      if (key!==jobFilterKey() || JSON.stringify(jobs)===JSON.stringify(allJobs)) return;
+      const before=allJobs.find(j=>j.id===selectedJobId);
+      allJobs=jobs;
+      const selected=allJobs.find(j=>j.id===selectedJobId);
+      if(!selected) selectedJobId=null;
+      renderTable();
+      if (JSON.stringify(before)!==JSON.stringify(selected)) renderDetail(selected || null);
+    } catch (_) { /* Existing list stays visible; use Refresh for detailed error. */ }
+    finally { quickJobBusy=false; }
   }
 
   async function refresh() {
@@ -367,23 +570,15 @@
     try {
       const [st, ls] = await Promise.all([
         api('status', { all_owners: true }),
-        api('list_jobs', {
-          all_owners: true,
-          limit: 100,
-          ...(activeNs ? { namespace: activeNs } : {}),
-          ...(stateSelect.value ? { state: stateSelect.value } : {}),
-        }),
+        loadJobLists(),
         loadRunLogs(),
       ]);
       renderKpis(st.counts || {}, st.archive_capacity_per_namespace);
       renderNamespaces(st.namespaces || []);
-      allJobs = ls.jobs || [];
+      allJobs = ls || [];
 
       if (selectedJobId && !allJobs.some((x) => x.id === selectedJobId)) {
         selectedJobId = null;
-      }
-      if (!selectedJobId && allJobs.length) {
-        selectedJobId = allJobs[0].id;
       }
       renderTable();
       renderDetail(allJobs.find((x) => x.id === selectedJobId) || null);
@@ -512,21 +707,10 @@
     toastEl = el('div', 'Loading queue…', 'gw-toast');
 
     gridEl = el('div', null, 'gw-grid');
-    const wrap = el('div', null, 'gw-table-wrap');
-    const table = el('table', null, 'gw-table');
-    const thead = el('thead');
-    const htr = el('tr');
-    for (const h of ['Item', 'Status', 'Evidence / Result', 'Attempts', 'Updated']) {
-      htr.append(el('th', h));
-    }
-    thead.append(htr);
-    tbodyEl = el('tbody');
-    table.append(thead, tbodyEl);
-    wrap.append(table);
-
+    jobListsEl = el('div', null, 'gw-browser-columns gw-job-columns');
     detailEl = el('aside', null, 'gw-detail');
     detailEl.style.display = 'none';
-    gridEl.append(wrap, detailEl);
+    gridEl.append(jobListsEl,detailEl);
 
     const runsBox = el('details', null, 'gw-details-box');
     runsBox.open = true;
@@ -545,7 +729,19 @@
     toolsBody.append(eqBar, logEl);
     toolsBox.append(toolsBody);
 
-    root.append(hero, kpisEl, alertEl, toolbar, toastEl, gridEl, runsBox, toolsBox);
+    const browserBox = el('section', null, 'gw-browser-panel');
+    browserBox.append(el('h3', '실시간 브라우저 요청 큐'));
+    browserQueueUpdated = el('p', '브라우저 요청 목록 로딩 중…', 'gw-item-sub');
+    browserQueueBody = el('div', null, 'gw-browser-body');
+    browserBox.append(browserQueueUpdated, browserQueueBody);
+    const jobBox = el('section', null, 'gw-browser-panel gw-job-panel');
+    jobBox.append(el('h3','실시간 작업 큐'),el('p','5초마다 갱신 · 브라우저 결과와 별도로 추적 · 각 영역 최근 100건','gw-item-sub'),
+      alertEl,toolbar,toastEl,gridEl);
+    root.append(hero,browserBox,jobBox,kpisEl,runsBox,toolsBox);
+    void refreshBrowserQueue();
+    setInterval(() => void refreshBrowserQueue(), 5000);
+    setInterval(() => void refreshJobColumns(),5000);
+    document.addEventListener('visibilitychange', () => { void refreshBrowserQueue(); void refreshJobColumns(); });
     host.append(root);
     void refresh();
   }

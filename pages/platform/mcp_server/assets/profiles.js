@@ -163,7 +163,7 @@
       const config={};
       for(const n of names){
         const tools=[...new Set(fields[n].value.split(/\s+/).filter(Boolean))].sort();
-        if(tools.length>2000||tools.some(t=>t.length>200||!/^[A-Za-z0-9_/-]+\.[A-Za-z0-9_-]+$/.test(t)||t==='platform/mcp_server.rpc'))throw Error('Invalid or unavailable tool ID in '+n);
+        if(tools.length>2000||tools.some(t=>t.length>200||!/^[A-Za-z0-9_/-]+\.[A-Za-z0-9_-]+(?:\.[A-Za-z0-9_-]+)*$/.test(t)||t==='platform/mcp_server.rpc'))throw Error('Invalid or unavailable tool ID in '+n);
         const needsWrite=tools.some(t=>t.startsWith('platform/work_runner.')||(readOnlyTools.size>0&&!readOnlyTools.has(t)));
         config[n]=needsWrite?{tools,allow_writes:true}:{tools};
       }

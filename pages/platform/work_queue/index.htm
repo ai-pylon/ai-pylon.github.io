@@ -1,0 +1,28 @@
+<!doctype html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="app-template" content="1.1.0">
+  <title>Work Queue — AI Pylon</title>
+  <script src="/appui/loader.js"></script><script>AppUIAssets.loadCss();</script>
+  <link rel="stylesheet" href="assets/work_queue.css">
+</head>
+<body data-auto-init="false" data-page-id="platform-work_queue" data-page-title="Work Queue">
+  <nav id="app-menubar" class="ai-app-menu" aria-label="앱 메뉴"></nav>
+  <div id="app-main" class="ai-app-main">
+    <aside id="app-left" class="ai-app-left" aria-label="왼쪽 패널"></aside>
+    <main id="app-content" class="ai-app-content content-layout" aria-label="Work Queue">
+      <div id="app-content-top" class="content-top"></div><div id="app-content-body" class="content-body"></div><div id="app-content-bottom" class="content-bottom"></div>
+    </main>
+    <aside id="app-right" class="ai-app-right" aria-label="오른쪽 패널"></aside>
+  </div>
+  <footer id="app-statusbar" class="ai-app-status" aria-label="앱 상태"></footer>
+  <script>
+    window.APPUI_BUNDLES=window.APPUI_BUNDLES||{};
+    ['foundation','shell'].forEach(function(k){window.APPUI_BUNDLES[k]='/appui/bundle/'+k+'.js';});
+    window.AppUIReady=AppUIAssets.load('foundation','shell');
+  </script>
+  <script src="assets/work_queue.js" defer></script>
+</body>
+</html>
