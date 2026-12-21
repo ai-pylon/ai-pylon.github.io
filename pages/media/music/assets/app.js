@@ -1535,6 +1535,7 @@ window.AppUIReady.then(() => {
 
   app = AppUI.createApp({
     id: "personal-music-player",
+    appId: "personal/library/music",
     title: "Music Player",
     leftSidebar: {
       width: 290,

@@ -46,7 +46,7 @@ window.AppUIAssets = window.AppUIAssets || {};
 
   /* Bundle definitions — also read by the server-side bundler. */
   /* BUNDLES_START */
-  var _fwVersion = '2464b194c285b541';
+  var _fwVersion = '2c5456a0c9ee9cbb';
   var _bundleDefs = {
     'foundationCore': [
       '/appui/src/foundation/storage.js',

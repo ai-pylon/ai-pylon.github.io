@@ -348,7 +348,10 @@
     // a signed-out visitor of a public page (the gateway's flag, no call) may not ask routes: skip it, no 401 in the console
     if (window.__PYLON_ANONYMOUS__) return {error: 'sign in to see the backend'};
     const op = args => window.AppUIApi.operation('providers/pylon', 'routes', args, {timeout: 15000});
-    let r = await op({page: location.pathname, page_id: (config && config.id) || ''});
+    const routeArgs = (config && config.appId)
+      ? {app: config.appId}
+      : {page: location.pathname, page_id: (config && config.id) || ''};
+    let r = await op(routeArgs);
     if (!r || r.ok === false) return {error: (r && r.error) || 'unavailable'};
     if (r.app === undefined) {
       const apps = await (window.AppUIShellDeclaredSidebars?.apps?.() || Promise.resolve([])).catch(() => []);
