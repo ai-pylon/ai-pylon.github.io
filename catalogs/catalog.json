@@ -4,25 +4,6 @@
   "page_count": 93,
   "apps": [
     {
-      "id": "ai/kiro/doctor",
-      "group": "ai",
-      "name": "doctor",
-      "title": "Kiro Doctor",
-      "category": "ai/kiro",
-      "description": "Diagnose + repair kiro-cli session-resume failures. A stale {session_id}.lock left by a crashed/killed kiro-cli process blocks --resume-id with 'Access is denied (os error 5)' / 'Session is active in another process'. This app scans the CLI session store (~/.kiro/sessions/cli, relocatable via KIRO_HOME), classifies each lock STALE (owner PID dead) vs ACTIVE, and clears the stale ones (backing each up to <lock>.bak). Pure stdlib, no daemon. Read ops are read_only; fix is safety=confirm and never removes an ACTIVE lock unless force=true. Ported from ai-pylon v1.",
-      "tags": [
-        "kiro"
-      ],
-      "workspace": {
-        "role": "infra"
-      },
-      "api": "/v1/apps/ai/kiro/doctor",
-      "has_api": true,
-      "page": "/pages/ai/kiro/doctor/",
-      "has_page": true,
-      "needs_apps": []
-    },
-    {
       "id": "ai/kiro/indicator",
       "group": "ai",
       "name": "indicator",
@@ -1688,25 +1669,6 @@
       ]
     },
     {
-      "id": "platform/router",
-      "group": "platform",
-      "name": "router",
-      "title": "Router",
-      "category": "platform/operations",
-      "description": "The public hostnames of this host: the Caddy routes it owns (the VM's DriveManager, DriveShare, pylon-server and pylon-server hosts, the ProjectHub path and the hub redirect), reconciled through Caddy's localhost admin API with every other route preserved, plus read-only diagnostics and the versioned root Caddyfile. Hosts without Caddy (Windows, AppForge) report that routing is done elsewhere. Moved from the pylon-server Router project.",
-      "tags": [
-        "observability"
-      ],
-      "workspace": {
-        "role": "infra"
-      },
-      "api": "/v1/apps/platform/router",
-      "has_api": true,
-      "page": "/pages/platform/router/",
-      "has_page": true,
-      "needs_apps": []
-    },
-    {
       "id": "platform/run_log",
       "group": "platform",
       "name": "run_log",
@@ -2348,6 +2310,13 @@
       "page": "/pages/system/wakeup/",
       "has_page": true,
       "needs_apps": []
+    },
+    {
+      "app_id": "media/music",
+      "title": "Music Player",
+      "description": "Browse and play your music library via Pylon or Android Direct Google Drive.",
+      "group": "media",
+      "url": "/pages/media/music/"
     }
   ]
 }
