@@ -27,12 +27,18 @@ window.AppUIReady.then(() => {
   }
   async function rawPostJson(url, args = {}) {
     if(url===CATALOG_API+'list'){
-      const key=JSON.stringify(args),previous=catalogResponses.get(key),query=new URLSearchParams();for(const [name,value] of Object.entries(args))if(value!==undefined&&value!==null)query.set(name,String(value));
-      let etag=null;const response=await AppUIApi.requestResponse('/apps/personal/library/music/library/catalog?'+query,null,{method:'GET',headers:previous?{'If-None-Match':previous.etag}:{},decode:res=>{etag=res.headers.get('ETag');return res.status===304?null:res.json();}});
-      if(response.status===304&&previous)return structuredClone(previous.data);
-      if(!response.data?.ok)throw new Error(response.data?.error||'Catalog unavailable');
-      if(etag){catalogResponses.set(key,{etag,data:response.data});while(catalogResponses.size>30)catalogResponses.delete(catalogResponses.keys().next().value);}
-      return response.data;
+      try {
+        const key=JSON.stringify(args),previous=catalogResponses.get(key),query=new URLSearchParams();for(const [name,value] of Object.entries(args))if(value!==undefined&&value!==null)query.set(name,String(value));
+        let etag=null;const response=await AppUIApi.requestResponse('/apps/personal/library/music/library/catalog?'+query,null,{method:'GET',headers:previous?{'If-None-Match':previous.etag}:{},decode:res=>{etag=res.headers.get('ETag');return res.status===304?null:res.json();}});
+        if(response.status===304&&previous)return structuredClone(previous.data);
+        if(response.data?.ok){
+          if(etag){catalogResponses.set(key,{etag,data:response.data});while(catalogResponses.size>30)catalogResponses.delete(catalogResponses.keys().next().value);}
+          return response.data;
+        }
+        if(response.status!==502&&!/agent host/i.test(response.data?.error||''))throw new Error(response.data?.error||'Catalog unavailable');
+      } catch (err) {
+        if (!/agent host|502/i.test(String(err && err.message || err))) throw err;
+      }
     }
 
     const r = await AppUIApi.requestResponse(url, args, {
