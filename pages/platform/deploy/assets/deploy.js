@@ -4,8 +4,9 @@
   "use strict";
   var API = "/v1/apps/platform/deploy/";
   var LABEL = {push_foundation: "Push foundation", build_deploy: "Build + deploy", upload: "Upload pylon-server",
-               start_vm: "Start VM", upgrade_foundation: "Upgrade bootstrap", install_foundation: "Install / update bootstrap", install_daemon: "Install daemon"};
-  var KIND = {appforge: "AppForge", vm: "Google VM", local: "This machine"};
+               start_vm: "Start VM", upgrade_foundation: "Upgrade bootstrap", install_foundation: "Install / update bootstrap", install_daemon: "Install daemon",
+               provision: "Provision (restore state)"};
+  var KIND = {appforge: "AppForge", vm: "Google VM", local: "This machine", ssh: "SSH lab host"};
   var main = null, timers = {};
   function api(op, args) {
     return fetch(API + op, {method: "POST", headers: {"Content-Type": "application/json"},
@@ -56,6 +57,44 @@
       ".dp-diff{font-size:12px}.dp-diff summary{cursor:pointer;opacity:.85}.dp-diff-list{margin:4px 0 0;padding-left:18px;max-height:140px;overflow:auto}",
     ].join("\n");
     document.head.appendChild(st);
+  }
+
+  // Is the target answering /health from THIS PC right now? (AppForge is internal-only: on a public network it is
+  // simply not reachable, and the page says so before a run is started rather than failing halfway.)
+  function reachability(s) {
+    if (!s || s.pending) return {text: "◌ checking", color: "", title: "Waiting for the first /health probe"};
+    if (!s.ok) return {text: "○ unknown", color: "#b45309", title: String(s.error || s._error || "status unavailable")};
+    var h = s.health || {};
+    if (h.error || h.http) {
+      return {text: "○ not reachable from this PC", color: "#b91c1c",
+              title: "/health: " + (h.error || "HTTP " + h.http) + " - a different network, a stopped target, or an app that does not exist yet"};
+    }
+    return {text: "● reachable", color: "#15803d", title: "/health answered" + (h.build ? " (build " + h.build + ")" : "")};
+  }
+
+  // A live run on a remote target: its NAME is typed to confirm (like a repository delete), so one click cannot hit
+  // the wrong environment. Resolves true only when the typed name matches. Local runs keep the plain confirm.
+  function confirmTyped(name, text) {
+    if (!(window.AppUIDialog && AppUIDialog.confirmAsync)) {
+      var v = window.prompt(text + "\n\nType the target name (" + name + ") to continue:");
+      return Promise.resolve(v !== null && v.trim() === name);
+    }
+    var body = document.createElement("div");
+    var p = document.createElement("p"); p.style.whiteSpace = "pre-wrap"; p.textContent = text; body.appendChild(p);
+    var hint = document.createElement("p"); hint.textContent = "Type " + name + " to continue:"; body.appendChild(hint);
+    var input = document.createElement("input");
+    input.type = "text"; input.autocomplete = "off"; input.spellcheck = false;
+    input.setAttribute("aria-label", "Type the target name to confirm");
+    body.appendChild(input);
+    return AppUIDialog.confirmAsync(body).then(function (ok) {
+      if (!ok) return false;
+      if (input.value.trim() === name) return true;
+      toast("error", "The name did not match - nothing was run on " + name + ".");
+      return false;
+    });
+  }
+  function confirmRun(t, name, text) {
+    return t.kind === "local" ? Promise.resolve(window.confirm(text)) : confirmTyped(name, text);
   }
 
   function stateText(s) {
@@ -122,18 +161,33 @@
   function card(name, t) {
     var c = node("div", null, {"class": "dp-card"});
     c.appendChild(node("h3", (KIND[t.kind] || t.kind) + " — " + name));
+    var badge = node("span", "◌ checking", {"class": "dp-badge", title: "Is this target answering /health from this PC right now?"});
+    badge.style.cssText = "margin-left:.6rem;font-size:.78rem;font-weight:600;padding:.1rem .5rem;border-radius:999px;border:1px solid currentColor;opacity:.8";
+    c.firstChild.appendChild(badge);
+    if (t.protected === true) {
+      var lock = node("span", "🔒 protected", {title: "A live run on this target needs its name typed to confirm (deploy/targets.json: protected)"});
+      lock.style.cssText = "margin-left:.5rem;font-size:.78rem;font-weight:600";
+      c.firstChild.appendChild(lock);
+    }
     var urlEl = node("div", null, {"class": "dp-url"});
-    if (t.url) urlEl.appendChild(node("a", t.url, {href: t.url, target: "_blank", rel: "noopener"}));
+    if (t.kind === "ssh") {          // no public url: reached through an auth_ssh -L forward to its loopback port
+      urlEl.appendChild(node("span", "ssh " + (t.ssh_host || "?") + " · " + (t.install_dir || "") + " · loopback port " +
+        (t.gateway_port || 8772) + (t.python ? " · " + t.python : "") + " (through an SSH tunnel)"));
+    } else if (t.url) urlEl.appendChild(node("a", t.url, {href: t.url, target: "_blank", rel: "noopener"}));
     c.appendChild(urlEl);
     var st = node("div", "checking…", {"class": "dp-state muted"}); c.appendChild(st);
     var warnEl = node("div", "", {"class": "dp-warn", hidden: ""}); c.appendChild(warnEl);
     var diffEl = node("div", null, {"class": "dp-diff", hidden: ""}); c.appendChild(diffEl);
-    var lastStatus = null;
+    var lastStatus = null, pendingRetries = 0;
     var steps = node("div", null, {"class": "dp-steps"});
     var log = node("pre", "", {"class": "dp-log", hidden: ""});
     var refresh = function () {
       api("status", {target: name}).then(function (s) {
         lastStatus = s;
+        // a slow first probe (a stopped VM, an ssh tunnel) answers "pending": ask again until it has an answer
+        if (s && s.pending && pendingRetries++ < 20) setTimeout(refresh, 3000); else if (!(s && s.pending)) pendingRetries = 0;
+        var reach = reachability(s);
+        badge.textContent = reach.text; badge.style.color = reach.color; badge.title = reach.title;
         var x = stateText(s); st.textContent = x[0]; st.className = "dp-state " + x[1];
         if (s && s.bridge) {
           var br = s.bridge;
@@ -161,10 +215,14 @@
             det.appendChild(ul);
             diffEl.appendChild(det);
             diffEl.appendChild(btn("↑ Upload " + miss.length + " missing only", function () {
-              if (!confirm("Upload " + miss.length + " missing app(s) to " + name + "?")) return;
-              api("deploy_apps", {target: name, apps: miss, confirm: true}).then(function (j) {
-                if (!j.ok) { log.hidden = false; log.textContent = j.error || j._error; return; }
-                follow(name, j.id, log, refresh, steps);
+              confirmRun(t, name, "Upload " + miss.length + " missing app(s) to " + name + "?").then(function (ok) {
+                if (!ok) return;
+                var up = {target: name, apps: miss, confirm: true};
+                if (t.kind !== "local") up.confirm_target = name;
+                api("deploy_apps", up).then(function (j) {
+                  if (!j.ok) { log.hidden = false; log.textContent = j.error || j._error; return; }
+                  follow(name, j.id, log, refresh, steps);
+                });
               });
             }));
           }
@@ -184,19 +242,34 @@
     refresh();
     var prev = window.__deployRefreshCards;
     window.__deployRefreshCards = function () { if (prev) prev(); refresh(); };
+    // NEXT_TODO #8: auto_review decides the app review without a person ONLY when every app is new or identical;
+    // any changed app still opens the review panel below the log
+    var autoLbl = node("label", null, {"class": "cr-opt", title: "Decide the app review automatically when every app is not installed (replace) or identical (skip); a changed app still waits for you"});
+    var autoCb = node("input", null, {type: "checkbox", "aria-label": "Auto-review new or identical apps"});
+    autoLbl.appendChild(autoCb);
+    autoLbl.appendChild(document.createTextNode(" auto-review new/identical apps"));
     var runIt = function (list, what) {
       var extraWarn = (list.indexOf("push_foundation") >= 0 && lastStatus && (lastStatus.foundation_dirty || []).length)
         ? "\n\nWarning: " + lastStatus.foundation_dirty.length + " foundation file(s) have uncommitted local changes and will NOT be included (Push foundation packages git HEAD)." : "";
-      if (!confirm("Run " + what + " on " + name + " (" + t.url + ")?" + extraWarn)) return;
-      api("run", {target: name, steps: list, confirm: true}).then(function (j) {
-        if (!j.ok) { log.hidden = false; log.textContent = j.error || j._error; return; }
-        follow(name, j.id, log, refresh, steps);
+      var reach = reachability(lastStatus);
+      var reachWarn = (lastStatus && !lastStatus.pending && /not reachable/.test(reach.text))
+        ? "\n\nNote: " + name + " is not answering /health from this PC right now (" + reach.title + "). Steps that talk to it will fail." : "";
+      confirmRun(t, name, "Run " + what + " on " + name + " (" + t.url + ")?" + extraWarn + reachWarn).then(function (ok) {
+        if (!ok) return;
+        var args = {target: name, steps: list, confirm: true};
+        if (t.kind !== "local") args.confirm_target = name;
+        if (autoCb.checked) args.auto_review = true;
+        api("run", args).then(function (j) {
+          if (!j.ok) { log.hidden = false; log.textContent = j.error || j._error; return; }
+          follow(name, j.id, log, refresh, steps);
+        });
       });
     };
     steps.appendChild(btn("▶ Run " + (t.default_run || []).map(function (s) { return LABEL[s] || s; }).join(" → "),
       function () { runIt(t.default_run, "the full deploy"); }, true));
     (t.steps || []).forEach(function (s) { steps.appendChild(btn(LABEL[s] || s, function () { runIt([s], LABEL[s] || s); })); });
     steps.appendChild(btn("↻", refresh));
+    steps.appendChild(autoLbl);
     c.appendChild(steps);
     if (t.kind !== "local") {
       c.appendChild(tokenRow(name, t));
@@ -226,7 +299,12 @@
       if (!confirm('Import ' + chosen.length + ' app(s) from ' + name + ' into local apps/?\n\nExisting local copies are backed up and local data/ folders are preserved.')) return;
       doImport.disabled = true;
       msg.textContent = 'Importing ' + chosen.length + ' app(s)…';
-      api('import_apps', {target: name, apps: chosen, confirm: true, reload: true}).then(function (r) {
+      api('import_apps', {target: name, apps: chosen, reload: false}).then(function (review) {   // dry run = reviewed local baselines
+        if (!review || !review.ok) return review;
+        var expected = {};
+        (review.apps || []).forEach(function (a) { expected[a.app] = a.local_hash; });
+        return api('import_apps', {target: name, apps: chosen, confirm: true, reload: true, interactive: true, expected: expected});
+      }).then(function (r) {
         doImport.disabled = false;
         if (!r || !r.ok) { msg.textContent = (r && (r.error || r._error)) || 'Import failed'; return; }
         var done = (r.apps || []).filter(function (a) { return a.imported; }).length;
@@ -292,9 +370,16 @@
           row.appendChild(btn('Restore → ' + name, function () {
             if (!confirm('Restore snapshot ' + s.name + ' onto ' + name + ' and run /v1/admin/discover?')) return;
             msg.textContent = 'Restoring ' + s.name + '…';
-            api('snapshot_restore', {target: name, snapshot: s.name, confirm: true}).then(function (res) {
+            api('snapshot_restore', {target: name, snapshot: s.name, preview: true}).then(function (pv) {   // reviewed remote baselines
+              if (!pv || !pv.ok) return pv;
+              var expected = {};
+              (pv.apps || []).forEach(function (a) { expected[a.app] = a.remote_hash; });
+              return api('snapshot_restore', {target: name, snapshot: s.name, confirm: true, expected: expected});
+            }).then(function (res) {
               if (!res || !res.ok) { msg.textContent = (res && (res.error || res._error)) || 'Restore failed'; return; }
-              msg.textContent = 'Restored ' + ((res.restore && res.restore.count) || 0) + ' app(s) on ' + name + '.';
+              var skipped = res.restore && res.restore.failed ? Object.keys(res.restore.failed).length : 0;
+              msg.textContent = 'Restored ' + ((res.restore && res.restore.count) || 0) + ' app(s) on ' + name + '.' +
+                (skipped ? ' ' + skipped + ' app(s) changed on the target since review and were left untouched.' : '');
               if (window.__deployRefreshCards) window.__deployRefreshCards();
             });
           }));
@@ -652,6 +737,7 @@
     return post(API + 'set_rule', {target: t, key: key, rule: rule, confirm: true}).then(function (r) {
       if (!r || r.ok === false) { toast('error', 'Rule failed: ' + ((r && (r.error || r._error)) || '?')); return; }
       toast('success', short(t) + ': ' + (rule === 'clear' ? 'inherit' : rule) + ' ' + key.replace(/^(app|path):/, '') + ' — ' + r.apps.length + ' app(s) planned beyond the committed ones');
+      if (r.warning) toast('warn', 'Memory: ' + r.warning);   // deploy TODO #38: the pod is near its limit
       return loadTree(false);
     });
   }
@@ -858,7 +944,7 @@
       "dependencies and apps over HTTP. Which apps go where: right-click a group or app in the tree on the left.", {"class": "dp-note"}));
     var repoBox=node("section",null,{"class":"dp-card"});main.appendChild(repoBox);
     repoBox.appendChild(node("h3","Repository source management"));
-    repoBox.appendChild(node("a","Open Code Sync · GitHub and Google Drive",{href:"/apps/platform/code_sync/"}));
+    repoBox.appendChild(node("a","Open Drive Sync · GitHub and Google Drive",{href:"/apps/google/drive_sync/"}));
     repoBox.appendChild(node("p","pylon-server/repo/source · individual files via VFS; no runtime DB, credentials, or Git metadata."));
     var repoReport=node("pre","");repoBox.appendChild(repoReport);
     function repoAction(action,extra){return api("repo_sync",Object.assign({action:action},extra||{})).then(function(r){repoReport.textContent=JSON.stringify(r,null,2);if(action==="status"&&r.manifest&&manifestInput&&!manifestInput.value)manifestInput.value=r.manifest;});}

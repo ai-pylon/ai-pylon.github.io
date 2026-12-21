@@ -53,6 +53,24 @@ class ProtocolTests(unittest.IsolatedAsyncioTestCase):
         self.assertFalse(result['ok'])
         self.assertEqual(result['id'], 'bad')
 
+    async def test_rediscover_drops_removed_module_and_reregisters(self):
+        gone = SimpleNamespace(__name__='caps.gone_fixture', METHODS={})
+        providers = {'cap:test.gone': gone}
+        calls = []
+        with patch.object(agent.cap_rediscover, 'scan', return_value={'new': [], 'changed': [], 'removed': ['caps.gone_fixture'], 'errors': []}), \
+                patch.dict(agent.REREGISTER, {'fn': lambda: calls.append(1)}), patch.dict(agent.LOADED_MTIME, {'caps.gone_fixture': 1.0}):
+            result = await agent.dispatch({'id': 'r1', 'cap': 'cap:_daemon', 'method': 'rediscover'}, providers, 'linux-test')
+        self.assertTrue(result['ok'])
+        self.assertEqual((result['result']['removed'], result['result']['reregister']), (['cap:test.gone'], 'scheduled'))
+        self.assertEqual((providers, calls), ({}, [1]))
+
+    async def test_rediscover_without_changes_keeps_connection(self):
+        calls = []
+        with patch.object(agent.cap_rediscover, 'scan', return_value={'new': [], 'changed': [], 'removed': [], 'errors': []}), \
+                patch.dict(agent.REREGISTER, {'fn': lambda: calls.append(1)}):
+            result = await agent.dispatch({'id': 'r2', 'cap': 'cap:_daemon', 'method': 'rediscover'}, {}, 'linux-test')
+        self.assertEqual((result['result']['reregister'], calls), ('unchanged', []))
+
     @unittest.skipUnless(sys.platform == 'linux', 'Linux capability discovery')
     async def test_manifest_matches_discovered_capabilities(self):
         providers = agent.discover()

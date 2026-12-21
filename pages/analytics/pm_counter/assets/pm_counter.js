@@ -8,7 +8,7 @@
   function fmt(n) { return Number(n).toLocaleString("en-US"); }
   function chartLink(r) {
     var db = r.outputs && r.outputs.duckdb && r.outputs.duckdb[0];
-    return db ? [{label: "Chart these counters (chart builder)", href: "/apps/analytics/charts/?path=" + encodeURIComponent(db)}] : [];
+    return db ? [{label: "Chart these counters (chart builder)", href: "/apps/analytics/chart_library/?path=" + encodeURIComponent(db)}] : [];
   }
   function unreadable(r) {
     return (r.unreadable || []).map(function (u) { return "could not read " + u.file + ": " + u.error; });

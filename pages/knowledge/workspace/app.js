@@ -5403,6 +5403,24 @@
         // a tall <pre> gets a vertical scrollbar.
         var src = ctx.src;
         if (src == null || src === "") {
+          // empty, or binary (no text came back): the shared preview answers instead of a dead end - a binary file opens in an
+          // app viewer registered for it when there is one, else says what it is; an empty file shows 0 B
+          var url = "";
+          try { url = ctx.sshUrl && ctx.path ? ctx.sshUrl(ctx.path) : ""; } catch (e) { url = ""; }
+          if (url && !/^vfs:\/\//i.test(url)) url = "vfs://" + url;
+          if (url && window.AppUIAssets && AppUIAssets.load) {
+            ctx.box.innerHTML = '<div class="ws-hint" style="padding:10px">Reading ' + String(ctx.path || "") + '…</div>';
+            AppUIAssets.load("addressPreview").then(function () {
+              var host = document.createElement("div");
+              host.style.cssText = "padding:10px";
+              ctx.box.innerHTML = "";
+              ctx.box.appendChild(host);
+              AppUIAddressPreview.create({ container: host, workspaceUrl: function () { return null; } }).show(url);
+            }).catch(function () {
+              ctx.box.innerHTML = '<div class="ws-hint" style="padding:10px">Raw view — (empty, or binary; use the source editor / Open with).</div>';
+            });
+            return;
+          }
           ctx.box.innerHTML = '<div class="ws-hint" style="padding:10px">Raw view — (empty, or binary; use the source editor / Open with).</div>';
           return;
         }
@@ -5722,8 +5740,12 @@
   function _loadAppPreviewers() {
     try {
       // host-root framework route (not the workspace app's BASE)
-      Promise.resolve(fetch("/v1/previewers", { credentials: "same-origin" }))
-        .then(function (r) { return (r && r.ok) ? r.json() : null; })
+      // the page's ONE shared list (AppUIPreviewers: also what AppUIAddressPreview uses), else the direct request
+      var _src = window.AppUIPreviewers
+        ? AppUIPreviewers.load().then(function (list) { return { ok: true, previewers: list }; })
+        : Promise.resolve(fetch("/v1/previewers", { credentials: "same-origin" }))
+            .then(function (r) { return (r && r.ok) ? r.json() : null; });
+      _src
         .then(function (j) {
           if (!j || !j.ok) return;
           state._appPreviewers = j.previewers || [];
@@ -10266,16 +10288,29 @@
   var _wfVx = null;          // the mounted AppUIVisExplorer instance
   var _wfVxHost = null;      // the container it's mounted in
   var _visPageRequest = 0;
+  var _VIS_BUDGET = 20000;     // the explorer's content budget (contentBudget below)
+  var _visOpenKept = null;     // {uri, reply, at}: the node reply the page-preview check already fetched, used once by the explorer
+  var _visLastPreview = null;  // {uri, at}: the node whose preview was requested last (a duplicate request is dropped)
   function _visPreviewInPane(name, visUri, resolved) {
     var uri = _visCanon(visUri);
     if (uri.indexOf("vis://") !== 0) return;
     if (!resolved) {
+      // the tree selection and the deep-link reveal can both ask for the same node within a moment: one preview of it
+      var _dup = _visLastPreview && _visLastPreview.uri === uri && Date.now() - _visLastPreview.at < 2500 &&
+                 _wfVxHost && document.body.contains(_wfVxHost);
+      _visLastPreview = {uri: uri, at: Date.now()};
+      if (_dup) return;
       var request = ++_visPageRequest;
-      return _visPost("open", {uri: uri, render: false}).then(function (r) {
+      // the SAME call (uri + budget) the explorer makes for its first open: its reply is kept below and handed to the
+      // explorer, and the server's open cache is keyed by budget too - one provider call, not two
+      return _visPost("open", {uri: uri, budget: _VIS_BUDGET}).then(function (r) {
+        if (request === _visPageRequest && r && r.j && r.j.ok) _visOpenKept = {uri: uri, reply: r.j, at: Date.now()};
         if (request !== _visPageRequest) return;
         var node = (r && r.j) || {}, attrs = node.attributes || {};
-        if (node.ok && attrs.workspace_preview === "page" && attrs.page_url) {
-          var page = new URL(attrs.page_url, location.origin);
+        if (node.ok && attrs.workspace_preview === "page" && (attrs.preview_url || attrs.page_url)) {
+          // preview_url = the provider's preview view (e.g. no library sidebar); the frame adds embed=1 itself
+          var page = new URL(attrs.preview_url || attrs.page_url, location.origin);
+          page.searchParams.delete("embed");
           if (page.origin === location.origin && page.pathname.indexOf("/apps/") === 0) {
             previewFile(node.title || name, "app-page:" + page.pathname + page.search);
             return;
@@ -10318,10 +10353,15 @@
             if (op === "providers" && !(args && args.probe)) {
               return _visProvidersFetch().then(function (list) { return { ok: true, providers: list || [] }; });
             }
+            if (op === "open" && _visOpenKept && args && args.uri === _visOpenKept.uri && args.budget === _VIS_BUDGET && Date.now() - _visOpenKept.at < 10000) {
+              var kept = _visOpenKept.reply;
+              _visOpenKept = null;                       // once: a later open of the node asks the server again
+              return Promise.resolve(kept);
+            }
             return fetch("/v1/apps/knowledge/vis/" + op, { method: "POST", headers: { "Content-Type": "application/json" },
               credentials: "same-origin", body: JSON.stringify(args || {}) }).then(function (r) { return r.json(); });
           },
-          contentBudget: 20000,
+          contentBudget: _VIS_BUDGET,
           onNavigate: function (node) {
             try {
               if (node && node.uri) {
@@ -10588,22 +10628,44 @@
       var box = ctx && ctx.box;
       if (!box) return;
       var name = String((ctx && (ctx.name || ctx.filename)) || "");
-      var m = /^(.*)\.(vfs|vis|vrs|ws)\.pylon$/i.exec(name.split("/").pop() || "");
-      var d = null;
-      try { d = JSON.parse(String(ctx.src || "").trim().split("\n")[0]); } catch (e) { d = null; }
-      if (!d || !d.target) {
+      var leaf = name.split("/").pop() || "";
+      // the shared parser (AppUI foundation: AppUILinkStub - the same link object file/vfs puts on listing entries);
+      // the local one below only where the portable shim runs without AppUI
+      var LS = window.AppUILinkStub;
+      var lk = LS && LS.parse ? LS.parse(ctx.src, leaf) : (function () {
+        var m = /^(.*)\.(vfs|vis|vrs|ws)\.pylon$/i.exec(leaf), d = null;
+        try { d = JSON.parse(String(ctx.src || "").trim().split("\n")[0]); } catch (e) { d = null; }
+        if (!m || !d || !d.target) return null;
+        return { name: m[1], layer: m[2].toLowerCase(), target: String(d.target), title: d.title, role: d.role };
+      })();
+      if (!lk) {
         box.innerHTML = '<div style="padding:16px">⚠ Not a valid link stub (expected one line of JSON with a "target").</div>' +
           '<pre style="padding:0 16px">' + esc(ctx.src || "") + "</pre>";
         return;
       }
-      var lay = LAYER[(m && m[2].toLowerCase()) || ""] || ["🔗", "link"];
-      var tgt = String(d.target);
+      var lay = LAYER[lk.layer || ""] || ["🔗", "link"];
+      var tgt = String(lk.target);
       box.innerHTML = '<div style="padding:16px;font:14px system-ui,sans-serif">' +
-        '<div style="font-size:18px;margin-bottom:8px">' + lay[0] + " " + esc(d.title || (m && m[1]) || name) + "</div>" +
+        '<div style="font-size:18px;margin-bottom:8px">' + lay[0] + " " + esc(lk.title || lk.name || name) + "</div>" +
         '<div style="color:#666;margin-bottom:12px">a workspace link (' + esc(lay[1]) + " layer)" +
-        (d.role ? " · role " + esc(d.role) : "") + "</div>" +
-        '<div style="margin-bottom:12px"><code title="' + esc(tgt) + '">' + esc(tgt) + "</code></div>" +
-        '<button type="button" data-a="open">Open the target</button></div>';
+        (lk.role ? " · role " + esc(lk.role) : "") + "</div>" +
+        '<div data-a="fallback" style="margin-bottom:12px"><code title="' + esc(tgt) + '">' + esc(tgt) + "</code></div>" +
+        '<button type="button" data-a="open">Open the target</button>' +
+        '<div data-a="target" style="margin-top:14px"></div></div>';
+      // the target itself, below the card: the SAME preview the pylon hosts page shows (AppUIAddressPreview: a vis node in the
+      // VIS browser - with its provider's own page, e.g. the video player -, a file by its previewer / text in ranges)
+      var tbox = box.querySelector('[data-a="target"]'), url = "";
+      try { url = ctx.sshUrl && ctx.path ? ctx.sshUrl(ctx.path) : ""; } catch (e) { url = ""; }
+      if (url && !/^vfs:\/\//i.test(url)) url = "vfs://" + url;
+      if (tbox && url && window.AppUIAssets && AppUIAssets.load && (lk.layer === "vis" || lk.layer === "vfs")) {
+        AppUIAssets.load("addressPreview").then(function () {
+          var fb = box.querySelector('[data-a="fallback"]');
+          if (fb) fb.style.display = "none";                 // the preview prints the target itself
+          // workspaceUrl null: this page IS the workspace - no "Open target in workspace" that opens a second copy of it
+          // (the card's "Open the target" reveals it in this tree instead)
+          AppUIAddressPreview.create({ container: tbox, workspaceUrl: function () { return null; } }).show(url);
+        }).catch(function () { /* the card above already names the target */ });
+      }
       var btn = box.querySelector('[data-a="open"]');
       if (btn) btn.addEventListener("click", function () {
         try {
@@ -12783,6 +12845,34 @@
           }).catch(function (e) { status("remove failed: " + (e && e.message)); });
         } });
       }
+      // DELETE the whole group (the original + its twins + index entries). The explorer's Delete does the same but
+      // sits in the "✎ Edit" submenu, so a converted deck showed only "Remove conversions" (which KEEPS the original)
+      // and looked undeletable. vfs.delete of the original follows its group (WORKSPACE_TREE_TODO #1).
+      if (_rcConvertible) {
+        items.push({ label: "🗑 Delete file + conversions…", danger: true, action: function () {
+          var _u = (typeof sshUrl === "function") ? sshUrl(abs) : abs;
+          var _nm = (node && node.name) || _rcExt || "file";
+          var _go = false;
+          try { _go = window.confirm("Delete " + _nm + " AND its converted twins (.md / .htm / _files)?\n\n" +
+            "The original file is deleted too."); } catch (e) { _go = false; }
+          if (!_go) return;
+          status("deleting " + _nm + " and its conversions …");
+          jpost("/v1/vfs/delete", { url: _u }).then(function (r) {
+            var j = (r && r.j) || {};
+            if ((r.ok || j.ok) && j.ok !== false) {
+              var _tw = (j.twins && j.twins.deleted && j.twins.deleted.length) ? " + " + j.twins.deleted.join(", ") : "";
+              status("deleted " + _nm + _tw + ((j.twins && j.twins.errors && j.twins.errors.length) ? "  (failed: " + j.twins.errors.join(", ") + ")" : ""));
+              invalidateTwins(_u);
+              try {
+                if (typeof _convSaveSeen === "object" && _convSaveSeen) delete _convSaveSeen[String(abs || "").split("#")[0].split("?")[0]];
+              } catch (e) {}
+              try { _reRender(); } catch (e) {}
+            } else {
+              status("delete failed: " + (j.error || j._error || r.status));
+            }
+          }).catch(function (e) { status("delete failed: " + (e && e.message)); });
+        } });
+      }
     }
   }
   // Desktop-only tree actions: reveal, cloud hydration/fallback and open.
@@ -14024,6 +14114,16 @@
     // synthetic "… N more" DIR row whose path is <rel> + _MORE_SEP + <next offset>.
     // Expanding it lists that page (entries keep their REAL <rel>/<name> paths).
     var _MORE_SEP = "\u0000more@";
+    // a LINK STUB entry (the server's pylon 'link' marker for <name>.<layer>.pylon) -> its target as a vfs url, or "" (not a
+    // stub / a vis or vrs target / an ssh link, which has its own reroute)
+    function _linkTargetOf(e) {
+      var pl = e && e.pylon;
+      if (!pl || (e.pylon_kind || pl.kind) !== "link" || !pl.target || e.refKind === "ssh") return "";
+      var LS = window.AppUILinkStub;
+      if (!LS) return "";
+      var r = LS.route({ layer: ((LS.parseName(pl.stub || "") || {}).layer) || "", target: pl.target, address: pl.target });
+      return (r && r.vfsUrl) ? String(r.vfsUrl).replace(/\/+$/, "") : "";
+    }
     function _splitMorePath(rel) {
       var i = String(rel || "").indexOf(_MORE_SEP);
       if (i < 0) return { rel: rel, offset: 0 };
@@ -14046,7 +14146,27 @@
       // Remote SSH host → endpoint-qualified: vfs://ssh://{host}/{abs}.
       var pfx = "vfs://ssh://" + (state.host || "remote") + (root === "/" ? "/" : root + "/");
       var cacheUser = String(state.user || "");
-      function _absOf(rel) { return pfx + String(rel || "").replace(/^\/+/, ""); }
+      // a stub's target is relative to the host the stub lives on (file/vfs entry_link): file:///p or /p on THIS remote
+      // workspace is vfs://ssh://<host>/p; an explicit vfs://ssh:// / pylon:// target is used as routed
+      function _stubTargetOf(e) {
+        var t = _linkTargetOf(e);
+        if (!t) return "";
+        var m = /^vfs:\/\/(?:file:\/\/)?(\/[^\/].*)$/i.exec(t);
+        return m ? "vfs://ssh://" + (state.host || "remote") + m[1] : t;
+      }
+      // link STUBS in the remote tree (the server's pylon 'link' entries): tree path -> target vfs url; a path AT or UNDER
+      // a stub lists / reads its target (longest prefix), as selfWsBackend's ssh-link reroute does
+      var _linkTargets = {}, _linkIsStub = {};
+      function _linkFor(rel) {
+        rel = String(rel || "").replace(/^\/+|\/+$/g, "");
+        var best = "";
+        for (var mp in _linkTargets) {
+          if (Object.prototype.hasOwnProperty.call(_linkTargets, mp) && (rel === mp || rel.indexOf(mp + "/") === 0) && mp.length > best.length) best = mp;
+        }
+        if (!best) return "";
+        return rel === best ? _linkTargets[best] : _linkTargets[best].replace(/\/+$/, "") + "/" + rel.slice(best.length + 1);
+      }
+      function _absOf(rel) { return _linkFor(rel) || (pfx + String(rel || "").replace(/^\/+/, "")); }
       var be = {
         __id: "vfs:remote:" + root,
         caps: { rename: !!writable, mkdir: !!writable, upload: !!writable, multiUser: true },
@@ -14065,6 +14185,9 @@
             return _appendMoreRow({ entries: (j.entries || []).map(function (e) {
               var _isDir = (e.kind === "dir");
               var _isMount = !!(e.link || e.mount);
+              var _ePath = rel ? rel + "/" + e.name : e.name;
+              var _stubT = _stubTargetOf(e);
+              if (_stubT) { _linkTargets[_ePath] = _stubT; _linkIsStub[_ePath] = true; _isDir = true; }
               return _carryListingMarkers(e, { name: e.name, type: _isDir ? "dir" : "file",
                        path: rel ? rel + "/" + e.name : e.name, size: e.size,
                        // Unified mount identity straight from the backend overlay
@@ -14076,7 +14199,9 @@
                        // the emoji. (Was icon:e.badge, which hid the folder icon.)
                        iconBadge: _isMount ? (e.badge || "🔗") : undefined,
                        iconBadgeClass: _isMount ? ("mount-" + (e.refKind || "ref")) : undefined,
-                       data: (_isMount ? { link: true, mount: !!e.mount,
+                       data: (_stubT ? { link: true, stub: true, mount: false, refKind: "vfs", origin: "vfs",
+                                         target: _stubT, stubFile: (e.pylon && e.pylon.stub) || null }
+                              : _isMount ? { link: true, mount: !!e.mount,
                                          badge: e.badge, cached: !!e.cached,
                                          target: e.target, ref: e.ref,
                                          refKind: e.refKind, origin: e.origin } : undefined) }); }) }, j, rel, _off);
@@ -14087,7 +14212,15 @@
                 headers: { "Content-Type": "application/json" },
                 body: JSON.stringify(_off ? { url: _url, offset: _off, compact: true } : { url: _url, compact: true }) })
               .then(function (r) { return r.ok ? r.json() : { ok: false }; })
-              .then(function (j) { return (j && j.ok) ? _map(j) : { entries: [], unavailable: true }; })
+              .then(function (j) {
+                if ((!j || !j.ok) && _linkIsStub[rel] && j && /not a directory/i.test(String(j.error || ""))) {
+                  // a stub to a FILE: its one child is the file itself (an exact reroute of child -> target)
+                  var _fname = String(_url).replace(/\/+$/, "").split("/").pop() || "target";
+                  _linkTargets[rel + "/" + _fname] = _url;
+                  return { entries: [{ name: _fname, type: "file", path: rel + "/" + _fname }] };
+                }
+                return (j && j.ok) ? _map(j) : { entries: [], unavailable: true };
+              })
               .catch(function () { return { entries: [], unavailable: true }; });
 
           }
@@ -14136,6 +14269,8 @@
       // (absPath = the vis:// uri) — not read as a file. Every VIS node the tree
       // shows (the link itself and each child) is remembered by its tree path.
       var _visTargets = {};   // workspace-rel tree path -> vis://provider/path
+      // link STUBS rerouted through _sshTargets (their target may be a FILE: listing it then shows that one file)
+      var _stubTargets = {};
       function _visListRel(rel) {
         var uri = _visTargets[rel];
         if (typeof _visPost !== "function") return Promise.resolve({ entries: [], unavailable: true });
@@ -14205,6 +14340,13 @@
                   body: JSON.stringify(_off ? { url: _st, offset: _off, compact: true } : { url: _st, compact: true }) })
                 .then(function (r) { return r.ok ? r.json() : { ok: false }; })
                 .then(function (j) {
+                  if ((!j || !j.ok) && _stubTargets[rel] && j && /not a directory/i.test(String(j.error || ""))) {
+                    // a stub to a FILE: its one child is the file itself (an exact reroute of child -> target)
+                    var _fname = String(_st).replace(/\/+$/, "").split("/").pop() || "target";
+                    var _cp = rel + "/" + _fname;
+                    _sshTargets[_cp] = _st;
+                    return { entries: [{ name: _fname, type: "file", path: _cp, hasChildren: false }] };
+                  }
                   if (!j || !j.ok) return { entries: [], unavailable: true };
                   return _appendMoreRow({ entries: (j.entries || []).map(function (e) {
                     var _so = { name: e.name, type: e.kind === "dir" ? "dir" : "file",
@@ -14234,6 +14376,27 @@
                           path: rel ? rel + _childSep + e.name : e.name, size: e.size,
                           cloud: !!e.cloud, cloud_state: e.cloud_state || null, alt_url: e.alt_url || null };
                 _carryListingMarkers(e, o);
+                // a LINK STUB (<name>.<layer>.pylon) the server shows as a folder-like link (pylon kind 'link'): expanding
+                // it must list its TARGET, not <ws>/<rel>/<name> (which does not exist - the tree showed an empty folder).
+                // Same reroute as an ssh link; a vis target browses as the VIS subtree.
+                try {
+                  var _lt = _linkTargetOf(e), _pl = e.pylon;
+                  if (_lt || (_pl && (e.pylon_kind || _pl.kind) === "link" && /^vis:\/\//i.test(String(_pl.target || "")) && e.refKind !== "ssh")) {
+                    _lt = _lt || String(_pl.target).replace(/\/+$/, "");
+                    o.data = Object.assign(o.data || {}, { link: true, stub: true, refKind: /^vis:/i.test(_lt) ? "vis" : "vfs",
+                                                           origin: /^vis:/i.test(_lt) ? "vis" : "vfs", target: _pl.target,
+                                                           stubFile: _pl.stub || null, title: _pl.title || null });
+                    o.iconBadge = "\uD83D\uDD17";
+                    if (/^vis:\/\//i.test(_lt)) {
+                      _visTargets[o.path] = _lt;
+                      o.type = "dir"; o.hasChildren = true; o.data.vis = true; o.data.visUri = _lt;
+                    } else {
+                      _sshTargets[o.path] = _lt;
+                      _stubTargets[o.path] = true;
+                      o.type = "dir"; o.hasChildren = true;
+                    }
+                  }
+                } catch (exLk) {}
                 // a file an app opens (not an archive: those keep the client-side zip tree) expands inline
                 try {
                   var _isArch = (typeof _isArchiveName === "function") && _isArchiveName(e.name);
@@ -18145,6 +18308,7 @@
                     '</select></label>' +
                     '<div class="ai-dialog-hint" style="font-size:11px">Preferred order: <b>Local Edge</b> (fetches through your signed-in browser via the cookie daemon — works for sites you\'re logged into, no remote needed) → <b>Remote</b> (reuses the session on your host) → <b>Pod</b> (unauthenticated).</div>';
           }
+          if (!fieldsEl) return;   // the dialog body is gone / has no #src-fields (a late change event): nothing to render into
           fieldsEl.innerHTML = html;
           // #25 PASTE SNIFF: when a URL is pasted/typed into the origin box, ask
           // the SourceRegistry which source it belongs to (sniffUrl) and, if that
@@ -22420,11 +22584,14 @@
     // 'vfs://C:/<host>/https://gitlab…') is not a real file — opening it 400s.
     // NOTE: a legit remote url is vfs://ssh://host/path (TWO '://' but valid), so
     // we DON'T flag on scheme-count; we flag only a web url embedded UNDER a path
-    // segment (…/https://… or a drive path carrying an http url).
+    // segment (…/https://… or a drive path carrying an http url). A LEADING http(s) endpoint (vfs://http://<self>:8766/common/…,
+    // the self endpoint the intro and Common use) is a legit address the server reads - only what FOLLOWS it is checked.
     try {
       var _ps = String(path || "");
-      if (/\/https?:\/\//i.test(_ps) || /^vfs:\/\/[A-Za-z]:\/.*:\/\//i.test(_ps)) {
+      var _psRest = _ps.replace(/^vfs:\/\/https?:\/\/[^/]+/i, "");
+      if (/\/https?:\/\//i.test(_psRest) || /^vfs:\/\/[A-Za-z]:\/.*:\/\//i.test(_ps)) {
         try { status && status("can't open that node (endpoint path)"); } catch (e) {}
+        try { console.warn("[workspace] previewFile refused a compounded path:", _ps, new Error("caller").stack); } catch (e) {}
         return;
       }
     } catch (e) {}
@@ -23973,7 +24140,8 @@
       // workspace.kiro_status {warm:true} (one op): fire-and-forget, idempotent; skipped for the vendor LLM backend.
       try {
         var _be = (typeof activeBackend === "function") ? activeBackend() : "";
-        if (_be !== (_altBackend() || {}).id && typeof jpost === "function") {
+        if (_be !== (_altBackend() || {}).id && typeof jpost === "function" && Date.now() - (state._kiroWarmAt || 0) >= 10000) {
+          state._kiroWarmAt = Date.now();
           fetch("/v1/apps/knowledge/workspace/workspace.kiro_status", { method: "POST", credentials: "same-origin",
             headers: { "Content-Type": "application/json" }, body: JSON.stringify({ warm: true }) }).catch(function () {});
         }
@@ -24710,7 +24878,7 @@
   // in localStorage; _previewerFor honors it). "(plugin default)" clears the
   // override. A per-file dropdown in the content header still overrides for that
   // MCP servers, skills, workflows, the marketplace: the shared AppUI 🔌 tool wiring dialog
-  // (platform/tool_kiro + tool_cask + tool_runner; TOOL_PLATFORM #5). The chat itself is the shared surface,
+  // (tools/tool_kiro + tool_cask + tool_runner; TOOL_PLATFORM #5). The chat itself is the shared surface,
   // whose own 🔌 button wires them into a conversation; this entry is the manage-only view (menu / health).
   function _openToolWiring(tab) {
     var go = function () {
@@ -24723,9 +24891,9 @@
   }
   function mcpSkillsDialog(tab) { return _openToolWiring(typeof tab === "string" ? tab : "mcp"); }
   // per-server env values / mcp.json / a skill's details live on the Tool Kiro page
-  function mcpEnvDialog(name) { window.open("/apps/platform/tool_kiro/?path=" + encodeURIComponent("mcp/" + (name || "")), "_blank", "noopener"); }
+  function mcpEnvDialog(name) { window.open("/apps/tools/tool_kiro/?path=" + encodeURIComponent("mcp/" + (name || "")), "_blank", "noopener"); }
   function mcpConfigDialog(name) { return mcpEnvDialog(name); }
-  function skillConfigDialog(name) { window.open("/apps/platform/tool_kiro/?path=" + encodeURIComponent("skills/" + (name || "")), "_blank", "noopener"); }
+  function skillConfigDialog(name) { window.open("/apps/tools/tool_kiro/?path=" + encodeURIComponent("skills/" + (name || "")), "_blank", "noopener"); }
   function mcpDialog() { return mcpSkillsDialog(); }
   function documentDetailsDialog(name, path, ext, ctx) {
     ctx = ctx || {};
@@ -26486,7 +26654,25 @@
             try { if (state._wsHost) renderWorkspace(state._wsHost); } catch (e) {}
           }).catch(function () {});
         };
-        if (_wsParam) {
+        // A LOCAL ?vfs= / ?path= deep link decides the workspace itself: the source-restore handler switches to the
+        // DEEPEST registered workspace that contains the file (…/remote-ws/RRP/x -> RRP, not the C:\Users root that also
+        // contains it). Applying ?ws= / the registry `current` here as well raced it - two /v1/ws/workspace/set calls,
+        // the last one won, so the same link landed on ws=Users or ws=RRP at random. With a local deep link, only ADOPT
+        // the server's current workspace (no set, no URL write) and leave the one switch to the deep-link handler.
+        var _localDeepLink = false;
+        try {
+          var _dl = (typeof _readDeepLink === "function") ? _readDeepLink() : "";
+          _localDeepLink = /^vfs:\/\/(?:[A-Za-z]:\/|\/)/.test(String(_dl || ""));
+        } catch (e) { _localDeepLink = false; }
+        if (_localDeepLink) {
+          jget("/v1/ws/workspace/list").then(function (lr) {
+            var cur = (lr && lr.j && lr.j.current) || "";
+            if (cur && cur !== state.workspacePath) {
+              _persistWs(cur);
+              try { if (state.selfFs) state.selfFs.workspace_dir = cur; } catch (e) {}
+            }
+          }).catch(function () {});
+        } else if (_wsParam) {
           // ?ws= may be a NAME (v1-style, e.g. ?ws=RRP), an id, or a full path.
           // Resolve it against the registry → the path /v1/ws/workspace/set
           // needs. If the registry isn't loaded yet and the param is a bare name,
@@ -26961,8 +27147,9 @@
               // ADD the chosen sidebar to its PREFERRED side (spec.position), as a
               // closable tab. A page-local spec uses its own embed(); a
               // server/registered spec uses the shared embedSidebar.
-              addSidebar: function (spec) {
-                var side = (spec.position === "left") ? "left" : "right";
+              // side: the gallery card's Left/Right button; else the spec's preferred side.
+              addSidebar: function (spec, cfg, chosen) {
+                var side = (chosen === "left" || chosen === "right") ? chosen : ((spec.position === "left") ? "left" : "right");
                 var _addId = (spec.app_id === "knowledge/workspace" ? spec.type : "gal-" + spec.type);
                 // Re-adding a page-local sidebar clears its persisted CLOSED mark
                 // so it survives the next reload.

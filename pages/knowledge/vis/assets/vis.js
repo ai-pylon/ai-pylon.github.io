@@ -78,7 +78,7 @@
     var box = $(".vt-tree", host);
     TREE_READY = AppUIAssets.load("tree").then(function () {
       TREE = AppUITree.create({
-        route: false, // the shell owns ?vis= navigation
+        route: {id:'vis',param:'node',alias:'vis',autoRestore:false}, // shared with the content explorer
         container: box,
         searchable: true,
         storageKey: "vis:tree",
@@ -87,7 +87,7 @@
           var d = node.data || {};
           // the "… more" affiliate row: fetch the NEXT page into this level
           // (keep the parent expanded) instead of re-opening the parent.
-          if (d.more) { loadMoreKids(d.uri); return; }
+          if (d.more) return loadMoreKids(d.uri);
           if (VX) VX.open(node.path);
         },
         decorateRow: function (node, row) {

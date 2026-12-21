@@ -48,11 +48,14 @@
     // 'vfs://C:/<host>/https://gitlab…') is not a real file — opening it 400s.
     // NOTE: a legit remote url is vfs://ssh://host/path (TWO '://' but valid), so
     // we DON'T flag on scheme-count; we flag only a web url embedded UNDER a path
-    // segment (…/https://… or a drive path carrying an http url).
+    // segment (…/https://… or a drive path carrying an http url). A LEADING http(s) endpoint (vfs://http://<self>:8766/common/…,
+    // the self endpoint the intro and Common use) is a legit address the server reads - only what FOLLOWS it is checked.
     try {
       var _ps = String(path || "");
-      if (/\/https?:\/\//i.test(_ps) || /^vfs:\/\/[A-Za-z]:\/.*:\/\//i.test(_ps)) {
+      var _psRest = _ps.replace(/^vfs:\/\/https?:\/\/[^/]+/i, "");
+      if (/\/https?:\/\//i.test(_psRest) || /^vfs:\/\/[A-Za-z]:\/.*:\/\//i.test(_ps)) {
         try { status && status("can't open that node (endpoint path)"); } catch (e) {}
+        try { console.warn("[workspace] previewFile refused a compounded path:", _ps, new Error("caller").stack); } catch (e) {}
         return;
       }
     } catch (e) {}

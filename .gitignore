@@ -8,3 +8,32 @@ dist/
 .venv/
 .DS_Store
 Thumbs.db
+# host-local runtime state (a daemon's browser profile with cookies / logins landed here) - never commit
+/data/
+
+# secrets and host-local state - never committed, also not by the 10-min auto-sync (security review 2026-12-18)
+.gateway-secret
+.deploy-token
+.deploy-token.*
+github.txt
+local-admin.json
+owner-oauth.json
+scoped-tokens.json
+.scoped-tokens.json
+host-config.json
+passwords.json
+grants.json
+secrets.enc
+*.key
+*.pem
+*.p12
+*.pfx
+*.ppk
+id_rsa*
+id_ed25519*
+.env
+.env.*
+!.env.example
+data_sync/
+data_local/
+!daemons/release_signing.pub.pem

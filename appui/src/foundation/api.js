@@ -326,7 +326,35 @@ var AppUIApi = window.AppUIApi || (function () {
     }
   }
 
+  // ---- who is looking (sidebars / sections per user and permission) -------------------------------------------------
+  // -> Promise<{signedIn, anonymous, user, role}>; role: 'anonymous' | 'member' | 'admin' (the gateway's own roles).
+  // A signed-out visitor of a public page is known at once (the gateway's window.__PYLON_ANONYMOUS__ flag, no call);
+  // otherwise ONE /_pylon/whoami per page. A host without the gateway (a local framework: no /_pylon/) is its owner.
+  const ANONYMOUS_SESSION = Object.freeze({signedIn: false, anonymous: true, user: '', role: 'anonymous'});
+  const LOCAL_SESSION = Object.freeze({signedIn: true, anonymous: false, user: 'owner', role: 'admin', local: true});
+  let sessionPromise = null;
+  function sessionNow() { return window.__PYLON_ANONYMOUS__ ? ANONYMOUS_SESSION : null; }
+  function session() {
+    if (window.__PYLON_ANONYMOUS__) return Promise.resolve(ANONYMOUS_SESSION);
+    if (!sessionPromise) {
+      sessionPromise = fetch(resolvePath('/_pylon/whoami'), {credentials: 'same-origin', headers: {Accept: 'application/json'}})
+        .then(r => r.status === 404 ? LOCAL_SESSION : r.ok
+          ? r.json().then(d => (d && d.ok) ? Object.freeze({signedIn: true, anonymous: false, user: String(d.user || ''),
+                                                            role: String(d.role || 'member')}) : ANONYMOUS_SESSION)
+          : ANONYMOUS_SESSION)
+        .catch(() => LOCAL_SESSION);
+    }
+    return sessionPromise;
+  }
+  // roles: a list of who may see an item - 'anonymous', 'member', 'admin', or 'signed_in' (any signed-in role);
+  // none / empty = everyone. A UI filter only: the ops behind an item keep their own access checks.
+  function roleAllows(roles, s) {
+    if (!Array.isArray(roles) || !roles.length) return true;
+    if (!s) return false;
+    return roles.includes(s.role) || (s.signedIn && roles.includes('signed_in'));
+  }
+
   return { resolvePath, request, requestResponse, requestOrThrow, operation, runJob, tool, get, post, generateTraceId,
-    loadContributions };
+    loadContributions, session, sessionNow, roleAllows };
 })();
 window.AppUIApi = AppUIApi;

@@ -37,7 +37,7 @@ window.AppUIAssets = window.AppUIAssets || {};
     }
     // Fall back to the build-stamped content-hash version (_fwVersion, defined in
     // the auto-generated block below) so a bare `/appui/loader.js` — the way
-    // every page loads it — still cache-busts /appui/src/* whenever the shipped
+    // every page loads it — still cache-busts /appui/src/* and /appui/ui/* whenever the shipped
     // appui code changes. Without this, those URLs were served unversioned and
     // the browser cached them indefinitely (appui edits never reached users).
     var v = _assetVersion || (typeof _fwVersion !== 'undefined' ? _fwVersion : '');
@@ -46,7 +46,7 @@ window.AppUIAssets = window.AppUIAssets || {};
 
   /* Bundle definitions — also read by the server-side bundler. */
   /* BUNDLES_START */
-  var _fwVersion = '2d0d33cf4ce68544';
+  var _fwVersion = '2464b194c285b541';
   var _bundleDefs = {
     'foundationCore': [
       '/appui/src/foundation/storage.js',
@@ -59,6 +59,8 @@ window.AppUIAssets = window.AppUIAssets || {};
       '/appui/src/runtime/core.js',
       '/appui/src/runtime/text-utils.js',
       '/appui/src/runtime/provider-uri.js',
+      '/appui/src/runtime/link-stub.js',
+      '/appui/src/runtime/previewers.js',
       '/appui/src/runtime/file-utils.js',
       '/appui/src/runtime/async-cache.js',
       '/appui/src/runtime/script-loader.js',
@@ -79,307 +81,317 @@ window.AppUIAssets = window.AppUIAssets || {};
       '/appui/src/foundation/events.js'
     ],
     'dialog': [
-      '/appui/src/components/dialog-drag.js',
-      '/appui/src/components/dialog-forms.js',
-      '/appui/src/components/dialog-job.js',
-      '/appui/src/components/dialog-view.js',
-      '/appui/src/components/dialog.js',
-      '/appui/src/components/tree-select.js',
-      '/appui/src/components/request-dialog.js'
+      '/appui/ui/components/dialogs/dialog-drag.js',
+      '/appui/ui/components/dialogs/dialog-forms.js',
+      '/appui/ui/components/dialogs/dialog-job.js',
+      '/appui/ui/components/dialogs/dialog-view.js',
+      '/appui/ui/components/dialogs/dialog.js',
+      '/appui/ui/components/tree/tree-select.js',
+      '/appui/ui/components/request-dialog.js'
     ],
     'foundation': [
-      '/appui/src/components/tabs-binding.js',
-      '/appui/src/services/debug.js',
-      '/appui/src/services/workspace-nav.js',
-      '/appui/src/components/tabbed-dialog.js',
-      '/appui/src/components/toast.js',
-      '/appui/src/components/disclosure.js',
-      '/appui/src/components/copy-button.js',
-      '/appui/src/components/row-filter.js',
-      '/appui/src/components/content-accordion.js',
-      '/appui/src/components/content-renderer.js',
-      '/appui/src/components/content.js',
-      '/appui/src/components/preview-table.js',
-      '/appui/src/template/contract.js',
+      '/appui/ui/components/navigation/tabs-binding.js',
+      '/appui/src/foundation/services/debug.js',
+      '/appui/src/foundation/services/workspace-nav.js',
+      '/appui/ui/components/dialogs/tabbed-dialog.js',
+      '/appui/ui/components/toast.js',
+      '/appui/ui/components/interaction/disclosure.js',
+      '/appui/ui/components/copy-button.js',
+      '/appui/ui/components/progress-bar.js',
+      '/appui/ui/components/row-filter.js',
+      '/appui/ui/components/content-accordion.js',
+      '/appui/ui/components/content-renderer.js',
+      '/appui/ui/components/content.js',
+      '/appui/ui/components/preview-table.js',
+      '/appui/ui/template/contract.js',
       '/appui/src/foundation/layout-state.js',
       '/appui/src/foundation/router-bindings.js',
       '/appui/src/foundation/router.js',
+      '/appui/src/foundation/node-policy.js',
+      '/appui/src/runtime/node-behavior.js',
       '/appui/src/foundation/commands.js',
       '/appui/src/foundation/shortcuts.js',
       '/appui/src/foundation/i18n.js'
     ],
     'shell': [
-      '/appui/src/regions/content.js',
-      '/appui/src/regions/menubar.js',
-      '/appui/src/regions/sidebar.js',
-      '/appui/src/regions/statusbar.js',
-      '/appui/src/shell/runtime/helpers.js',
-      '/appui/src/shell/runtime/command-runtime.js',
-      '/appui/src/shell/runtime/state.js',
-      '/appui/src/shell/runtime/ui-adapters.js',
-      '/appui/src/shell/runtime/data-cache.js',
-      '/appui/src/components/sidebar-tab-overflow.js',
-      '/appui/src/components/sidebar-tabs-view.js',
-      '/appui/src/components/sidebar-tabs.js',
-      '/appui/src/shell/runtime/sidebar-renderer.js',
-      '/appui/src/shell/runtime/status-renderer.js',
-      '/appui/src/shell/runtime/palette-renderer.js',
-      '/appui/src/shell/runtime/ai-sidebar-renderer.js',
-      '/appui/src/shell/runtime/pipeline-loader.js',
-      '/appui/src/shell/runtime/mounting.js',
-      '/appui/src/shell/runtime/breadcrumb.js',
-      '/appui/src/shell/layout.js',
-      '/appui/src/shell/toolbar.js',
-      '/appui/src/shell/routes.js',
-      '/appui/src/shell/responsive.js',
-      '/appui/src/shell/app-layout.js',
-      '/appui/src/shell/app-commands.js',
-      '/appui/src/shell/runtime/declared-sidebars.js',
-      '/appui/src/shell/app.js',
+      '/appui/ui/shell/regions/content.js',
+      '/appui/ui/shell/regions/menubar.js',
+      '/appui/ui/shell/regions/sidebar.js',
+      '/appui/ui/shell/regions/statusbar.js',
+      '/appui/ui/shell/runtime/helpers.js',
+      '/appui/ui/shell/runtime/command-runtime.js',
+      '/appui/ui/shell/runtime/state.js',
+      '/appui/ui/shell/runtime/ui-adapters.js',
+      '/appui/ui/shell/runtime/data-cache.js',
+      '/appui/ui/components/navigation/sidebar-tab-overflow.js',
+      '/appui/ui/components/navigation/sidebar-tabs-view.js',
+      '/appui/ui/components/navigation/sidebar-tabs.js',
+      '/appui/ui/shell/runtime/sidebar-renderer.js',
+      '/appui/ui/shell/runtime/status-renderer.js',
+      '/appui/ui/shell/runtime/palette-renderer.js',
+      '/appui/ui/shell/runtime/ai-sidebar-renderer.js',
+      '/appui/ui/shell/runtime/pipeline-loader.js',
+      '/appui/ui/shell/runtime/mounting.js',
+      '/appui/ui/shell/runtime/breadcrumb.js',
+      '/appui/ui/shell/layout.js',
+      '/appui/ui/shell/toolbar.js',
+      '/appui/ui/shell/routes.js',
+      '/appui/ui/shell/sidebar-drawers.js',
+      '/appui/ui/shell/responsive.js',
+      '/appui/ui/shell/app-layout.js',
+      '/appui/ui/shell/app-commands.js',
+      '/appui/ui/shell/runtime/declared-sidebars.js',
+      '/appui/ui/shell/app.js',
       '/appui/src/index.js',
-      '/appui/src/shell/runtime/prompt-banner-view.js',
-      '/appui/src/shell/runtime/prompt-banner.js',
-      '/appui/src/shell/runtime/theme-toggle.js'
+      '/appui/ui/shell/runtime/prompt-banner-view.js',
+      '/appui/ui/shell/runtime/prompt-banner.js',
+      '/appui/ui/shell/runtime/theme-toggle.js',
+      '/appui/ui/shell/runtime/server-notices.js'
     ],
+    'pageTemplates': ['/appui/ui/page-templates/registry.js'],
+    'providerPage': ['/appui/ui/page-templates/provider/provider.js'],
     'templateBootstrap': [
-      '/appui/src/template/error-boundary.js',
-      '/appui/src/template/bootstrap.js'
+      '/appui/ui/template/error-boundary.js',
+      '/appui/ui/template/bootstrap.js'
     ],
     'logView': [
-      '/appui/src/components/log-view.js'
+      '/appui/ui/components/log-view.js'
     ],
     'toolbar': [
-      '/appui/src/components/toolbar-items.js',
-      '/appui/src/components/toolbar.js'
+      '/appui/ui/components/navigation/toolbar-items.js',
+      '/appui/ui/components/navigation/toolbar.js'
     ],
     'navigationLinks': [
-      '/appui/src/components/navigation-link.js'
+      '/appui/ui/components/navigation/navigation-link.js'
     ],
     'chatView': [
-      '/appui/src/components/chat-view.js'
+      '/appui/ui/components/chat-view.js'
     ],
     'retrievalChat': [
-      '/appui/src/components/retrieval-chat.js'
+      '/appui/ui/components/retrieval-chat.js'
     ],
     'screencastViewer': [
-      '/appui/src/components/screencast-viewer.js'
+      '/appui/ui/components/screencast-viewer.js'
     ],
     'chatSurface': [
-      '/appui/src/content/chat-tools.js',
-      '/appui/src/content/chat-stream.js',
-      '/appui/src/content/chat-prompt-store.js',
-      '/appui/src/content/chat-memory.js',
-      '/appui/src/content/chat-ui.js',
-      '/appui/src/content/chat-prompts.js',
-      '/appui/src/content/chat-records.js',
-      '/appui/src/content/chat-storage.js',
-      '/appui/src/content/chat-sessions.js',
-      '/appui/src/content/chat-stream-view.js',
-      '/appui/src/content/chat-history-view.js',
-      '/appui/src/content/chat.js',
-      '/appui/src/content/chat-surface-styles.js',
-      '/appui/src/content/chat-surface-tools.js',
-      '/appui/src/content/chat-surface-prompts.js',
-      '/appui/src/content/chat-surface-config.js',
-      '/appui/src/content/chat-surface-context.js',
-      '/appui/src/content/chat-surface-request.js',
-      '/appui/src/content/chat-surface-backends.js',
-      '/appui/src/content/chat-surface-attachments.js',
-      '/appui/src/content/chat-surface-jobs.js',
-      '/appui/src/content/chat-surface-history.js',
-      '/appui/src/content/chat-surface-location.js',
-      '/appui/src/content/chat-surface-preferences.js',
-      '/appui/src/content/chat-surface-kiro.js',
-      '/appui/src/content/chat-surface-dialogs.js',
-      '/appui/src/content/chat-surface-chips.js',
-      '/appui/src/content/chat-surface-view.js',
-      '/appui/src/content/chat-surface-keyboard.js',
-      '/appui/src/content/chat-surface.js'
+      '/appui/ui/content/chat-tools.js',
+      '/appui/ui/content/chat-stream.js',
+      '/appui/ui/content/chat-prompt-store.js',
+      '/appui/ui/content/chat-memory.js',
+      '/appui/ui/content/chat-ui.js',
+      '/appui/ui/content/chat-prompts.js',
+      '/appui/ui/content/chat-records.js',
+      '/appui/ui/content/chat-storage.js',
+      '/appui/ui/content/chat-sessions.js',
+      '/appui/ui/content/chat-stream-view.js',
+      '/appui/ui/content/chat-history-view.js',
+      '/appui/ui/content/chat.js',
+      '/appui/ui/content/chat-surface-styles.js',
+      '/appui/ui/content/chat-surface-tools.js',
+      '/appui/ui/content/chat-surface-prompts.js',
+      '/appui/ui/content/chat-surface-config.js',
+      '/appui/ui/content/chat-surface-context.js',
+      '/appui/ui/content/chat-surface-request.js',
+      '/appui/ui/content/chat-surface-backends.js',
+      '/appui/ui/content/chat-surface-attachments.js',
+      '/appui/ui/content/chat-surface-jobs.js',
+      '/appui/ui/content/chat-surface-history.js',
+      '/appui/ui/content/chat-surface-location.js',
+      '/appui/ui/content/chat-surface-preferences.js',
+      '/appui/ui/content/chat-surface-kiro.js',
+      '/appui/ui/content/chat-surface-dialogs.js',
+      '/appui/ui/content/chat-surface-chips.js',
+      '/appui/ui/content/chat-surface-view.js',
+      '/appui/ui/content/chat-surface-keyboard.js',
+      '/appui/ui/content/chat-surface.js'
     ],
     'tabs': [
-      '/appui/src/components/tabs-context-menu.js',
-      '/appui/src/components/tabs-view.js',
-      '/appui/src/components/tabs.js'
+      '/appui/ui/components/navigation/tabs-context-menu.js',
+      '/appui/ui/components/navigation/tabs-view.js',
+      '/appui/ui/components/navigation/tabs.js'
     ],
     'pagination': [
-      '/appui/src/components/pagination.js'
+      '/appui/ui/components/pagination.js'
     ],
     'tree': [
-      '/appui/src/components/tree-keyboard.js',
-      '/appui/src/components/tree-rendering.js',
-      '/appui/src/components/tree-mutations.js',
-      '/appui/src/components/tree-virtual.js',
-      '/appui/src/components/tree.js'
+      '/appui/ui/components/tree/tree-keyboard.js',
+      '/appui/ui/components/tree/tree-rendering.js',
+      '/appui/ui/components/tree/tree-mutations.js',
+      '/appui/ui/components/tree/tree-virtual.js',
+      '/appui/ui/components/tree/tree.js'
+    ],
+    'feedTree': [
+      '/appui/ui/components/tree/feed-tree.js'
     ],
     'sidebarSections': [
-      '/appui/src/components/sidebar-sections-view.js',
-      '/appui/src/components/sidebar-sections.js'
+      '/appui/ui/components/navigation/sidebar-sections-view.js',
+      '/appui/ui/components/navigation/sidebar-sections.js'
     ],
     'workspaceComponents': [
-      '/appui/src/components/header.js',
-      '/appui/src/components/multi-split-model.js',
-      '/appui/src/components/multi-split-view.js',
-      '/appui/src/components/multi-split-resize.js',
-      '/appui/src/components/multi-split.js',
-      '/appui/src/components/workspace-view.js',
-      '/appui/src/components/workspace.js',
-      '/appui/src/components/data-view.js'
+      '/appui/ui/components/navigation/header.js',
+      '/appui/ui/components/layout/multi-split-model.js',
+      '/appui/ui/components/layout/multi-split-view.js',
+      '/appui/ui/components/layout/multi-split-resize.js',
+      '/appui/ui/components/layout/multi-split.js',
+      '/appui/ui/components/workspace-view.js',
+      '/appui/ui/components/workspace.js',
+      '/appui/ui/components/data-view.js'
     ],
     'aiSidebar': [
-      '/appui/src/features/ai-sidebar/usage-tracker-model.js',
-      '/appui/src/features/ai-sidebar/usage-tracker.js',
-      '/appui/src/features/ai-sidebar/styles.js',
-      '/appui/src/features/ai-sidebar/commands.js',
-      '/appui/src/features/ai-sidebar/prompts.js',
-      '/appui/src/features/ai-sidebar/connections.js',
-      '/appui/src/features/ai-sidebar/project-context.js',
-      '/appui/src/features/ai-sidebar/catalog.js',
-      '/appui/src/features/ai-sidebar/tool-selection.js',
-      '/appui/src/features/ai-sidebar/history.js',
-      '/appui/src/features/ai-sidebar/context-display.js',
-      '/appui/src/features/ai-sidebar/collected-context.js',
-      '/appui/src/features/ai-sidebar/tool-controls.js',
-      '/appui/src/features/ai-sidebar/workflow-view.js',
-      '/appui/src/features/ai-sidebar/header-controls.js',
-      '/appui/src/features/ai-sidebar/llm-models.js',
-      '/appui/src/features/ai-sidebar/llm-status.js',
-      '/appui/src/features/ai-sidebar/llm-view.js',
-      '/appui/src/features/ai-sidebar/llm-discovery.js',
-      '/appui/src/features/ai-sidebar/llm-composer.js',
-      '/appui/src/features/ai-sidebar/prompt-library.js',
-      '/appui/src/features/ai-sidebar/tool-hierarchy-view.js',
-      '/appui/src/features/ai-sidebar/tool-hierarchy.js',
-      '/appui/src/features/ai-sidebar/selection-state.js',
-      '/appui/src/features/ai-sidebar/context-settings-view.js',
-      '/appui/src/features/ai-sidebar/context-settings.js',
-      '/appui/src/features/ai-sidebar/tabs.js',
-      '/appui/src/features/ai-sidebar/selection-menu.js',
-      '/appui/src/features/ai-sidebar/chat-actions.js',
-      '/appui/src/features/ai-sidebar/workflow-selection.js',
-      '/appui/src/features/ai-sidebar/tool-catalog.js',
-      '/appui/src/features/ai-sidebar/context-controller.js',
-      '/appui/src/features/ai-sidebar/workflow-controller.js',
-      '/appui/src/features/ai-sidebar/core.js',
-      '/appui/src/features/ai-sidebar/page-introspect.js',
-      '/appui/src/features/ai-sidebar/vis-page-provider.js',
-      '/appui/src/features/ai-sidebar/page-capture.js',
-      '/appui/src/features/ai-sidebar/page-actions-see.js',
-      '/appui/src/features/ai-sidebar/page-actions-recording.js',
-      '/appui/src/features/ai-sidebar/page-actions.js',
-      '/appui/src/features/ai-sidebar/chat-panel-actions.js',
-      '/appui/src/features/ai-sidebar/chat-panel-context.js',
-      '/appui/src/features/ai-sidebar/chat-panel-view.js',
-      '/appui/src/features/ai-sidebar/chat-panel-profiles.js',
-      '/appui/src/features/ai-sidebar/chat-panel.js',
-      '/appui/src/features/ai-sidebar/index.js'
+      '/appui/ui/features/ai-sidebar/usage-tracker-model.js',
+      '/appui/ui/features/ai-sidebar/usage-tracker.js',
+      '/appui/ui/features/ai-sidebar/styles.js',
+      '/appui/ui/features/ai-sidebar/commands.js',
+      '/appui/ui/features/ai-sidebar/prompts.js',
+      '/appui/ui/features/ai-sidebar/connections.js',
+      '/appui/ui/features/ai-sidebar/project-context.js',
+      '/appui/ui/features/ai-sidebar/catalog.js',
+      '/appui/ui/features/ai-sidebar/tool-selection.js',
+      '/appui/ui/features/ai-sidebar/history.js',
+      '/appui/ui/features/ai-sidebar/context-display.js',
+      '/appui/ui/features/ai-sidebar/collected-context.js',
+      '/appui/ui/features/ai-sidebar/tool-controls.js',
+      '/appui/ui/features/ai-sidebar/workflow-view.js',
+      '/appui/ui/features/ai-sidebar/header-controls.js',
+      '/appui/ui/features/ai-sidebar/llm-models.js',
+      '/appui/ui/features/ai-sidebar/llm-status.js',
+      '/appui/ui/features/ai-sidebar/llm-view.js',
+      '/appui/ui/features/ai-sidebar/llm-discovery.js',
+      '/appui/ui/features/ai-sidebar/llm-composer.js',
+      '/appui/ui/features/ai-sidebar/prompt-library.js',
+      '/appui/ui/features/ai-sidebar/tool-hierarchy-view.js',
+      '/appui/ui/features/ai-sidebar/tool-hierarchy.js',
+      '/appui/ui/features/ai-sidebar/selection-state.js',
+      '/appui/ui/features/ai-sidebar/context-settings-view.js',
+      '/appui/ui/features/ai-sidebar/context-settings.js',
+      '/appui/ui/features/ai-sidebar/tabs.js',
+      '/appui/ui/features/ai-sidebar/selection-menu.js',
+      '/appui/ui/features/ai-sidebar/chat-actions.js',
+      '/appui/ui/features/ai-sidebar/workflow-selection.js',
+      '/appui/ui/features/ai-sidebar/tool-catalog.js',
+      '/appui/ui/features/ai-sidebar/context-controller.js',
+      '/appui/ui/features/ai-sidebar/workflow-controller.js',
+      '/appui/ui/features/ai-sidebar/core.js',
+      '/appui/ui/features/ai-sidebar/page-introspect.js',
+      '/appui/ui/features/ai-sidebar/vis-page-provider.js',
+      '/appui/ui/features/ai-sidebar/page-capture.js',
+      '/appui/ui/features/ai-sidebar/page-actions-see.js',
+      '/appui/ui/features/ai-sidebar/page-actions-recording.js',
+      '/appui/ui/features/ai-sidebar/page-actions.js',
+      '/appui/ui/features/ai-sidebar/chat-panel-actions.js',
+      '/appui/ui/features/ai-sidebar/chat-panel-context.js',
+      '/appui/ui/features/ai-sidebar/chat-panel-view.js',
+      '/appui/ui/features/ai-sidebar/chat-panel-profiles.js',
+      '/appui/ui/features/ai-sidebar/chat-panel.js',
+      '/appui/ui/features/ai-sidebar/index.js'
     ],
     'fileExplorer': [
       '/appui/src/runtime/file-watch.js',
-      '/appui/src/features/file-explorer/backend-collections.js',
-      '/appui/src/features/file-explorer/backend-file-storage.js',
-      '/appui/src/features/file-explorer/backend-local-dir.js',
-      '/appui/src/features/file-explorer/backend-vfs.js',
-      '/appui/src/features/file-explorer/node-model.js',
-      '/appui/src/features/file-explorer/routing.js',
-      '/appui/src/features/file-explorer/expansion.js',
-      '/appui/src/features/file-explorer/file-actions.js',
-      '/appui/src/features/file-explorer/uploads.js',
-      '/appui/src/features/file-explorer/drag-drop.js',
-      '/appui/src/features/file-explorer/listing-cache.js',
-      '/appui/src/features/file-explorer/properties.js',
-      '/appui/src/features/file-explorer/context-menu.js',
-      '/appui/src/features/file-explorer/folder-reload.js',
-      '/appui/src/features/file-explorer/expansion-state.js',
-      '/appui/src/features/file-explorer/session-prebuild.js',
-      '/appui/src/features/file-explorer/chrome.js',
-      '/appui/src/features/file-explorer/core.js'
+      '/appui/ui/features/file-explorer/backend-collections.js',
+      '/appui/ui/features/file-explorer/backend-file-storage.js',
+      '/appui/ui/features/file-explorer/backend-local-dir.js',
+      '/appui/ui/features/file-explorer/backend-vfs.js',
+      '/appui/ui/features/file-explorer/node-model.js',
+      '/appui/ui/features/file-explorer/routing.js',
+      '/appui/ui/features/file-explorer/expansion.js',
+      '/appui/ui/features/file-explorer/file-actions.js',
+      '/appui/ui/features/file-explorer/uploads.js',
+      '/appui/ui/features/file-explorer/drag-drop.js',
+      '/appui/ui/features/file-explorer/listing-cache.js',
+      '/appui/ui/features/file-explorer/properties.js',
+      '/appui/ui/features/file-explorer/context-menu.js',
+      '/appui/ui/features/file-explorer/folder-reload.js',
+      '/appui/ui/features/file-explorer/expansion-state.js',
+      '/appui/ui/features/file-explorer/session-prebuild.js',
+      '/appui/ui/features/file-explorer/chrome.js',
+      '/appui/ui/features/file-explorer/core.js'
     ],
     'contextMenu': [
-      '/appui/src/components/context-menu-view.js',
-      '/appui/src/components/context-menu.js'
+      '/appui/ui/components/menu/context-menu-view.js',
+      '/appui/ui/components/menu/context-menu.js'
     ],
     'menu': [
-      '/appui/src/components/menu-navigation.js',
-      '/appui/src/components/menu-model.js',
-      '/appui/src/components/menu-source.js',
+      '/appui/ui/components/menu/menu-navigation.js',
+      '/appui/ui/components/menu/menu-model.js',
+      '/appui/ui/components/menu/menu-source.js',
       '/appui/src/runtime/popup-placement.js',
-      '/appui/src/components/menu-view.js',
-      '/appui/src/components/menu-popup.js',
-      '/appui/src/components/menu.js'
+      '/appui/ui/components/menu/menu-view.js',
+      '/appui/ui/components/menu/menu-popup.js',
+      '/appui/ui/components/menu/menu.js'
     ],
     'floatingPanel': [
-      '/appui/src/components/floating-panel.js'
+      '/appui/ui/components/layout/floating-panel.js'
     ],
     'statusbar': [
-      '/appui/src/components/statusbar.js'
+      '/appui/ui/components/statusbar.js'
     ],
     'palette': [
-      '/appui/src/features/command-palette/view.js',
-      '/appui/src/features/command-palette/core.js'
+      '/appui/ui/features/command-palette/view.js',
+      '/appui/ui/features/command-palette/core.js'
     ],
     'notifications': [
-      '/appui/src/features/notifications/core.js',
-      '/appui/src/features/notifications/index.js'
+      '/appui/ui/features/notifications/core.js',
+      '/appui/ui/features/notifications/index.js'
     ],
     'daemonStatus': [
-      '/appui/src/features/daemon-status/details.js',
-      '/appui/src/features/daemon-status/core.js'
+      '/appui/ui/features/daemon-status/details.js',
+      '/appui/ui/features/daemon-status/core.js'
     ],
     'editorPreview': [
-      '/appui/src/features/editor-preview/core.js'
+      '/appui/ui/workflows/editor-preview/core.js'
     ],
     'jsonEditor': [
-      '/appui/src/components/json-editor-view.js',
-      '/appui/src/components/json-editor.js'
+      '/appui/ui/components/editing/json-editor-view.js',
+      '/appui/ui/components/editing/json-editor.js'
     ],
     'sidebarDock': [
-      '/appui/src/features/sidebar-dock/view.js',
-      '/appui/src/features/sidebar-dock/core.js',
-      '/appui/src/features/sidebar-dock/index.js'
+      '/appui/ui/features/sidebar-dock/view.js',
+      '/appui/ui/features/sidebar-dock/core.js',
+      '/appui/ui/features/sidebar-dock/index.js'
     ],
     'feedback': [
-      '/appui/src/content/panel-discovery.js',
-      '/appui/src/content/panel-embedding.js',
-      '/appui/src/content/panel-gallery.js',
-      '/appui/src/content/panel-declared.js',
-      '/appui/src/content/panel-app.js',
-      '/appui/src/components/feedback.js'
+      '/appui/ui/content/panel-discovery.js',
+      '/appui/ui/content/panel-embedding.js',
+      '/appui/ui/content/panel-gallery.js',
+      '/appui/ui/content/panel-declared.js',
+      '/appui/ui/content/panel-app.js',
+      '/appui/ui/components/feedback.js'
     ],
     'urlFields': [
       '/appui/src/runtime/url-fields.js'
     ],
     'ragResults': [
-      '/appui/src/components/rag-results.js'
+      '/appui/ui/components/rag-results.js'
     ],
     'contentTabs': [
-      '/appui/src/features/content-tabs.js'
+      '/appui/ui/components/content-tabs/content-tabs.js'
     ],
     'apiInspector': [
-      '/appui/src/features/api-inspector/component-tree.js',
-      '/appui/src/features/api-inspector/reports.js',
-      '/appui/src/features/api-inspector/panel-controls.js',
-      '/appui/src/features/api-inspector/network.js',
-      '/appui/src/features/api-inspector/core.js'
+      '/appui/ui/workflows/api-inspector/component-tree.js',
+      '/appui/ui/workflows/api-inspector/reports.js',
+      '/appui/ui/workflows/api-inspector/panel-controls.js',
+      '/appui/ui/workflows/api-inspector/network.js',
+      '/appui/ui/workflows/api-inspector/core.js'
     ],
     'tableControls': [
-      '/appui/src/components/table-columns.js',
-      '/appui/src/components/data-table-model.js',
-      '/appui/src/components/data-table-filter.js',
-      '/appui/src/components/table-controls.js'
+      '/appui/ui/components/table-columns.js',
+      '/appui/ui/components/data-table-model.js',
+      '/appui/ui/components/data-table-filter.js',
+      '/appui/ui/components/table-controls.js'
     ],
     'dataTable': [
-      '/appui/src/components/table-export.js',
-      '/appui/src/components/data-table-details.js',
-      '/appui/src/components/data-table-header.js',
-      '/appui/src/components/data-table-controls.js',
-      '/appui/src/components/data-table-rows.js',
-      '/appui/src/components/data-table.js'
+      '/appui/ui/components/table-export.js',
+      '/appui/ui/components/data-table-details.js',
+      '/appui/ui/components/data-table-header.js',
+      '/appui/ui/components/data-table-controls.js',
+      '/appui/ui/components/data-table-rows.js',
+      '/appui/ui/components/data-table.js'
     ],
     'recentRuns': [
-      '/appui/src/components/recent-runs.js'
+      '/appui/ui/components/recent-runs.js'
     ],
     'suggestions': [
-      '/appui/src/components/suggestions.js'
+      '/appui/ui/components/editing/suggestions.js'
     ],
     'textDiff': [
       '/appui/src/runtime/text-diff.js'
@@ -388,7 +400,7 @@ window.AppUIAssets = window.AppUIAssets || {};
       '/appui/src/runtime/demos.js'
     ],
     'breadcrumbs': [
-      '/appui/src/content/breadcrumbs.js'
+      '/appui/ui/content/breadcrumbs.js'
     ],
     'streamEvents': [
       '/appui/src/runtime/stream-events.js'
@@ -413,9 +425,9 @@ window.AppUIAssets = window.AppUIAssets || {};
       '/appui/src/runtime/data-bind.js',
       '/appui/src/runtime/page-utils.js',
       '/appui/src/runtime/node-renderers.js',
-      '/appui/src/content/node-renderers-code.js',
-      '/appui/src/content/node-renderers-document.js',
-      '/appui/src/content/node-renderers-generic.js',
+      '/appui/ui/content/node-renderers-code.js',
+      '/appui/ui/content/node-renderers-document.js',
+      '/appui/ui/content/node-renderers-generic.js',
       '/appui/src/runtime/pylondb-client.js',
       '/appui/src/runtime/websocket.js',
       '/appui/src/runtime/tool-socket.js',
@@ -427,111 +439,121 @@ window.AppUIAssets = window.AppUIAssets || {};
       '/appui/src/runtime/app-debug.js'
     ],
     'browserComponents': [
-      '/appui/src/components/hover-preview.js',
-      '/appui/src/components/selection.js',
-      '/appui/src/components/dnd-drag-source.js',
-      '/appui/src/components/dnd.js',
-      '/appui/src/components/resizer.js',
-      '/appui/src/components/watcher.js'
+      '/appui/ui/components/interaction/hover-preview.js',
+      '/appui/ui/components/interaction/selection.js',
+      '/appui/ui/components/interaction/dnd-drag-source.js',
+      '/appui/ui/components/interaction/dnd.js',
+      '/appui/ui/components/layout/resizer.js',
+      '/appui/ui/components/watcher.js'
     ],
     'collections': [
-      '/appui/src/components/grid-view-card.js',
-      '/appui/src/components/grid-view.js',
-      '/appui/src/components/stat-cards.js'
+      '/appui/ui/components/grid/grid-view-card.js',
+      '/appui/ui/components/grid/grid-view.js',
+      '/appui/ui/components/stat-cards.js'
     ],
     'contentViews': [
-      '/appui/src/content/cards.js',
-      '/appui/src/content/table.js'
+      '/appui/ui/content/cards.js',
+      '/appui/ui/content/table.js'
     ],
     'documentEditors': [
-      '/appui/src/content/editor.js',
-      '/appui/src/content/wysiwyg.js',
-      '/appui/src/content/live-edit-pane.js'
+      '/appui/ui/content/editor.js',
+      '/appui/ui/content/wysiwyg.js',
+      '/appui/ui/content/live-edit-pane.js'
     ],
     'pylonDB': [
-      '/appui/src/pylondb/registry.js',
-      '/appui/src/pylondb/defaults-paths.js',
-      '/appui/src/pylondb/defaults.js',
-      '/appui/src/pylondb/defaults-documents.js',
-      '/appui/src/pylondb/defaults-code.js',
-      '/appui/src/pylondb/defaults-records.js',
-      '/appui/src/pylondb/processor-history.js',
-      '/appui/src/pylondb/processor-results.js',
-      '/appui/src/pylondb/processor-menu.js',
-      '/appui/src/pylondb/processors.js'
+      '/appui/ui/workflows/pylondb/registry.js',
+      '/appui/ui/workflows/pylondb/defaults-paths.js',
+      '/appui/ui/workflows/pylondb/defaults.js',
+      '/appui/ui/workflows/pylondb/defaults-documents.js',
+      '/appui/ui/workflows/pylondb/defaults-code.js',
+      '/appui/ui/workflows/pylondb/defaults-records.js',
+      '/appui/ui/workflows/pylondb/processor-history.js',
+      '/appui/ui/workflows/pylondb/processor-results.js',
+      '/appui/ui/workflows/pylondb/processor-menu.js',
+      '/appui/ui/workflows/pylondb/processors.js'
     ],
     'previewEditors': [
-      '/appui/src/preview/base.js',
-      '/appui/src/preview/json.js',
-      '/appui/src/preview/json-editor.js'
+      '/appui/ui/components/preview/base.js',
+      '/appui/ui/components/preview/json.js',
+      '/appui/ui/components/preview/json-editor.js'
     ],
     'fileDialog': [
-      '/appui/src/components/file-dialog-controls.js',
-      '/appui/src/components/file-dialog-list.js',
-      '/appui/src/components/file-dialog-details.js',
-      '/appui/src/components/file-dialog.js'
+      '/appui/ui/components/dialogs/file-dialog-controls.js',
+      '/appui/ui/components/dialogs/file-dialog-list.js',
+      '/appui/ui/components/dialogs/file-dialog-details.js',
+      '/appui/ui/components/dialogs/file-dialog.js'
     ],
     'virtualScroll': [
-      '/appui/src/components/virtual-scroll-model.js',
-      '/appui/src/components/virtual-scroll.js'
+      '/appui/ui/components/virtual-scroll-model.js',
+      '/appui/ui/components/virtual-scroll.js'
     ],
     'bigTable': [
-      '/appui/src/components/big-table.js',
-      '/appui/src/components/table-workbench.js'
+      '/appui/ui/components/big-table.js',
+      '/appui/ui/components/table-workbench.js'
     ],
     'chart': [
-      '/appui/src/components/chart.js',
-      '/appui/src/components/chart-fields.js',
-      '/appui/src/components/param-fields.js'
+      '/appui/ui/components/chart.js',
+      '/appui/ui/components/chart-fields.js',
+      '/appui/ui/components/editing/param-fields.js'
     ],
     'reportKit': [
-      '/appui/src/components/report-kit.js',
-      '/appui/src/components/report-edit.js'
+      '/appui/ui/components/report-kit.js',
+      '/appui/ui/components/report-edit.js'
     ],
     'chips': [
-      '/appui/src/components/chips.js'
+      '/appui/ui/components/interaction/chips.js'
     ],
     'converterPage': [
-      '/appui/src/features/converter-page.js'
+      '/appui/ui/page-templates/converter/converter-page.js'
     ],
     'graphInteractions': [
-      '/appui/src/components/graph-drag.js',
-      '/appui/src/components/graph-node.js',
-      '/appui/src/components/relation-graph.js'
+      '/appui/ui/components/graph/graph-drag.js',
+      '/appui/ui/components/graph/graph-node.js',
+      '/appui/ui/components/graph/relation-graph.js'
     ],
     'chapterTree': [
-      '/appui/src/content/chapter-tree.js'
+      '/appui/ui/content/chapter-tree.js'
     ],
     'splitter': [
-      '/appui/src/components/split.js'
+      '/appui/ui/components/layout/split.js'
     ],
     'folderPicker': [
-      '/appui/src/components/folder-picker.js',
-      '/appui/src/components/folder-picker-flat.js'
+      '/appui/ui/components/dialogs/folder-picker.js',
+      '/appui/ui/components/dialogs/folder-picker-flat.js'
     ],
     'workspaceFolderPicker': [
-      '/appui/src/components/workspace-folder-picker.js'
+      '/appui/ui/components/workspace-folder-picker.js'
+    ],
+    'mediaWorkflow': [
+      '/appui/ui/workflows/media/core.js',
+      '/appui/ui/workflows/media/pikpak-dialog.js',
+      '/appui/ui/workflows/media/catalog-dialogs.js',
+      '/appui/ui/workflows/media/enrichment-dialog.js',
+      '/appui/ui/workflows/media/file-tools.js'
     ],
     'visExplorer': [
-      '/appui/src/features/vis-explorer-styles.js',
-      '/appui/src/features/vis-explorer-view.js',
-      '/appui/src/features/vis-explorer.js'
+      '/appui/ui/components/vis-explorer/vis-explorer-styles.js',
+      '/appui/ui/components/vis-explorer/vis-explorer-view.js',
+      '/appui/ui/components/vis-explorer/vis-explorer.js'
+    ],
+    'addressPreview': [
+      '/appui/ui/components/preview/address-preview.js'
     ],
     'layerBrowser': [
-      '/appui/src/features/layer-browser.js'
+      '/appui/ui/components/layer-browser/layer-browser.js'
     ],
     'remoteBrowserViewer': [
-      '/appui/src/components/remote-browser-viewer.js'
+      '/appui/ui/components/remote-browser-viewer.js'
     ],
     'map': [
-      '/appui/src/components/map-route.js',
-      '/appui/src/components/map.js'
+      '/appui/ui/components/map-route.js',
+      '/appui/ui/components/map.js'
     ],
     'article': [
-      '/appui/src/components/article.js'
+      '/appui/ui/components/article.js'
     ],
     'comments': [
-      '/appui/src/components/comments.js'
+      '/appui/ui/components/comments.js'
     ],
     'codemirror': [
       '/appui/lib/codemirror/codemirror.min.js',
@@ -562,6 +584,8 @@ window.AppUIAssets = window.AppUIAssets || {};
   "shell": [
     "foundation"
   ],
+  "pageTemplates": ["shell"],
+  "providerPage": ["pageTemplates"],
   "templateBootstrap": [
     "shell"
   ],
@@ -610,7 +634,8 @@ window.AppUIAssets = window.AppUIAssets || {};
     "contextMenu"
   ],
   "contextMenu": [
-    "foundation"
+    "foundation",
+    "menu"
   ],
   "floatingPanel": [
     "foundation"
@@ -747,7 +772,11 @@ window.AppUIAssets = window.AppUIAssets || {};
     "foundation",
     "folderPicker"
   ],
+  "mediaWorkflow": ["foundation"],
   "visExplorer": [
+    "foundation"
+  ],
+  "addressPreview": [
     "foundation"
   ],
   "layerBrowser": [
@@ -778,9 +807,9 @@ window.AppUIAssets = window.AppUIAssets || {};
   var _cssDefs = [
     '/appui/assets/styles/theme.css',
     '/appui/assets/styles/ui-components.css',
-    '/appui/src/components/styles.css',
-    '/appui/src/components/common-elements.css',
-    '/appui/src/shell/styles.css'
+    '/appui/ui/components/styles.css',
+    '/appui/ui/components/common-elements.css',
+    '/appui/ui/shell/styles.css'
   ];
   /* BUNDLES_END */
 
@@ -1054,6 +1083,21 @@ window.AppUIAssets = window.AppUIAssets || {};
       return Promise.all(names.map(function(name) { return loadBundle(name); }));
     },
 
+    // Small page entry points only identify a template bundle and its adapter.
+    mountPage: function(bundle, name, options) {
+      var assets = this;
+      window.AppUIReady = Promise.all([assets.loadCss(), assets.load(bundle)]);
+      return window.AppUIReady.then(function() {
+        return window.AppUI.pages.mount(name, options);
+      }).catch(function(error) {
+        var message = document.createElement('p');
+        message.setAttribute('role', 'alert');
+        message.textContent = 'Page could not load. ' + error.message;
+        document.body.prepend(message);
+        throw error;
+      });
+    },
+    loadStyle: loadStyle,
     loadCss: function() {
       if (this.cssReady) return this.cssReady;
       var self = this;

@@ -76,7 +76,27 @@ const AppUI = (function() {
     // window chrome: the menubar and the status bar (shell/styles.css). The
     // page's own content and sidebars render as usual.
     try {
-      if (new URLSearchParams(location.search).get('embed') === '1') document.documentElement.classList.add('appui-embed');
+      const q = new URLSearchParams(location.search);
+      if (q.get('embed') === '1') {
+        document.documentElement.classList.add('appui-embed');
+        // ?embed=1&panes=content,right - a PREVIEW of one item: the host already navigates (its own tree / VIS
+        // browser), so a sidebar it did not ask for (typically the left library / file list) is not built at all.
+        // The provider names the panes in its node's preview_url (VIS attributes); without `panes` nothing changes.
+        const panes = q.get('panes');
+        if (panes) {
+          const want = new Set(panes.split(',').map(s => s.trim()).filter(Boolean));
+          config = Object.assign({}, config);
+          if (!want.has('left')) delete config.leftSidebar;
+          if (!want.has('right')) delete config.rightSidebar;
+          // a content region the page marks navigation: true (content: {top: {render, navigation: true}} - a download bar, a path box:
+          // controls that choose WHAT to show) is the host's job in a preview, so it is not built either; panes=...,navigation keeps it
+          if (config.content && !want.has('navigation')) {
+            config.content = Object.assign({}, config.content);
+            ['top', 'bottom'].forEach(k => { if (config.content[k] && config.content[k].navigation) delete config.content[k]; });
+          }
+          document.documentElement.classList.add('appui-embed-preview');
+        }
+      }
     } catch (_e) { /* no location (tests) */ }
     const app = requireGlobal('AppUIShell');
     app.init(config);
@@ -174,6 +194,7 @@ const AppUI = (function() {
     registerCommand(command) { return shell().registerCommand(command); },
     get state() { return shell().state; },
     template: window.AppUITemplate,
+    get pages() { return window.AppUIPageTemplates || null; },
     services: {get dataBind() { return window.AppUIDataBind || null; }, get EventBus() { return window.AppUIEventBus || null; }, api: window.AppUIApi, commands: window.AppUICommands, events: window.AppUIEvents, lifecycle: window.AppUILifecycle, layoutState: window.AppUILayoutState, router: window.AppUIRouter, shortcuts: window.AppUIShortcuts, theme: window.AppUITheme, get ToolSocket() { return window.AppUIToolSocket || null; }, get streamEvents() { return window.AppUIStreamEvents || null; }, get urlFields() { return window.AppUIUrlFields || null; }},
     utils: {get documentStyles() { return window.AppUIDocumentStyles || null; }, get scripts() { return window.AppUIScriptLoader || null; }, get asyncCache() { return window.AppUIAsyncCache || null; }, get files() { return window.AppUIFileUtils || null; }, core: window.AppUICore, storage: window.AppUIStorage, text: window.AppUITextUtils, polling: window.AppUIPollRefresh, get pointer() { return window.AppUIPointerGesture || null; }, get diff() { return window.AppUITextDiff || null; }},
     diagnostics: {
@@ -193,13 +214,14 @@ const AppUI = (function() {
       },
     },
     // Shared debug capture + one-call issue reporting for any app. See
-    // src/services/debug.js. AppUI.debug.log(...) leaves a breadcrumb;
+    // src/foundation/services/debug.js. AppUI.debug.log(...) leaves a breadcrumb;
     // AppUI.debug.reportIssue() opens a prefilled report with the full
     // auto-captured context (log + errors + diagnostics) and files it to
     // the issue_report tracker.
     get debug() { return window.AppUIDebug || null; },
     load,
     components: {
+      get NodeBehavior() { return window.AppUINodeBehavior || null; },
       get LogView() { return window.AppUILogView || null; },
       get GraphNode() { return window.AppUIGraphNode || null; },
       get GraphDrag() { return window.AppUIGraphDrag || null; },
@@ -247,6 +269,7 @@ const AppUI = (function() {
       get LiveEditPane() { return window.AppUILiveEditPane || null; },
     },
     features: {
+      get MediaWorkflow() { return window.AppUIMediaWorkflow || null; },
       get PylonProcessors() { return window.AppUIPylonProcessors || null; },
       get ContentTabs() { return window.AppUIContentTabs || null; },
       get aiSidebar() { return window.AppUIAISidebarFeature || null; },

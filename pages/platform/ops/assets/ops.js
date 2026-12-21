@@ -133,7 +133,7 @@
     var reviewText=node("pre","");reviewBox.appendChild(reviewText);
     reviewBox.appendChild(btn("Review status",function(){api("improvements",{action:"status"}).then(function(r){reviewText.textContent=(r.results||[]).map(function(x){return x.status+" · "+x.app+" · "+x.key+" · "+x.todo_status+(x.todo_id?" #"+x.todo_id:"");}).join("\n")||"No observations yet";});}));
     reviewBox.appendChild(btn("Run improvement review",function(){if(confirm("Queue the improvement review in Work Runner?"))api("improvements",{action:"run",confirm:true}).then(function(r){reviewText.textContent=JSON.stringify(r,null,2);});}));
-    reviewBox.appendChild(node("a","Open scoped TODOs",{href:"/apps/platform/tool_todo/"}));
+    reviewBox.appendChild(node("a","Open scoped TODOs",{href:"/apps/tools/tool_todo/"}));
     body.appendChild(reviewBox);
     var runAll = btn(r.running ? "Running…" : "▶ Run all", function () {
       if (!confirm("Run every task again (tests, backup, checks)?")) return;

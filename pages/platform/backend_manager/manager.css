@@ -1,0 +1,7 @@
+.bm-panel { padding: 12px; border: 1px solid var(--border, #8886); border-radius: 8px; }
+.bm-panel > div { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
+.bm-panel > div + div { margin-top: 10px; }
+.bm-panel select { max-width: min(320px, 70vw); }
+.bm-panel pre { white-space: pre-wrap; overflow-wrap: anywhere; max-height: 12em; overflow: auto; }
+.bm-panel pre:empty { display: none; }
+.bm-panel[inert] { opacity: .75; }

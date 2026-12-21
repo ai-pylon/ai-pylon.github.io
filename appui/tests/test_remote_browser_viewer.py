@@ -2,11 +2,19 @@
 from pathlib import Path
 import unittest
 from playwright.sync_api import sync_playwright
-SOURCE=Path(__file__).resolve().parents[1]/'src/components/remote-browser-viewer.js'
+SOURCE=Path(__file__).resolve().parents[1]/'ui/components/remote-browser-viewer.js'
+def _browser():
+ """A Chromium-family executable: PYLON_TEST_CHROMIUM, the VM's /usr/bin/chromium, or a local Chrome / Edge."""
+ import os,shutil
+ cands=[os.environ.get('PYLON_TEST_CHROMIUM'),'/usr/bin/chromium',shutil.which('chromium'),shutil.which('google-chrome'),
+        r'C:\Program Files\Google\Chrome\Application\chrome.exe',r'C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe']
+ return next((c for c in cands if c and Path(c).is_file()),None)
 class TestRemoteBrowserViewer(unittest.TestCase):
  def test_shared_debugger(self):
+  exe=_browser()
+  if not exe:self.skipTest('no Chromium-family browser on this host (set PYLON_TEST_CHROMIUM)')
   with sync_playwright() as pw:
-   browser=pw.chromium.launch(executable_path='/usr/bin/chromium',chromium_sandbox=True,args=[]) # normal browser sandbox
+   browser=pw.chromium.launch(executable_path=exe,chromium_sandbox=True,args=[]) # normal browser sandbox
    try:
     page=browser.new_page(viewport={'width':1200,'height':900})
     errors=[];page.on('pageerror',lambda e:errors.append(str(e)))

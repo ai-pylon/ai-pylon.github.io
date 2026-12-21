@@ -245,8 +245,20 @@ def profile(cfg):
     return mode(cfg)
 
 
+def env_token():
+    """The token handed over by the environment: PYLON2_AGENT_TOKEN_FILE (a 0600 file - the token itself stays out of
+    every process environment, APPFORGE_MULTIUSER_NEXT2 #13) or, older, PYLON2_AGENT_TOKEN."""
+    f = os.environ.get('PYLON2_AGENT_TOKEN_FILE', '').strip()
+    if f:
+        try:
+            return Path(f).expanduser().read_text(encoding='utf-8').strip()
+        except OSError:
+            return ''
+    return os.environ.get('PYLON2_AGENT_TOKEN', '').strip()
+
+
 def passive_token(cfg):
-    tok = os.environ.get('PYLON2_AGENT_TOKEN', '').strip()
+    tok = env_token()
     if tok:
         return tok
     if cfg.get('agent_token_file'):
@@ -321,7 +333,9 @@ def _windows_kill_on_close_job():
     if not job:
         return None
     info = EXTENDED()
-    info.BasicLimitInformation.LimitFlags = 0x2000          # JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE
+    # KILL_ON_JOB_CLOSE | BREAKAWAY_OK: everything dies with the daemon, except long-running workers that ask to
+    # outlive a server/daemon restart by starting with CREATE_BREAKAWAY_FROM_JOB (they keep an on-disk receipt).
+    info.BasicLimitInformation.LimitFlags = 0x2000 | 0x0800
     if not k32.SetInformationJobObject(wintypes.HANDLE(job), 9, ctypes.byref(info), ctypes.sizeof(info)):
         return None
     return job

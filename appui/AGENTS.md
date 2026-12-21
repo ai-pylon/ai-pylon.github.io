@@ -1,8 +1,8 @@
 # AppUI source and portable distributions
 
 Read the repository AGENTS.md first. `appui-shim.js` is generated from ordered
-`src/portable-shim/*.js` sources declared in `artifacts.json`. The account
-distributions use `src/account/` common parts plus auth or claimed-ID policy
+`ui/portable-shim/*.js` sources declared in `artifacts.json`. The account
+distributions use `ui/account/` common parts plus auth or claimed-ID policy
 parts. `artifacts.json` also declares the generated SysDoc Viewer account mirror;
 the same builder updates and checks it when that optional app is installed. It must not recreate a retired app solely to write a mirror. Do not edit any generated
 distribution directly. The parts retain its original closures, so some are
@@ -39,4 +39,5 @@ Do not add an independent copy of a general helper to a page.
 - UI-002: Verify real browser load, assets, editing, confirm/cancel and responsive layout.
 
 - UI-003: Use existing AppUIUrlFields.link/read/prefill with an explicit field schema for cross-app form links; never route secrets or operations through URL parameters. Preserve manual review and confirmation. Verify links through login as well as an already authenticated page.
+- UI-004: Navigation trees and item-browsing AppUI apps must enable right-click context menus (`AppUIContextMenu`) and URL route synchronization (`history.pushState` + `popstate` restore, e.g. `AppUIFeedTree` default `syncUrl: true`) by default so selections are shareable and Back/Forward navigation works out of the box.
 - Charts take UTC times as strings (F-022); register AppUIHostHooks after AppUIReady (F-023).

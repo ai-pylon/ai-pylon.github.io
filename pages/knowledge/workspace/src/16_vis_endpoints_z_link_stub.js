@@ -13,22 +13,44 @@
       var box = ctx && ctx.box;
       if (!box) return;
       var name = String((ctx && (ctx.name || ctx.filename)) || "");
-      var m = /^(.*)\.(vfs|vis|vrs|ws)\.pylon$/i.exec(name.split("/").pop() || "");
-      var d = null;
-      try { d = JSON.parse(String(ctx.src || "").trim().split("\n")[0]); } catch (e) { d = null; }
-      if (!d || !d.target) {
+      var leaf = name.split("/").pop() || "";
+      // the shared parser (AppUI foundation: AppUILinkStub - the same link object file/vfs puts on listing entries);
+      // the local one below only where the portable shim runs without AppUI
+      var LS = window.AppUILinkStub;
+      var lk = LS && LS.parse ? LS.parse(ctx.src, leaf) : (function () {
+        var m = /^(.*)\.(vfs|vis|vrs|ws)\.pylon$/i.exec(leaf), d = null;
+        try { d = JSON.parse(String(ctx.src || "").trim().split("\n")[0]); } catch (e) { d = null; }
+        if (!m || !d || !d.target) return null;
+        return { name: m[1], layer: m[2].toLowerCase(), target: String(d.target), title: d.title, role: d.role };
+      })();
+      if (!lk) {
         box.innerHTML = '<div style="padding:16px">⚠ Not a valid link stub (expected one line of JSON with a "target").</div>' +
           '<pre style="padding:0 16px">' + esc(ctx.src || "") + "</pre>";
         return;
       }
-      var lay = LAYER[(m && m[2].toLowerCase()) || ""] || ["🔗", "link"];
-      var tgt = String(d.target);
+      var lay = LAYER[lk.layer || ""] || ["🔗", "link"];
+      var tgt = String(lk.target);
       box.innerHTML = '<div style="padding:16px;font:14px system-ui,sans-serif">' +
-        '<div style="font-size:18px;margin-bottom:8px">' + lay[0] + " " + esc(d.title || (m && m[1]) || name) + "</div>" +
+        '<div style="font-size:18px;margin-bottom:8px">' + lay[0] + " " + esc(lk.title || lk.name || name) + "</div>" +
         '<div style="color:#666;margin-bottom:12px">a workspace link (' + esc(lay[1]) + " layer)" +
-        (d.role ? " · role " + esc(d.role) : "") + "</div>" +
-        '<div style="margin-bottom:12px"><code title="' + esc(tgt) + '">' + esc(tgt) + "</code></div>" +
-        '<button type="button" data-a="open">Open the target</button></div>';
+        (lk.role ? " · role " + esc(lk.role) : "") + "</div>" +
+        '<div data-a="fallback" style="margin-bottom:12px"><code title="' + esc(tgt) + '">' + esc(tgt) + "</code></div>" +
+        '<button type="button" data-a="open">Open the target</button>' +
+        '<div data-a="target" style="margin-top:14px"></div></div>';
+      // the target itself, below the card: the SAME preview the pylon hosts page shows (AppUIAddressPreview: a vis node in the
+      // VIS browser - with its provider's own page, e.g. the video player -, a file by its previewer / text in ranges)
+      var tbox = box.querySelector('[data-a="target"]'), url = "";
+      try { url = ctx.sshUrl && ctx.path ? ctx.sshUrl(ctx.path) : ""; } catch (e) { url = ""; }
+      if (url && !/^vfs:\/\//i.test(url)) url = "vfs://" + url;
+      if (tbox && url && window.AppUIAssets && AppUIAssets.load && (lk.layer === "vis" || lk.layer === "vfs")) {
+        AppUIAssets.load("addressPreview").then(function () {
+          var fb = box.querySelector('[data-a="fallback"]');
+          if (fb) fb.style.display = "none";                 // the preview prints the target itself
+          // workspaceUrl null: this page IS the workspace - no "Open target in workspace" that opens a second copy of it
+          // (the card's "Open the target" reveals it in this tree instead)
+          AppUIAddressPreview.create({ container: tbox, workspaceUrl: function () { return null; } }).show(url);
+        }).catch(function () { /* the card above already names the target */ });
+      }
       var btn = box.querySelector('[data-a="open"]');
       if (btn) btn.addEventListener("click", function () {
         try {

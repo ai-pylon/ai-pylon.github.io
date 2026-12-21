@@ -158,6 +158,7 @@ window._AppUICoreMarkdown=(function(){
     // Keep image markup out of prose escaping and inline formatting.
     html = html.replace(/!\[([^\]]*)\]\(([^)\s]+)\)/g, function(_, alt, src) {
       const attr = value => escHtml(value).replace(/"/g, '&quot;').replace(/'/g, '&#39;');
+      if (!SAFE_SRC.test(String(src).trim())) return escHtml(alt || '');   // javascript: etc. - as in safeMarked
       const idx = codeBlocks.length;
       codeBlocks.push('<img src="' + attr(src) + '" alt="' + attr(alt) + '" style="max-width:100%">');
       return `\x00CODEBLOCK_${idx}\x00`;

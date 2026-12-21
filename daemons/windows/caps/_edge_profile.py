@@ -399,7 +399,8 @@ def stop():
         try:
             if os.name == "nt":
                 subprocess.run(["taskkill", "/F", "/T", "/PID", str(_PROC.pid)],
-                               stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=10)
+                               stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=10,
+                               creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
             else:
                 _PROC.terminate()
         except Exception:  # noqa: BLE001
@@ -418,13 +419,15 @@ def stop():
                 "ForEach-Object { $_.ProcessId }"
             )
             out = _sp.run(["powershell", "-NoProfile", "-NonInteractive", "-Command", ps],
-                          capture_output=True, text=True, timeout=15).stdout
+                          capture_output=True, text=True, timeout=15,
+                          creationflags=getattr(_sp, "CREATE_NO_WINDOW", 0)).stdout
             for line in out.splitlines():
                 pid = line.strip()
                 if pid.isdigit():
                     try:
                         _sp.run(["taskkill", "/F", "/T", "/PID", pid],
-                                stdout=_sp.DEVNULL, stderr=_sp.DEVNULL, timeout=10)
+                                stdout=_sp.DEVNULL, stderr=_sp.DEVNULL, timeout=10,
+                                creationflags=getattr(_sp, "CREATE_NO_WINDOW", 0))
                     except Exception:  # noqa: BLE001
                         pass
         except Exception:  # noqa: BLE001

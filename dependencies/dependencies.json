@@ -1,73 +1,104 @@
 {
-  "packages": [
-    {
-      "id": "marked",
-      "version": "12.0.2",
-      "license": "MIT",
-      "files": [
-        "marked.min.js"
-      ]
-    },
-    {
-      "id": "leaflet",
-      "version": "1.9.4",
-      "license": "BSD-2-Clause",
-      "files": [
-        "dist/leaflet.js",
-        "dist/leaflet.css",
-        "dist/images/marker-icon.png",
-        "dist/images/marker-icon-2x.png",
-        "dist/images/marker-shadow.png",
-        "dist/images/layers.png",
-        "dist/images/layers-2x.png",
-        "LICENSE"
-      ]
-    },
-    {
-      "id": "pdfjs",
-      "version": "3.11.174",
-      "license": "Apache-2.0",
-      "files": [
-        "build/pdf.min.js",
-        "build/pdf.worker.min.js",
-        "LICENSE"
-      ]
-    },
-    {
-      "id": "xlsx",
-      "version": "0.20.3",
-      "license": "Apache-2.0",
-      "files": [
-        "dist/xlsx.full.min.js",
-        "LICENSE"
-      ]
-    },
-    {
-      "id": "mermaid",
-      "version": "10.9.8",
-      "license": "MIT",
-      "files": [
-        "dist/mermaid.min.js",
-        "LICENSE"
-      ]
-    },
-    {
-      "id": "viz",
-      "version": "3.31.0",
-      "license": "MIT",
-      "files": [
-        "dist/viz-global.js",
-        "LICENSE"
-      ]
-    },
-    {
-      "id": "plotly-webgl",
-      "version": "3.3.1",
-      "license": "MIT",
-      "files": [
-        "plotly.min.js",
-        "LICENSE"
-      ]
-    }
-  ]
+ "packages": [
+  {
+   "id": "marked",
+   "version": "12.0.2",
+   "license": "MIT",
+   "files": [
+    "marked.min.js"
+   ]
+  },
+  {
+   "id": "leaflet",
+   "version": "1.9.4",
+   "license": "BSD-2-Clause",
+   "files": [
+    "dist/leaflet.js",
+    "dist/leaflet.css",
+    "dist/images/marker-icon.png",
+    "dist/images/marker-icon-2x.png",
+    "dist/images/marker-shadow.png",
+    "dist/images/layers.png",
+    "dist/images/layers-2x.png",
+    "LICENSE"
+   ]
+  },
+  {
+   "id": "pdfjs",
+   "version": "3.11.174",
+   "license": "Apache-2.0",
+   "files": [
+    "build/pdf.min.js",
+    "build/pdf.worker.min.js",
+    "LICENSE"
+   ]
+  },
+  {
+   "id": "xlsx",
+   "version": "0.20.3",
+   "license": "Apache-2.0",
+   "files": [
+    "dist/xlsx.full.min.js",
+    "LICENSE"
+   ]
+  },
+  {
+   "id": "mermaid",
+   "version": "10.9.8",
+   "license": "MIT",
+   "files": [
+    "dist/mermaid.min.js",
+    "LICENSE"
+   ]
+  },
+  {
+   "id": "viz",
+   "version": "3.31.0",
+   "license": "MIT",
+   "files": [
+    "dist/viz-global.js",
+    "LICENSE"
+   ]
+  },
+  {
+   "id": "plotly-webgl",
+   "version": "3.3.1",
+   "license": "MIT",
+   "files": [
+    "plotly.min.js",
+    "LICENSE"
+   ]
+  },
+  {
+   "id": "katex",
+   "version": "0.16.21",
+   "license": "MIT",
+   "files": [
+    "LICENSE",
+    "dist/contrib/auto-render.min.js",
+    "dist/fonts/KaTeX_AMS-Regular.woff2",
+    "dist/fonts/KaTeX_Caligraphic-Bold.woff2",
+    "dist/fonts/KaTeX_Caligraphic-Regular.woff2",
+    "dist/fonts/KaTeX_Fraktur-Bold.woff2",
+    "dist/fonts/KaTeX_Fraktur-Regular.woff2",
+    "dist/fonts/KaTeX_Main-Bold.woff2",
+    "dist/fonts/KaTeX_Main-BoldItalic.woff2",
+    "dist/fonts/KaTeX_Main-Italic.woff2",
+    "dist/fonts/KaTeX_Main-Regular.woff2",
+    "dist/fonts/KaTeX_Math-BoldItalic.woff2",
+    "dist/fonts/KaTeX_Math-Italic.woff2",
+    "dist/fonts/KaTeX_SansSerif-Bold.woff2",
+    "dist/fonts/KaTeX_SansSerif-Italic.woff2",
+    "dist/fonts/KaTeX_SansSerif-Regular.woff2",
+    "dist/fonts/KaTeX_Script-Regular.woff2",
+    "dist/fonts/KaTeX_Size1-Regular.woff2",
+    "dist/fonts/KaTeX_Size2-Regular.woff2",
+    "dist/fonts/KaTeX_Size3-Regular.woff2",
+    "dist/fonts/KaTeX_Size4-Regular.woff2",
+    "dist/fonts/KaTeX_Typewriter-Regular.woff2",
+    "dist/katex.min.css",
+    "dist/katex.min.js"
+   ]
+  }
+ ]
 }

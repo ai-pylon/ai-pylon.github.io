@@ -101,3 +101,9 @@
   background: var(--bg-secondary, #f8fafc); color: var(--text-primary, #111827);
   font-size: 12px; max-height: 220px; overflow: auto; white-space: pre-wrap;
 }
+
+.bs-workflow { min-width: 0; }
+.bs-diff { white-space: pre-wrap; overflow-wrap: anywhere; max-height: 340px; overflow: auto; font-size: 12px; background: var(--bg-secondary, #f8fafc); padding: 12px; }
+.bs-editor { width: 100%; box-sizing: border-box; min-height: 240px; resize: vertical; font: 12px/1.5 ui-monospace, monospace; color: var(--text-primary, #111827); background: var(--input-bg, #fff); border: 1px solid var(--border, #cbd5e1); border-radius: 8px; padding: 12px; }
+.bs-workflow[aria-busy="true"] button { pointer-events: none; opacity: .6; }
+@media (max-width: 600px) { .bs-main { padding: 12px; } .bs-grid { grid-template-columns: minmax(0, 1fr); } .bs-card { padding: 12px; } }

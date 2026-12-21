@@ -5,14 +5,14 @@
  * A gallery loads that file on demand and mounts what it registered.
  *
  * Usage:
- *   // framework/appui/src/components/rating.demo.js
+ *   // framework/appui/ui/components/rating.demo.js
  *   AppUIDemos.register({global: 'AppUIRating', what: 'A star rating input.',
  *     code: "AppUIRating.create({container: host, value: 3});",
  *     needs: ['toolbar'],                       // optional extra bundles (the component's own bundle is implied)
  *     demo(host, kit) { return AppUIRating.create({container: host, value: 3}); }});
  *
  *   // a gallery
- *   await AppUIDemos.load('/appui/src/components/rating.demo.js');
+ *   await AppUIDemos.load('/appui/ui/components/rating.demo.js');
  *   const cleanup = AppUIDemos.mount('AppUIRating', host);   // -> function | {destroy} | undefined
  *
  * kit = {el(tag, attrs, html), btn(label, onClick), esc(text)} - tiny DOM helpers for demos.

@@ -129,8 +129,12 @@
   function _loadAppPreviewers() {
     try {
       // host-root framework route (not the workspace app's BASE)
-      Promise.resolve(fetch("/v1/previewers", { credentials: "same-origin" }))
-        .then(function (r) { return (r && r.ok) ? r.json() : null; })
+      // the page's ONE shared list (AppUIPreviewers: also what AppUIAddressPreview uses), else the direct request
+      var _src = window.AppUIPreviewers
+        ? AppUIPreviewers.load().then(function (list) { return { ok: true, previewers: list }; })
+        : Promise.resolve(fetch("/v1/previewers", { credentials: "same-origin" }))
+            .then(function (r) { return (r && r.ok) ? r.json() : null; });
+      _src
         .then(function (j) {
           if (!j || !j.ok) return;
           state._appPreviewers = j.previewers || [];

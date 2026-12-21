@@ -1,7 +1,7 @@
 (() => {
   'use strict';
   const APP_ID = 'sync/bundle_sync';
-  let app, toastEl, reposEl, artifactsEl, packsWrap, logEl;
+  let app, toastEl, reposEl, artifactsEl, packsWrap, logEl, workflow, originPanel, originKeys;
   let expRepoSel, expOutInput, expFullChk, expCmdEl;
   let impPathInput, impMergeChk, impCmdEl;
   let zipOutInput, zipCmdEl;
@@ -85,7 +85,7 @@
       const wm = r.last_export_sha
         ? `마지막 번들 기준: ${r.last_export_sha} (새 커밋 +${r.commits_since_export ?? '?'}건)`
         : '아직 번들을 내보낸 적이 없습니다. (첫 내보내기는 전체 히스토리로 생성됩니다.)';
-      card.append(head, el('div', wm, 'bs-mono'));
+      card.append(head, el('div', wm, 'bs-mono'), btn('변경 확인 / 커밋', () => void workflow?.open(r.key)));
       reposEl.append(card);
     }
   }
@@ -147,6 +147,7 @@
     try {
       const d = await api('status');
       renderRepos(d.repos || []);
+      if (originPanel && !originKeys) { originKeys = (d.repos || []).map(r => r.key); originPanel.setRepos(originKeys); }
       renderPacks(d.packs || []);
       renderArtifacts(d.artifacts || []);
       if (!expOutInput.value && d.outbox) expOutInput.placeholder = `기본 저장 위치: ${d.outbox}`;
@@ -182,7 +183,7 @@
   async function doImportBundle() {
     const bp = (impPathInput.value || '').trim();
     if (!bp) { tell('가져올 .bundle 파일 또는 폴더 경로를 입력해 주세요.', 'err'); return; }
-    tell(`번들 검증(git bundle verify) 및 병합 중: ${bp}…`);
+    tell(`Verifying and fetching bundle: ${bp}`);
     try {
       const r = await api('import_bundle', { bundle_path: bp, merge: impMergeChk.checked, confirm: true });
       logEl.textContent = JSON.stringify(r, null, 2);
@@ -235,7 +236,7 @@
     const steps = [
       ['STEP 1 · 최초 1회만', '초기 반입용 Zip 만들기', '새 PC에 처음 설치할 때만 사용합니다. data/·.gateway-secret을 뺀 깨끗한 Zip을 만들어 옮긴 뒤, 새 PC에서 압축을 풀고 setup.cmd를 실행하세요.'],
       ['STEP 2 · 코드 수정 후', '코어 번들(.bundle) 내보내기', '코어 저장소(pylon-server, pylon-client)에 커밋한 뒤 Export를 누르면 보안 검사를 통과한 변경 커밋만 작은 .bundle 파일로 뽑힙니다. 이 파일만 Drive/VM으로 전달하세요.'],
-      ['STEP 3 · 반대편 PC에서', '번들 검증 및 병합하기', '전달받은 .bundle 파일(또는 폴더) 경로를 넣고 Verify & Import를 누르면 sync/bundle 브랜치로 안전하게 받아 현재 브랜치에 병합됩니다.'],
+      ['STEP 3 ? Receiving machine', 'Fetch, compare and merge', 'Fetch the transferred bundle first. Use Review repository to compare incoming code, then merge. Resolve any conflicts and finish or abort from this page.'],
     ];
     for (const [num, title, desc] of steps) {
       const s = el('div', null, 'bs-step');
@@ -278,7 +279,7 @@
     expOutInput.oninput = updateCliPreviews;
     const fullLbl = el('label', null, 'bs-row');
     fullLbl.style.cursor = 'pointer';
-    expFullChk = el('input'); expFullChk.type = 'checkbox'; expFullChk.onchange = updateCliPreviews;
+    expFullChk = el('input'); expFullChk.type = 'checkbox'; expFullChk.checked = true; expFullChk.onchange = updateCliPreviews;
     fullLbl.append(expFullChk, el('span', '전체 히스토리로 내보내기 (해제 시 마지막 내보내기 이후 증분만)'));
     expCmdEl = makeCmdBox('cli bundle export');
     expCard.append(expRepoSel, expOutInput, fullLbl, expCmdEl.box, btn('번들 내보내기', doExportBundle, true));
@@ -291,12 +292,13 @@
       el('div', '번들 파일 또는 폴더 경로', 'bs-field-lbl'),
     );
     impPathInput = el('input', null, 'bs-input');
+    impPathInput.setAttribute('aria-label', 'Bundle path');
     impPathInput.placeholder = '예: D:\\Downloads\\pylon-server-20261207.bundle 또는 폴더 경로';
     impPathInput.oninput = updateCliPreviews;
     const mLbl = el('label', null, 'bs-row');
     mLbl.style.cursor = 'pointer';
-    impMergeChk = el('input'); impMergeChk.type = 'checkbox'; impMergeChk.checked = true; impMergeChk.onchange = updateCliPreviews;
-    mLbl.append(impMergeChk, el('span', '현재 브랜치에 바로 병합 (해제 시 sync/bundle 브랜치로만 fetch)'));
+    impMergeChk = el('input'); impMergeChk.type = 'checkbox'; impMergeChk.checked = false; impMergeChk.disabled = true; impMergeChk.onchange = updateCliPreviews;
+    mLbl.append(impMergeChk, el('span', 'Fetch only. Review and merge using the controls above.'));
     impCmdEl = makeCmdBox('cli bundle import "<경로>"');
     impCard.append(impPathInput, mLbl, impCmdEl.box, btn('검증 및 가져오기', doImportBundle, true));
 
@@ -315,7 +317,10 @@
     logEl = el('pre', '작업을 실행하면 상세 결과가 여기에 표시됩니다.', 'bs-log');
     rawBox.append(logEl);
 
-    root.append(hero, guide, toastEl, reposEl, opsGrid, artCard, rawBox);
+    root.append(hero, guide, toastEl, reposEl);
+    workflow = BundleSyncWorkflow.mount(root, api, tell, refresh);
+    originPanel = window.BundleSyncOrigin?.mount(root, api, tell, refresh, (key) => void workflow?.open(key));
+    root.append(opsGrid, artCard, rawBox);
     host.append(root);
     updateCliPreviews();
     void refresh();

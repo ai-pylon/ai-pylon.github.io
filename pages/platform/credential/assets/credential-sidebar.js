@@ -187,15 +187,22 @@
             { name: "url", label: "Site URL", default: row.url || (row.vault && row.vault.url) || "", placeholder: "https://…" },
             { name: "cookies", label: "Cookie header (name=value; …)", type: "textarea", rows: 5, showIf: function (v) { return v.type === "cookie"; } },
             { name: "user", label: "User", default: (row.vault && row.vault.user) || "", showIf: function (v) { return v.type === "basic"; } },
-            { name: "password", label: "Password", type: "password", showIf: function (v) { return v.type === "basic"; } },
-            { name: "token", label: "Token", type: "password", showIf: function (v) { return v.type !== "cookie" && v.type !== "basic"; } }
+            { name: "password", label: "Password", type: "password", placeholder: !isNew && (row.stored || row.vault) ? "(leave blank to keep the stored one)" : "", showIf: function (v) { return v.type === "basic"; } },
+            { name: "token", label: "Token", type: "password", placeholder: !isNew && (row.stored || row.vault) ? "(leave blank to keep the stored one)" : "", showIf: function (v) { return v.type !== "cookie" && v.type !== "basic"; } }
           ],
           onSubmit: function (v) {
+            // modifying a STORED credential keeps its secret when the secret field is left blank (no re-entry)
+            var keep = !isNew && !!(row.stored || row.vault);
             var body = { name: (v.name || row.name || "").trim(), type: v.type || t0, url: v.url.trim() };
             if (!body.name) return false;
-            if (body.type === "cookie") { if (!v.cookies.trim()) return false; body.token = v.cookies.trim(); }
-            else if (body.type === "basic") { body.user = v.user.trim(); body.password = v.password; }
-            else { if (!v.token) return false; body.token = v.token; }
+            if (body.type === "cookie") {
+              if (v.cookies.trim()) body.token = v.cookies.trim(); else if (!keep) return false;
+            } else if (body.type === "basic") {
+              body.user = v.user.trim();
+              if (v.password) body.password = v.password; else if (!keep) return false;
+            } else {
+              if (v.token) body.token = v.token; else if (!keep) return false;
+            }
             if (row.product) body.product = row.product;
             op("platform/credential", "set", body, true).then(function (r) {
               note(r.ok ? "success" : "error", r.ok ? "Saved " + body.name : errOf(r));

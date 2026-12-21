@@ -1,7 +1,7 @@
 // platform/layers - the LAYERS sidebar: browse VFS (files), VIS (structured providers) and VRS (retrieval
 // collections) from any app page, grouped by the app that supplies each endpoint (the host app's own first).
 //
-// A thin wrapper over the shared AppUI component AppUILayerBrowser (framework/appui/src/features/layer-browser.js,
+// A thin wrapper over the shared AppUI component AppUILayerBrowser (framework/appui/ui/features/layer-browser.js,
 // bundle "layerBrowser") - a page that needs the same browser OUTSIDE a sidebar creates that component directly.
 //
 // A page shows the sidebar with a manifest line:

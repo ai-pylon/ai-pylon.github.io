@@ -15,8 +15,13 @@ class SDK(unittest.TestCase):
                 with self.assertRaises(FileExistsError):S.publish(src,'vfs://alias://dataset/result.txt')
                 for url in ('vfs://alias://dataset/../input','vfs://alias://dataset-other/result.txt','vfs://alias://dataset/a%2f..','vfs://alias://dataset/CON.txt'):
                     with self.assertRaises(ValueError):S.resolve(url)
-                (mount/'escape').symlink_to(root,target_is_directory=True)
-                with self.assertRaises(ValueError):S.resolve('vfs://alias://dataset/escape/input')
+                try:
+                    (mount/'escape').symlink_to(root,target_is_directory=True)
+                    linked=True
+                except OSError:                # Windows without the symlink privilege (APPFORGE_MULTIUSER_NEXT2 #25)
+                    linked=False
+                if linked:
+                    with self.assertRaises(ValueError):S.resolve('vfs://alias://dataset/escape/input')
                 conf.write_text(json.dumps([{'prefix':'vfs://alias://dataset','root':str(mount),'mode':'read'}]))
                 with self.assertRaises(PermissionError):S.publish(src,'vfs://alias://dataset/new')
     def test_progress(self):

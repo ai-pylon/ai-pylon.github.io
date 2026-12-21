@@ -16,7 +16,7 @@ function mount(el){
  let busy=false,disposed=false,timer=null,rows=[],releaseRows=[],probes=new Map();
  const status=node('p','Loading endpoint registry…','dm-muted');status.setAttribute('role','status');
  const metrics=node('div',undefined,'dm-grid'),fleet=node('div'),jobs=node('div'),toolbar=node('div',undefined,'dm-actions');
- const refreshBtn=btn('Refresh now',refresh);toolbar.append(refreshBtn,link('Work Runner','/apps/platform/work_runner/'),link('Node Sync','/apps/system/node_sync/'),link('Server Connectivity','/apps/system/server_conn/'),link('SSH Client','/apps/system/ssh_client/'),link('Terminal','/apps/system/terminal/'),link('CDP','/apps/system/cdp/'));
+ const refreshBtn=btn('Refresh now',refresh);toolbar.append(refreshBtn,link('Work Runner','/apps/platform/work_runner/'),link('Node Sync','/apps/sync/file_sync/'),link('Server Connectivity','/apps/system/server_conn/'),link('SSH Client','/apps/system/ssh_client/'),link('Terminal','/apps/system/terminal/'),link('CDP','/apps/system/cdp/'));
  const releases=node('section',undefined,'dm-card');
  const setup=node('section',undefined,'dm-card');
  const os=node('select');os.setAttribute('aria-label','Operating system');
@@ -53,7 +53,7 @@ function mount(el){
  }
  async function enrollAPI(action,data={}){
   const r=await fetch('/apps/platform/daemon_manager/enrollment/'+action,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(data),cache:'no-store'});
-  let j;try{j=await r.json();}catch(_){throw Error('Enrollment request failed (HTTP '+r.status+'). Refresh or sign in again.');}if(!r.ok||!j.ok)throw Error(j.error||'Enrollment request failed (HTTP '+r.status+')');return j;
+  let j;try{j=await r.json();}catch(_){throw Error('Enrollment request failed (HTTP '+r.status+'). Refresh or sign in again.');}if(!r.ok||!j.ok)throw Object.assign(Error(j.error||'Enrollment request failed (HTTP '+r.status+')'),{status:r.status});return j;
  }
  platform.addEventListener('change',()=>{if(!valid())eid.value=platform.value==='windows'?'managed-win-my-pc':'managed-linux-my-pc';eid.placeholder=platform.value==='windows'?'managed-win-my-pc':'managed-linux-my-pc';updateCommands();showFeedback('');});eid.addEventListener('input',updateCommands);
  function renderDevices(){
@@ -91,10 +91,16 @@ function mount(el){
    deviceList.append(c);
   }
  }
+ let enrollmentAllowed=window.location.protocol==='https:';
  async function loadDevices(){
-  if(enrollmentBusy)return;enrollmentBusy=true;
+  if(!enrollmentAllowed || enrollmentBusy)return;enrollmentBusy=true;
   try{const r=await enrollAPI('list');deviceRows=r.devices||[];renderDevices();if(enrollState.textContent==='Loading enrollment…')enrollState.textContent='Device identity and reported capabilities are reviewed separately.';}
-  catch(e){enrollState.textContent=e.message;}finally{enrollmentBusy=false;}
+  catch(e){
+   if(e.status===403){
+    enrollmentAllowed=false;
+    await window.PylonAndroid.enrollmentLinks(enrollment);
+   }else enrollState.textContent=e.message;
+  }finally{enrollmentBusy=false;}
  }
  const approve=btn('Approve device',async()=>{
   showFeedback('');
@@ -114,7 +120,7 @@ function mount(el){
  });
  enrollment.append(node('h2','Device enrollment'),node('p','Generate a separate device token locally. Paste only its SHA-256 fingerprint here, never the token. Managed devices are explicitly targeted, not used for implicit workload routing.'),platform,eid,node('p','1. On the target machine, run:'),generate,copy(()=>generate.textContent),node('p','2. Paste the resulting fingerprint and approve the device identity. Capability permissions are selected only after it connects.'),fingerprint,approve,feedback,node('p','3. After approval, run:'),connect,copy(()=>connect.textContent),enrollState,deviceList);
  updateCommands();
- void loadDevices();
+ if(!enrollmentAllowed)void window.PylonAndroid.enrollmentLinks(enrollment);
  function metric(label,value){const box=node('section',undefined,'dm-card');box.append(node('div',label,'dm-muted'),node('div',String(value),'dm-metric'));return box;}
  function fmt(v){return typeof v==='number'?Math.round(v)+' s':'Unavailable';}
  function renderReleases(){
@@ -170,7 +176,10 @@ function mount(el){
   catch(e){status.textContent='Unable to refresh: '+e.message+' (previous data may be stale).';}
   finally{busy=false;refreshBtn.disabled=false;}
  }
- el.append(node('h1','Daemon Manager'),node('p','Manage the visibility of Pylon execution nodes. Inspect endpoints and explicitly approve or revoke device fingerprints. Raw credentials and remote commands are not handled here.'),toolbar,status,metrics,fleet,releases,jobs,setup,enrollment);
+ el.append(node('h1','Daemon Manager'),node('p','Manage the visibility of Pylon execution nodes. Inspect endpoints and explicitly approve or revoke device fingerprints. Raw credentials and remote commands are not handled here.'),toolbar,status);
+ const refreshAndroid=window.PylonAndroid.mount(el,true);
+ refreshBtn.addEventListener("click", refreshAndroid);
+ el.append(metrics,fleet,releases,jobs,setup,enrollment);
  refresh();timer=setInterval(()=>{if(!el.isConnected){disposed=true;clearInterval(timer);}else if(!document.hidden)refresh();},15000);
 }
 window.AppUIReady.then(()=>AppUI.createApp({id:'platform-daemon-manager',title:'Daemon Manager',content:{render:mount},statusbar:{}}));

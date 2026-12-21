@@ -19,7 +19,7 @@ function mountContent(el) {
         '<span class="wk-state" id="wk-state">…</span></div>' +
       '<div class="wk-actions">' +
         '<button id="wk-pause">Pause (allow sleep)</button>' +
-        '<label>Keep awake for <select id="wk-duration"><option value="1800">30 minutes</option><option value="3600" selected>1 hour</option><option value="7200">2 hours</option><option value="0">Until paused</option></select></label>' +
+        '<label title="The timer counts from your last keyboard / mouse input: it never runs out while you use the PC">Keep awake for <select id="wk-duration"><option value="1800">30 minutes</option><option value="3600" selected>1 hour</option><option value="7200">2 hours</option><option value="0">Until paused</option></select> after the last input</label>' +
         '<button id="wk-resume">Start / restart timer</button>' +
       '</div>' +
       '<label class="wk-opt"><input type="checkbox" id="wk-jiggle"> Mouse jiggle</label>' +
@@ -48,7 +48,7 @@ function paint(root, s) {
     root.querySelector("#wk-jiggle").checked = !!s.jiggle;
     root.querySelector("#wk-activity").checked = !!s.activity_detection;
     root.querySelector("#wk-meta").textContent =
-      (s.remaining_seconds != null ? "Expires in " + Math.ceil(s.remaining_seconds / 60) + " min \u00b7 " :
+      (s.remaining_seconds != null ? "Expires in " + Math.ceil(s.remaining_seconds / 60) + " min without input \u00b7 " :
        s.expired ? "Timer expired \u00b7 " : s.active ? "No expiry \u00b7 " : "") +
       (s.suspended_reason ? "Suspended: " + s.suspended_reason + " \u00b7 " : "") +
       (s.last_error ? "Error: " + s.last_error + " \u00b7 " : "") +

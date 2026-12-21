@@ -14,7 +14,7 @@ requested audience and is unexpired. If a Teams tab isn't open it stages one
 Methods:
   get(audience='graph', tab_id?, stage=True, stage_url?, origins?) -> {ok, token, aud, exp, source}
       audience: 'graph' | 'teams' | 'outlook' | a substring to match in aud
-      stage_url: the https page to open when no tab holds the token (default: Teams)
+      stage_url: an explicit https page to open when no tab holds the token; omitted means no staging
       origins:  extra host substrings whose tabs may hold it (a company SPA)
       The caller (platform/auth_http) supplies stage_url/origins for company apps; none is built in.
   list(tab_id?) -> {ok, tokens:[{aud, exp, preview}]}  (inventory, no secrets leaked beyond preview)
@@ -168,9 +168,9 @@ def _origins(args):
 
 
 def _stage_url(args):
-    """The caller's staging page (https only), else Teams."""
+    """Only a caller-selected HTTPS page may be staged; token reads never imply Teams."""
     u = str(args.get("stage_url") or "").strip()
-    return u if u.lower().startswith("https://") else _TEAMS_URL
+    return u if u.lower().startswith("https://") else ""
 
 
 def _ms_tabs(extra=()):
@@ -241,39 +241,9 @@ def _nudge_and_rescan(needle, settle_s=12, require_scope=None, extra=()):
     return _scan_for_audience(needle, require_scope=require_scope, extra=extra)
 
 
-def _ensure_endpoint():
-    """Make sure a debuggable managed Edge is reachable, launching the persistent
-    signed-in profile if nothing is up, then point _cdp_common at it. Returns an
-    error dict or None.
-
-    Token scanning only reads localStorage/sessionStorage, which works IDENTICALLY
-    headed or headless — so this must NOT force a particular mode. Forcing
-    headless here used to make ensure_mode() KILL + RELAUNCH an already-running
-    HEADED Edge (the mode the Teams chat-sync / browser.fetch path latches),
-    tearing the shared browser down mid-session every time a token was minted —
-    which destabilized any live Teams/Office web session in that profile (the
-    reported "Teams message not sent" thrash). Fix: REUSE whatever Edge is
-    already running in whatever mode; only launch (headless by default) when
-    nothing is up at all. Never flip the mode of a live instance."""
-    if _edge is None:
-        return cdp.ensure_available()
-    # Reuse a live managed Edge AS-IS (any mode) — never relaunch it for a token read.
-    dbg = None
-    try:
-        mode = _edge.current_mode()        # None when nothing is running
-        if mode is not None:
-            import os as _os
-            p = int(open(_edge.PORT_FILE).read().strip())
-            dbg = "http://127.0.0.1:%d" % p
-    except Exception:  # noqa: BLE001
-        dbg = None
-    if not dbg:
-        # Nothing running → launch (respecting the headed latch inside ensure_running).
-        dbg = _edge.ensure_running(headless=True)
-    if not dbg:
-        return cdp.ensure_available()
-    cdp.configure(dbg)
-    return cdp.ensure_available()
+def _ensure_endpoint(*, launch=True):
+    """Reuse the configured endpoint; only an explicit staging action may start it."""
+    return cdp.ensure_available(launch=launch)
 
 
 def get(args, ctx):
@@ -292,10 +262,11 @@ def get(args, ctx):
         hit = _cache_get(ckey)
         if hit:
             return _ok(hit["secret"], hit.get("source", ""))
-    bad = _ensure_endpoint()
+    stage = args.get("stage", True)
+    stage_url = _stage_url(args)
+    bad = _ensure_endpoint(launch=bool(stage and stage_url))
     if bad:
         return bad
-    stage = args.get("stage", True)
     opened = None
     try:
         # 1) explicit tab_id, if given.
@@ -322,7 +293,7 @@ def get(args, ctx):
         #      Outlook/Office tab, not a new Teams session) so MSAL re-acquires,
         #      then rescan once. This self-heals the common "tokens went stale
         #      after an hour idle" case (the getSchedule organizer path).
-        if not args.get("no_nudge"):
+        if stage and stage_url and not args.get("no_nudge"):
             sec, src = _nudge_and_rescan(needle, require_scope=req_scope, extra=extra)
             if sec:
                 _cache_put(ckey, sec, src)
@@ -336,8 +307,7 @@ def get(args, ctx):
         #    longer flips the shared Edge's headed/headless mode (see
         #    _ensure_endpoint) — so it doesn't kill a live session. Teams supports
         #    concurrent sessions, so a staged web login is not disruptive by itself.
-        if stage:
-            stage_url = _stage_url(args)
+        if stage and stage_url:
             o = cdp.open_tab(stage_url)
             opened = o.get("id")
             cdp.wait_for_ws(opened, timeout=10)
@@ -423,7 +393,7 @@ def _pick(toks, needle, require_scope=None):
 
 
 def list_tokens(args, ctx):
-    bad = _ensure_endpoint()
+    bad = _ensure_endpoint(launch=False)
     if bad:
         return bad
     tab_id = args.get("tab_id")

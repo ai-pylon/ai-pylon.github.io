@@ -8,7 +8,7 @@ import sys
 from playwright.sync_api import sync_playwright
 
 BASE = "http://127.0.0.1:8910"
-PAGES = ["/apps/media/video/", "/apps/knowledge/workspace/"]
+PAGES = ["/apps/office/meeting_video/", "/apps/knowledge/workspace/"]
 
 
 def main():

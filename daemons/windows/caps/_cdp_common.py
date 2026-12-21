@@ -18,16 +18,25 @@ import urllib.request
 DEBUG_URL = os.environ.get("CDP_DEBUG_URL", "http://127.0.0.1:9222").rstrip("/")
 
 
-def configure(debug_url):
+_MANAGED_AUTO_LAUNCH = True
+_MANAGED_HEADLESS = True
+
+
+def configure(debug_url, *, managed=None, headless=None):
     """Set the Edge DevTools debug endpoint the browser capabilities talk to.
 
     Precedence is applied by the CALLER (agent.py): env CDP_DEBUG_URL wins, else
     the daemon config's cdp_debug_url, else the built-in default. An explicit env
     value is NOT overridden here (the import-time default already captured it), so
     only a non-empty `debug_url` with no env override changes anything."""
-    global DEBUG_URL
+    global DEBUG_URL, _MANAGED_AUTO_LAUNCH, _MANAGED_HEADLESS
+    if managed is not None:
+        _MANAGED_AUTO_LAUNCH = bool(managed)
+    if headless is not None:
+        _MANAGED_HEADLESS = bool(headless)
     if os.environ.get("CDP_DEBUG_URL"):
-        return  # env already won at import; keep it
+        DEBUG_URL = os.environ["CDP_DEBUG_URL"].rstrip("/")
+        return
     if debug_url:
         DEBUG_URL = str(debug_url).rstrip("/")
 
@@ -54,8 +63,10 @@ def target_by_id(tab_id):
     return None
 
 
-def ensure_available():
+def ensure_available(*, launch=True):
     """Return None if a debuggable browser is reachable, else an error dict.
+
+    launch=False is a passive probe: it never creates or seeds a browser.
 
     LAZY RELAUNCH: if the probe fails AND we're driving the MANAGED profile
     (not an externally-attached browser via CDP_DEBUG_URL), try to relaunch the
@@ -81,10 +92,10 @@ def ensure_available():
     except Exception as exc:  # noqa: BLE001
         _AVAIL_OK_UNTIL = 0.0  # probe failed → invalidate any cached OK
         # only auto-relaunch the MANAGED profile (never an external CDP endpoint)
-        if not os.environ.get("CDP_DEBUG_URL"):
+        if launch and _MANAGED_AUTO_LAUNCH and not os.environ.get("CDP_DEBUG_URL"):
             try:
                 from . import _edge_profile as _edge
-                dbg = _edge.ensure_running(headless=True)
+                dbg = _edge.ensure_running(headless=_MANAGED_HEADLESS)
                 if dbg:
                     configure(dbg)
                     http_json("/json/version", timeout=3)

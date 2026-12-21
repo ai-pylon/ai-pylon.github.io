@@ -46,8 +46,8 @@ class Handler(http.server.SimpleHTTPRequestHandler):
             if parts[:2]==('framework','appui'):base=SOURCE/'pylon-client/appui';tail=parts[2:]
             elif parts[:1]==('appui',):base=SOURCE/'pylon-client/appui';tail=parts[1:]
             elif parts[:1]==('dependencies',):base=SOURCE/'pylon-client/dependencies';tail=parts[1:]
-            elif len(parts)>=4 and parts[0]=='apps' and parts[3]=='page':
-                base=SOURCE/'pylon-client/pages'/parts[1]/parts[2];tail=parts[4:]
+            elif len(parts)>=4 and parts[0]=='apps' and parts[3] in ('page', 'assets', 'index.htm'):
+                base=SOURCE/'pylon-client/pages'/parts[1]/parts[2];tail=parts[4:] if parts[3]=='page' else parts[3:]
                 bundled=SOURCE/'pylon-server/api'/parts[1]/parts[2]/'page'
                 if any((bundled/n).is_file() for n in ('index.htm','index.html')):base=bundled
             if base is not None:

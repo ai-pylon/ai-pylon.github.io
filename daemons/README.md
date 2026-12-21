@@ -30,7 +30,7 @@ Install Tesseract with kor and eng language data and Pillow on the authorized
 Windows endpoint. The enrollment owner explicitly grants this capability;
 DriveManager additionally requires a host-local device pin. Only fixed
 bounded raster OCR and a local executable-availability probe are implemented.
-See apps/file/drive_manager/docs/DESKTOP_WORKER_STATUS.md for setup and tests.
+See apps/google/drive_gallery/docs/DESKTOP_WORKER_STATUS.md for setup and tests.
 
 Windows packages report a source fingerprint and support the existing local
 `daemon_update.py` supervisor. Its opt-in session holds new calls, drains
@@ -40,3 +40,33 @@ the supervisor controls only its own passive child, never an unrelated running
 daemon. Native Windows OCR/update/rollback acceptance is recorded in Drive
 Manager's `docs/ACCEPTANCE_2026-11-30.md`; production enrollment and device pins
 remain separate owner choices.
+
+## Capability rediscovery (no restart)
+
+`cap:_daemon rediscover` (Windows and Linux agents, `cap_rediscover.py`) does the following, then reconnects so the
+server registers the fresh list through the normal, enrollment-checked path:
+- imports new `caps/` modules;
+- reloads changed ones (their `on_unload` hook runs first);
+- drops removed ones.
+
+From the server, use `platform/daemon_manager` `rediscover {endpoint, confirm: true}`. It is owner-only, not an MCP
+tool, and returns the added, reloaded and removed capabilities once the endpoint has re-registered. If nothing
+changed, the daemon doesn't reconnect.
+
+Limits:
+- Capability calls in flight on that connection are interrupted by the reconnect. Detached work with receipts
+  survives.
+- A capability that is a thin wrapper over a shared package (e.g. `caps/youtube.py` over `youtube_capture/`) reloads
+  only the wrapper; changes inside the package still need a daemon restart.
+- A daemon that predates this needs one restart to get it.
+
+## Restart-surviving workers
+
+The server-mode job object allows breakaway (`serve_mode.py`, `server_conn_runtime.py`; the gateway's
+`http/aiweb/children.py` does the same). A worker started with `CREATE_BREAKAWAY_FROM_JOB` and an on-disk receipt
+therefore outlives a daemon restart. Examples: Work Runner `detach: true` jobs, and PikPak download processes.
+Everything else still dies with the daemon.
+
+## Browser startup
+
+Windows daemon initialization configures the CDP endpoint without launching or seeding Edge. A browser capability starts the managed profile on demand. Passive CDP/resource status probes do not start it. `CDP_DEBUG_URL` and an explicit `cdp_debug_url` attach to an external endpoint and never fall back to launching a managed browser. `edge_headless` controls the on-demand managed launch; the former `edge_prewarm_nonheadless` option no longer launches a browser at startup.

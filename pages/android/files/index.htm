@@ -1,0 +1,53 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="app-template" content="1.1.0">
+  <title>Android Shared Files — AI Pylon</title>
+  <script src="/appui/loader.js"></script>
+  <script>AppUIAssets.loadCss();</script>
+  <style>
+    .af-wrap { padding: 22px 26px 40px; max-width: 960px; margin: 0 auto; }
+    .af-wrap * { box-sizing: border-box; }
+    .af-hero { border: 1px solid var(--border); border-radius: var(--radius-xl, 16px); padding: 22px 24px; background: var(--bg-elevated); }
+    .af-title { font-size: 24px; font-weight: 700; margin: 4px 0 8px; color: var(--text-primary); }
+    .af-sub { font-size: 13px; color: var(--text-secondary); margin: 0 0 14px; }
+    .af-bar { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+    .af-bar select { padding: 8px 10px; border-radius: 8px; border: 1px solid var(--border); background: var(--bg-primary); color: var(--text-primary); font-size: 13px; }
+    .af-btn { display: inline-flex; align-items: center; gap: 6px; padding: 8px 13px; border-radius: 9px;
+      border: 1px solid var(--border); background: var(--bg-primary); color: var(--text-primary); font-size: 13px; cursor: pointer; text-decoration: none; }
+    .af-btn:hover { border-color: var(--accent); color: var(--accent); }
+    .af-btn.primary { background: var(--accent); color: var(--text-inverse, #fff); border-color: transparent; }
+    .af-status { font-size: 12.5px; color: var(--text-secondary); margin: 12px 0 0; }
+    .af-list { margin-top: 16px; display: flex; flex-direction: column; gap: 10px; }
+    .af-item { border: 1px solid var(--border); border-radius: 12px; background: var(--bg-elevated); padding: 14px 16px;
+      display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+    .af-meta { font-size: 12.5px; color: var(--text-secondary); }
+    .af-empty { padding: 24px; text-align: center; color: var(--text-muted); border: 1px dashed var(--border); border-radius: 12px; }
+  </style>
+</head>
+<body data-auto-init="false" data-page-id="android-files" data-page-title="Android Shared Files">
+  <nav id="app-menubar" class="ai-app-menu" aria-label="Application menu"></nav>
+  <div id="app-main" class="ai-app-main">
+    <aside id="app-left" class="ai-app-left" aria-label="Left sidebar"></aside>
+    <main id="app-content" class="ai-app-content content-layout" aria-label="Application content">
+      <div id="app-content-top" class="content-top"></div>
+      <div id="app-content-body" class="content-body"></div>
+      <div id="app-content-bottom" class="content-bottom"></div>
+    </main>
+    <aside id="app-right" class="ai-app-right" aria-label="Right sidebar"></aside>
+  </div>
+  <footer id="app-statusbar" class="ai-app-status" aria-label="Application status"></footer>
+
+  <script>
+    window.APPUI_BUNDLES = window.APPUI_BUNDLES || {};
+    ['foundation', 'shell'].forEach(function(b){
+      window.APPUI_BUNDLES[b] = '/appui/bundle/' + b + '.js';
+    });
+  </script>
+  <script>window.AppUIReady = AppUIAssets.load('foundation', 'shell');</script>
+  <script src="/apps/providers/pylon/assets/android-hosts.js"></script>
+  <script src="assets/files.js?v=1"></script>
+</body>
+</html>

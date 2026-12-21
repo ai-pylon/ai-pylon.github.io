@@ -1,0 +1,16 @@
+.srf { display: flex; flex-direction: column; gap: .6em; height: 100%; padding: .6em; box-sizing: border-box; overflow: auto; }
+.srf-form { display: flex; flex-wrap: wrap; gap: .4em; align-items: flex-end; }
+.srf-form label { display: flex; flex-direction: column; font-size: 12px; gap: 2px; }
+.srf-form input, .srf-form select { font: inherit; font-family: ui-monospace, Consolas, monospace; width: 9em; }
+.srf-form input.srf-wide { width: 13em; }
+.srf-actions { display: flex; flex-wrap: wrap; gap: .4em; align-items: center; }
+.srf-sel { font-weight: 600; min-height: 1.2em; }
+.srf-sum { font-family: ui-monospace, Consolas, monospace; font-size: 13px; }
+.srf-chart { height: 200px; }
+.srf-bad { color: var(--danger, #e5534b); }
+.srf button:focus-visible, .srf input:focus-visible, .srf select:focus-visible { outline: 2px solid var(--accent, #2f81f7); outline-offset: 1px; }
+@media (max-width: 760px) {
+  .srf-form input, .srf-form select, .srf-form input.srf-wide { width: 100%; }
+  .srf-form label { flex: 1 1 45%; }
+  .srf-chart { height: 160px; }
+}

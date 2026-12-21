@@ -48,8 +48,10 @@
     var tries = 0;
     (function tick() {
       if (!_tree) return;
+      if (c.group) { try { _tree.expandTo(groupPath(c), { includeSelf: true }); } catch (e) { /* not loaded yet */ } }
       _tree.setActive("c:" + c.uri);
-      if (!document.querySelector(".tree-row.active") && ++tries < 20) setTimeout(tick, 150);
+      // THIS row active (expanding its host folder marks the folder active first)
+      if (!document.querySelector('.tree-row.active[data-path="' + CSS.escape("c:" + c.uri) + '"]') && ++tries < 20) setTimeout(tick, 150);
     })();
   }
   function adoptChat(chat) {                      // show a saved conversation (history click or deep link)
@@ -164,8 +166,25 @@
              hasChildren: true, data: { kind: "provider", p: p } };
   }
   function collNode(c) {
-    return { name: c.title, path: "c:" + c.uri, icon: "📓", hasChildren: false,
+    return { name: c.tree_title || c.title, path: "c:" + c.uri, icon: "📓", hasChildren: false,
              badge: c.size != null ? String(c.size) : "", data: { kind: "collection", c: c } };
+  }
+  // a provider's collections, nested: a collection with a `group` (providers/pylon: its host) goes into a sub-folder
+  // of that name, in first-seen order; the others stay rows of the provider
+  function groupPath(c) { return "g:" + c.provider + ":" + c.group; }
+  function collNodes(cols) {
+    var out = [], groups = {};
+    cols.forEach(function (c) {
+      if (!c.group) { out.push(collNode(c)); return; }
+      var g = groups[c.group];
+      if (!g) {
+        g = groups[c.group] = { name: c.group_label || c.group, path: groupPath(c), icon: "🛰️", hasChildren: true,
+                                data: { kind: "group", children: [] } };   // data.children: the tree filter finds them
+        out.push(g);
+      }
+      g.data.children.push(collNode(c));
+    });
+    return out;
   }
   function renderTree(host) {
     var box = document.createElement("div"); box.style.cssText = "height:100%;overflow:auto";
@@ -177,9 +196,10 @@
       onCheck: function (n, on) { var c = n.data.c; if (on) S.checked[c.uri] = c; else delete S.checked[c.uri]; retarget(); },
       onSelect: function (n) { if ((n.data || {}).kind === "collection") select(n.data.c); },
       onExpand: function (n, cb) {
+        if ((n.data || {}).kind === "group") return cb(n.data.children || []);   // a provider's sub-folder: its rows are known
         call("collections", { provider: n.data.p.name, refresh: refreshCollections }).then(function (r) {
           if (!r.ok) { setStatus(n.data.p.label + ": " + errOf(r)); return cb([]); }
-          cb((r.collections || []).map(collNode));
+          cb(collNodes(r.collections || []));
         });
       }
     });

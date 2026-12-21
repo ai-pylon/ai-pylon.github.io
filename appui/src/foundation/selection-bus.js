@@ -7,10 +7,10 @@
  * a sibling view, a future "clickable cited tool") reads/subscribes. This is
  * the small shared event the two-way-selection-sync feature (#6) needs.
  *
- * It is namespaced by a SCOPE string (e.g. 'platform/tool_catalog') so independent
+ * It is namespaced by a SCOPE string (e.g. 'tools/tool_catalog') so independent
  * pages don't cross-talk. A selection is a plain { kind, id, label?, data? }.
  *
- *   const bus = AppUISelectionBus.scope('platform/tool_catalog');
+ *   const bus = AppUISelectionBus.scope('tools/tool_catalog');
  *   bus.set({ kind: 'node', id: 'file/vfs', label: 'vfs' });   // a view selects
  *   const cur = bus.get();                                     // another reads
  *   const off = bus.subscribe((sel) => { ...highlight sel... });// react to changes

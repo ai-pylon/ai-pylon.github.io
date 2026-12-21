@@ -33,25 +33,88 @@ async function loadProviders(root) {
 
 function applyProvider(root, name) {
   var hint = root.querySelector("#provider-hint");
-  var urlIn = root.querySelector("#f-url"), tokIn = root.querySelector("#f-token");
+  var prev = root.__auto || {};
   if (!name || !PROVIDERS[name]) {
+    // back to custom: undo only what the previous provider filled in (a value the user typed stays)
+    if (prev.product && root.querySelector("#f-product").value === prev.product) root.querySelector("#f-product").value = "";
+    if (prev.name && root.querySelector("#f-name").value === prev.name) root.querySelector("#f-name").value = "";
+    root.__auto = {};
     if (hint) hint.textContent = "";
+    syncFields(root);
     return;
   }
   var p = PROVIDERS[name];
   // pre-fill the mechanical fields the user shouldn't have to know
   root.querySelector("#f-type").value = p.type;
   root.querySelector("#f-product").value = p.product;
-  if (!root.querySelector("#f-name").value) root.querySelector("#f-name").value = name;
-  // drive url/token placeholders + help from the product's declared FIELDS
-  var urlF = (p.fields || []).filter(function (f) { return f.key === "url"; })[0];
-  var tokF = (p.fields || []).filter(function (f) { return f.key === "token"; })[0];
-  if (urlF && urlF.placeholder) urlIn.placeholder = urlF.placeholder;
-  if (tokF && tokF.placeholder) tokIn.placeholder = tokF.placeholder;
-  var help = [];
-  if (urlF && urlF.help) help.push(urlF.help);
-  if (tokF && tokF.help) help.push(tokF.help);
+  var nameIn = root.querySelector("#f-name");
+  if (!nameIn.value || nameIn.value === prev.name) nameIn.value = name;      // replace a name the last provider set
+  root.__auto = { name: nameIn.value === name ? name : "", product: p.product };
+  syncFields(root);
+  var help = (p.fields || []).map(function (f) { return f.help; }).filter(Boolean);
   if (hint) hint.textContent = help.join("  ·  ") || (p.label + " credential");
+}
+
+// --- the form follows the service + auth type -----------------------------
+// What each auth TYPE needs (a provider's declared FIELDS refine it): which inputs show, their labels, which are
+// required. e.g. Gerrit is basic -> "Username" (required) + "HTTP password"; GitLab is private-token -> no user.
+var _TYPE_FORM = {
+  "bearer":        { user: null, token: "Bearer token" },
+  "private-token": { user: null, token: "Private token" },
+  "basic":         { user: { label: "User", required: true, placeholder: "basic auth user" }, token: "Password" },
+  "botpassword":   { user: { label: "Bot user", required: true, placeholder: "User@botname" }, token: "Bot password" },
+  "cookie":        { user: null, token: "Cookie header", tokenPlaceholder: "name=value; name2=value2" }
+};
+var _DEFAULT_LABELS = { url: "URL", user: "User", token: "Token" };
+var _DEFAULT_PH = { url: "https://gitlab.example.com", user: "(basic auth user; botpassword: User@botname)",
+                    token: "(leave blank to keep existing)" };
+
+function _row(root, key) {
+  return { input: root.querySelector("#f-" + key), label: root.querySelector('label[for="f-' + key + '"]') };
+}
+
+function _set(row, label, placeholder, required, shown) {
+  if (!row.input) return;
+  if (row.label) {
+    row.label.textContent = label + (required ? " *" : "");
+    row.label.style.display = shown ? "" : "none";
+  }
+  row.input.style.display = shown ? "" : "none";
+  row.input.placeholder = placeholder || "";
+  row.input.required = !!(required && shown);
+  row.input.setAttribute("aria-required", required && shown ? "true" : "false");
+}
+
+function syncFields(root) {
+  var type = root.querySelector("#f-type").value || "bearer";
+  var sel = root.querySelector("#f-provider");
+  var p = sel && PROVIDERS[sel.value];
+  var form = _TYPE_FORM[type] || _TYPE_FORM.bearer;
+  var decl = {};
+  ((p && p.fields) || []).forEach(function (f) { decl[f.key] = f; });
+  var editing = !!root.__editing;
+  // URL: a provider says whether it is required
+  var u = decl.url || {};
+  _set(_row(root, "url"), u.label || _DEFAULT_LABELS.url, u.placeholder || _DEFAULT_PH.url, !!u.required, true);
+  // User: shown when the type or the provider needs one (or an edited credential already has one)
+  var userRow = _row(root, "user");
+  var du = decl.user, tu = form.user;
+  var showUser = !!(du || tu || (userRow.input && userRow.input.value));
+  _set(userRow, (du && du.label) || (tu && tu.label) || _DEFAULT_LABELS.user,
+       (du && du.placeholder) || (tu && tu.placeholder) || _DEFAULT_PH.user,
+       !!((du && du.required) || (tu && tu.required)), showUser);
+  // Token: labelled for what it is; required for a NEW credential only (an edit may keep the stored one)
+  var dt = decl.token || {};
+  _set(_row(root, "token"), dt.label || form.token || _DEFAULT_LABELS.token,
+       editing ? "(leave blank to keep existing)" : (dt.placeholder || form.tokenPlaceholder || ""),
+       !editing, true);
+}
+
+function missingRequired(root) {
+  return ["url", "user", "token"].filter(function (k) {
+    var r = _row(root, k);
+    return r.input && r.input.required && r.input.style.display !== "none" && !r.input.value.trim();
+  }).map(function (k) { var r = _row(root, k); return (r.label ? r.label.textContent : k).replace(/ \*$/, ""); });
 }
 
 function readForm(root) {
@@ -74,6 +137,9 @@ function fillForm(root, c) {
   if (sel) sel.value = (c.product && PROVIDERS[c.product]) ? c.product : "";
   var hint = root.querySelector("#provider-hint");
   if (hint) hint.textContent = "";
+  root.__auto = {};
+  root.__editing = !!c.name && deps.getCredentials().some(function (x) { return x.name === c.name; });
+  syncFields(root);
 }
 
 function editCred(root, name) {
@@ -93,11 +159,26 @@ async function saveCred(app, root) {
     delete f.token;
   }
   if (!f.token && !existing) { app.setStatus("Token is required for a new credential."); return; }
+  root.__editing = !!existing;
+  syncFields(root);
+  var missing = missingRequired(root).filter(function (k) { return !(existing && /token|password/i.test(k)); });
+  if (missing.length) { app.setStatus("Required for this service: " + missing.join(", ") + "."); return; }
+  var userRow = _row(root, "user");
+  if (userRow.input && userRow.input.style.display === "none") f.user = "";   // a type without a user (bearer / token) sends none
   var message=document.createElement("p");message.textContent="Save credential "+f.name+" for "+(f.url || "(no URL)")+"?";
   if (!await AppUIDialog.confirmAsync(message)) return;
   f.confirm=true;
   app.setStatus("Saving " + f.name + " …");
   var r = await api("set", f);
+  var d = r.data || {};
+  if (d.category === "url_change") {
+    // the name is stored for another host: replacing it must be a choice, never a side effect
+    var q = document.createElement("p");
+    q.textContent = f.name + " is stored for " + d.old_host + ". Replace it with " + d.new_host + "? (Cancel and pick another name to keep both.)";
+    if (!await AppUIDialog.confirmAsync(q)) { app.setStatus("Not saved: " + f.name + " still points to " + d.old_host + "."); return; }
+    f.replace_url = true;
+    r = await api("set", f);
+  }
   if (!r.ok || (r.data && r.data.error)) {
     app.setStatus("Error: " + ((r.data && r.data.error) || r.status)); return;
   }
@@ -105,7 +186,7 @@ async function saveCred(app, root) {
   await refresh(app, root);
 }
 
-    return { loadProviders: loadProviders, applyProvider: applyProvider,
+    return { loadProviders: loadProviders, applyProvider: applyProvider, syncFields: syncFields,
       fillForm: fillForm, editCred: editCred, saveCred: saveCred,
       hasProvider: function (name) { return !!PROVIDERS[name]; } };
   }

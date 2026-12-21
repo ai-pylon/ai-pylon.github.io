@@ -76,7 +76,7 @@
     // roots: grouped "section" nodes (This PC / Mounts / Providers), each with
     // real vfs urls underneath. A section is a non-navigable grouping node whose
     // children we seed directly (no vfs.list on the group itself).
-    function buildRoots() {
+    function buildRoots(groups) {
       var roots = [];
       // This PC — the local disk root (expands to its real listing)
       roots.push({ name: "This PC", path: "grp:thispc", icon: "🖥", hasChildren: true,
@@ -85,9 +85,23 @@
                    data: { group: "transports" } });
       roots.push({ name: "Aliases", path: "grp:aliases", icon: "🔖", hasChildren: true,
                    data: { group: "aliases" } });
+      // a provider that asks for its own group (manifest vfs_provider.tree_group, e.g. Pylon hosts): a top-level
+      // root whose children are its root listing (vfs://app://<name>), and no entry under Providers
+      (groups || []).forEach(function (p) {
+        if (p.app) PROV_APP[p.name] = p.app;
+        roots.push({ name: p.label || p.name, path: "vfs://app://" + p.name, icon: p.icon || "📦",
+                     hasChildren: true, data: { kind: "dir", provider: p } });
+      });
       roots.push({ name: "Providers", path: "grp:providers", icon: "📦", hasChildren: true,
                    data: { group: "providers" } });
       return roots;
+    }
+
+    // the providers with their own root group (one providers call; none on any failure)
+    function treeGroups() {
+      return api("providers", {}).then(function (r) {
+        return (((r && r.data) || r || {}).handlers || []).filter(function (p) { return p && p.tree_group && !p.stale; });
+      }, function () { return []; });
     }
 
     // The reach transports a user can add an endpoint for (static — the
@@ -157,7 +171,7 @@
       }
       if (which === "providers") {
         return api("providers", {}).then(function (r) {
-          var hs = ((r && r.data) || r || {}).handlers || [];
+          var hs = (((r && r.data) || r || {}).handlers || []).filter(function (p) { return !p.tree_group; });
           if (!hs.length) return [{ name: "(no providers)", path: "grp:providers#none", icon: "",
                                     hasChildren: false, data: { info: true } }];
           hs.forEach(function (p) { if (p.app) PROV_APP[p.name] = p.app; });
@@ -282,7 +296,7 @@
         }
         box.innerHTML = "";
         tree = AppUITree.create({
-          container: box,
+          container: box,id:'vfs-navigation',route:deps.route,contextMenuItems:deps.contextMenuItems,
           searchable: true,
           searchPlaceholder: "Filter…",
           storageKey: "file-vfs:tree",
@@ -321,7 +335,7 @@
           },
           decorateRow: function (node, row) {
             var d = node.data || {};
-            if (d.provider && d.provider.source) {
+            if (d.provider && d.provider.source && !d.provider.tree_group) {
               var t = document.createElement("span");
               t.className = "vfs-tree-tag"; t.textContent = d.provider.source;
               row.appendChild(t);
@@ -329,6 +343,8 @@
           },
         });
         tree.setRoots(buildRoots());
+        // then the providers with their own group (Pylon hosts) - the static groups never wait for that call
+        treeGroups().then(function (gs) { if (gs.length) tree.setRoots(buildRoots(gs)); });
       }).catch(function () {
         if (box) box.innerHTML = '<div class="empty" style="padding:10px">tree failed to load</div>';
       });

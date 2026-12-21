@@ -3,6 +3,17 @@
 
   var _baseMatch = /^(.*)\/apps\/platform\/home(?:\/|$)/.exec(location.pathname || '');
   var BASE = (_baseMatch && _baseMatch[1]) ? _baseMatch[1] : '';
+  var _params = new URLSearchParams(location.search || '');
+  var ANDROID_HOST = (_params.get('android_host') || '').trim();
+  var ANDROID_VIA = (_params.get('android_via') || '').trim();
+  var ANDROID_MODE = Boolean(ANDROID_HOST);
+  var HOST_RE = /^[a-z0-9][a-z0-9._-]{0,63}$/i;
+  function androidLabel(){ return ANDROID_HOST + (ANDROID_VIA ? ' via ' + ANDROID_VIA : ''); }
+  function androidAppUrl(appPath){
+    var q = new URLSearchParams({ android_host: ANDROID_HOST });
+    if (ANDROID_VIA) q.set('android_via', ANDROID_VIA);
+    return withBase(appPath + '?' + q.toString());
+  }
   function withBase(u){
     if (!BASE || !u || u.charAt(0) !== '/' || u.indexOf('//') === 0) return u;
     if (u === BASE || u.indexOf(BASE + '/') === 0) return u;
@@ -36,6 +47,7 @@
   var GROUPS = {
     ai:        { icon: '🤖', hue: '#8b5cf6', label: 'AI' },
     analytics: { icon: '📊', hue: '#14b8a6', label: 'Analytics' },
+    android:   { icon: '📱', hue: '#10b981', label: 'Android' },
     documents: { icon: '📄', hue: '#3b82f6', label: 'Documents' },
       file:      { icon: '🗂️', hue: '#f59e0b', label: 'Files' },
     knowledge: { icon: '📚', hue: '#10b981', label: 'Knowledge' },
@@ -55,12 +67,18 @@
     q: '', group: '',
     fav: store('fav') || [],
     recent: store('recent') || [],
+    androidStatus: null,
+    androidSummary: null,
+    androidError: null,
+    showDevicePanel: false,
   };
   var shell = null;
 
   function byId(id){ return S.byId[id] || null; }
   function missingCaps(a){
-    return (a.needs_capabilities || []).map(capName).filter(function(n){ return n && !S.caps.has(n); });
+    var caps = (a.needs_capabilities || []).map(capName).filter(function(n){ return n && !S.caps.has(n); });
+    var prereqs = Array.isArray(a.missing_prerequisites) ? a.missing_prerequisites : [];
+    return caps.concat(prereqs);
   }
   function isFav(id){ return S.fav.indexOf(id) >= 0; }
   function toggleFav(id){
@@ -79,8 +97,78 @@
   }
   function openApp(a){
     noteOpen(a);
+    if (ANDROID_MODE) {
+      if (a.app_id === 'android/device') {
+        window.open(androidAppUrl('/apps/android/device/'), '_blank', 'noopener');
+      } else if (a.app_id === 'android/files') {
+        window.open(androidAppUrl('/apps/android/files/'), '_blank', 'noopener');
+      } else if (a.app_id === 'android/packages') {
+        var devKey = JSON.stringify([ANDROID_VIA, ANDROID_HOST]);
+        window.open(withBase('/apps/platform/app_manager/?android=1&device=' + encodeURIComponent(devKey)), '_blank', 'noopener');
+      } else if (a.app_id === 'platform/home') {
+        window.open(androidAppUrl('/apps/platform/home/'), '_blank', 'noopener');
+      } else if (a.url) {
+        window.open(withBase(a.url), '_blank', 'noopener');
+      } else if (shell && shell.setStatus) {
+        shell.setStatus('Selected ' + a.app_id + ' on ' + androidLabel());
+      }
+      renderShelf();
+      return;
+    }
     window.open(a.url || managerUrlFor(a), '_blank', 'noopener');
     renderShelf();
+  }
+
+  async function androidHomeCall(op){
+    if (!HOST_RE.test(ANDROID_HOST) || (ANDROID_VIA && !HOST_RE.test(ANDROID_VIA))) {
+      var bad = new Error('Invalid Android host target');
+      bad.reason = 'invalid_target';
+      throw bad;
+    }
+    var url = withBase('/v1/apps/providers/pylon/' + (ANDROID_VIA ? 'call' : 'android_home'));
+    var payload = ANDROID_VIA
+      ? { host: ANDROID_VIA, app: 'providers/pylon', op: 'android_home',
+          args: { host: ANDROID_HOST, op: op, confirm: true }, confirm: true }
+      : { host: ANDROID_HOST, op: op, confirm: true };
+    var res;
+    try {
+      res = await fetch(url, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        credentials: 'same-origin',
+        signal: AbortSignal.timeout(20000),
+        body: JSON.stringify(payload),
+      });
+    } catch (e) {
+      var netErr = new Error(e && e.name === 'TimeoutError'
+        ? 'Timed out waiting for phone (phone may be asleep or registrar unreachable).'
+        : 'Registrar unreachable: ' + (e && e.message || e));
+      netErr.reason = 'unreachable';
+      throw netErr;
+    }
+    if (res.status === 401 || res.status === 403) {
+      var authErr = new Error('Access denied (HTTP ' + res.status + '). Owner sign-in is required.');
+      authErr.reason = 'denied';
+      throw authErr;
+    }
+    if (!res.ok) {
+      var httpErr = new Error('Registrar returned HTTP ' + res.status);
+      httpErr.reason = 'http_error';
+      throw httpErr;
+    }
+    var r = await res.json();
+    if (r.offline || r.stale) {
+      var offErr = new Error(r.stale ? 'Phone session is stale — reconnect Pylon Bridge on the phone.'
+        : 'Phone is offline or disconnected.');
+      offErr.reason = r.stale ? 'stale' : 'offline';
+      throw offErr;
+    }
+    if (!r.ok) {
+      var opErr = new Error(r.error || 'Android Home operation failed');
+      opErr.reason = r.reason || r.category || 'error';
+      throw opErr;
+    }
+    return r.data;
   }
 
   async function getJson(u){
@@ -109,11 +197,62 @@
     }).filter(Boolean).sort(function(x, y){ return y.s - x.s; }).map(function(x){ return x.a; });
   }
 
+  function renderDevicePanel(){
+    var panel = $('#hp-android-device');
+    if (!panel) return;
+    if (!ANDROID_MODE) { panel.style.display = 'none'; return; }
+    if (S.androidError) {
+      panel.style.display = '';
+      panel.innerHTML =
+        '<div style="margin:14px 0;padding:14px 16px;border-radius:12px;border:1px solid var(--color-warning,#e6a700);background:color-mix(in srgb,var(--color-warning,#e6a700) 10%,var(--bg-elevated))">' +
+          '<div style="display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap">' +
+            '<strong>Android Home unavailable on ' + esc(androidLabel()) + '</strong>' +
+            '<button class="hp-btn" type="button" id="hp-android-retry">Retry</button>' +
+          '</div>' +
+          '<p style="margin:8px 0 0;font-size:13px;color:var(--text-secondary)">' + esc(S.androidError) + '</p>' +
+          '<p style="margin:6px 0 0;font-size:12px;color:var(--text-muted)">Desktop data is never substituted for an Android Home session.</p>' +
+        '</div>';
+      var retry = $('#hp-android-retry', panel);
+      if (retry) retry.onclick = function(){ refresh(); };
+      return;
+    }
+    if (!S.androidStatus) { panel.style.display = 'none'; return; }
+    var d = S.androidStatus;
+    var freeGib = d.free_bytes != null ? (d.free_bytes / 1073741824).toFixed(1) + ' GiB' : '-';
+    var totalGib = d.total_bytes != null ? (d.total_bytes / 1073741824).toFixed(1) + ' GiB' : '-';
+    var warns = Array.isArray(d.warnings) && d.warnings.length ? d.warnings.join(', ') : 'none';
+    var buildText = d.build ? ('Build ' + d.build + (d.version ? ' (' + d.version + ')' : '')) : '';
+    panel.style.display = '';
+    panel.innerHTML =
+      '<div style="margin:14px 0;padding:12px 16px;border-radius:12px;border:1px solid var(--border);background:var(--bg-elevated);font-size:12.5px;display:flex;flex-wrap:wrap;gap:14px;align-items:center">' +
+        '<span><b>Host:</b> ' + esc(d.model || ANDROID_HOST) + (d.android ? ' (Android ' + esc(d.android) + ')' : '') + '</span>' +
+        (buildText ? '<span><b>' + esc(buildText) + '</b></span>' : '') +
+        (d.battery_pct != null ? '<span><b>Battery:</b> ' + esc(d.battery_pct) + '%' + (d.charging ? ' charging' : '') + '</span>' : '') +
+        '<span><b>Storage:</b> ' + esc(freeGib) + ' free / ' + esc(totalGib) + '</span>' +
+        '<span><b>Warnings:</b> ' + esc(warns) + '</span>' +
+      '</div>';
+  }
+
   function renderStrip(){
     var box = $('#hp-strip'); if (!box) return;
     var pages = S.apps.filter(function(a){ return a.url; }).length;
     var live = S.eps.filter(function(e){ return !e.stale; }).length;
     var blocked = S.apps.filter(function(a){ return missingCaps(a).length; }).length;
+    if (ANDROID_MODE) {
+      var sumOps = S.androidSummary && S.androidSummary.ops != null ? S.androidSummary.ops : null;
+      box.innerHTML =
+        '<span class="hp-stat"><span>📱</span><b>' + S.apps.length + '</b> Android apps' + (sumOps != null ? ' (' + sumOps + ' ops)' : '') + '</span>' +
+        '<span class="hp-stat ' + (live ? 'good' : 'warn') + '"><span class="live' + (live ? '' : ' off') + '"></span><b>' + live + '/' + S.eps.length + '</b> endpoints · ' + S.caps.size + ' capabilities</span>' +
+        (S.androidStatus && S.androidStatus.battery_pct != null ? '<span class="hp-stat"><span>🔋</span><b>' + esc(S.androidStatus.battery_pct) + '%</b>' + (S.androidStatus.charging ? ' charging' : '') + '</span>' : '');
+      var asub = $('#hp-sub');
+      if (asub) {
+        asub.textContent = S.androidError
+          ? ('Disconnected from ' + androidLabel() + '. Check the phone or registrar and retry.')
+          : ('Running on Android host ' + androidLabel() + ' via authenticated owner relay (' + S.apps.length + ' apps).');
+      }
+      renderDevicePanel();
+      return;
+    }
     var mgr = esc(withBase('/apps/platform/app_manager/'));
     box.innerHTML =
       '<a class="hp-stat" href="' + mgr + '"><span>📦</span><b>' + S.apps.length + '</b> apps (' + pages + ' with pages)</a>' +
@@ -175,6 +314,10 @@
     var meta = $('#hp-count');
     if (meta) meta.textContent = list.length + ' of ' + S.apps.length + ' apps';
     if (!S.loaded) { grid.innerHTML = '<div class="hp-empty"><div class="big">⏳</div>Loading apps…</div>'; return; }
+    if (ANDROID_MODE && S.androidError) {
+      grid.innerHTML = '<div class="hp-empty"><div class="big">⚠️</div>Could not load Android Home from ' + esc(androidLabel()) + ': ' + esc(S.androidError) + '</div>';
+      return;
+    }
     if (!list.length) { grid.innerHTML = '<div class="hp-empty"><div class="big">🔍</div>No apps match.</div>'; return; }
     grid.innerHTML = '';
     list.forEach(function(a, idx){
@@ -203,30 +346,40 @@
   }
 
   function renderSkeleton(el){
+    var heroTitle = ANDROID_MODE ? ('Android · ' + esc(ANDROID_HOST)) : 'pylon-server';
+    var heroButtons = ANDROID_MODE
+      ? ('<button class="hp-btn primary" type="button" id="hp-android-refresh">↻ Refresh phone</button>' +
+         '<a class="hp-btn" href="' + esc(withBase('/apps/platform/backend_manager/')) + '">Backend Manager</a>')
+      : ('<a class="hp-btn primary" href="' + esc(withBase('/apps/platform/app_manager/')) + '" title="Manage, explore, and export loaded apps">📦 App Manager</a>' +
+         '<a class="hp-btn" href="' + esc(withBase('/apps/platform/backend_manager/')) + '">Backend Manager</a>' +
+         '<a class="hp-btn" href="' + esc(withBase('/apps/ai/llm_server/')) + '" target="_blank" rel="noopener" title="Open the AI chat (new tab)">💬 Ask AI</a>' +
+         '<a class="hp-btn" id="hp-devices" style="display:none" href="' + esc(withBase('/apps/platform/home/devices.htm')) + '" title="Your PCs on this shared frontend: add, rename, rotate, revoke">🖥️ Devices</a>' +
+         '<a class="hp-btn" href="' + esc(withBase('/apps/platform/home/projects.htm')) + '" title="pylon-server projects: TODO, services, checkpoints, operations">📋 Projects</a>' +
+         '<a class="hp-btn" href="' + esc(withBase('/apps/platform/appui_guide/')) + '" target="_blank" rel="noopener" title="Gallery, scaffolder and docs for building apps">🛠️ Build an app</a>');
     el.innerHTML =
       '<div class="hp">' +
         '<section class="hp-hero">' +
-          '<p class="hp-hello">' + esc(greeting()) + ' 👋</p>' +
-          '<h1 class="hp-title"><b>pylon-server</b></h1>' +
-          '<p class="hp-sub" id="hp-sub">Loading apps…</p>' +
+          '<p class="hp-hello">' + esc(ANDROID_MODE ? ('Android Home · ' + androidLabel()) : (greeting() + ' 👋')) + '</p>' +
+          '<h1 class="hp-title"><b>' + heroTitle + '</b></h1>' +
+          '<p class="hp-sub" id="hp-sub">' + (ANDROID_MODE ? ('Connecting to ' + esc(androidLabel()) + '…') : 'Loading apps…') + '</p>' +
           '<div class="hp-searchrow">' +
             '<label class="hp-search"><span class="ico">🔍</span>' +
               '<input id="hp-q" type="search" autocomplete="off" spellcheck="false" placeholder="Search apps — press Enter to open top match…" aria-label="Search apps">' +
               '<span class="kbd">/</span></label>' +
-            '<a class="hp-btn primary" href="' + esc(withBase('/apps/platform/app_manager/')) + '" title="Manage, explore, and export loaded apps">📦 App Manager</a>' +
-            '<a class="hp-btn" href="' + esc(withBase('/apps/ai/llm_server/')) + '" target="_blank" rel="noopener" title="Open the AI chat (new tab)">💬 Ask AI</a>' +
-            '<a class="hp-btn" href="' + esc(withBase('/apps/platform/home/projects.htm')) + '" title="pylon-server projects: TODO, services, checkpoints, operations">📋 Projects</a>' +
-            '<a class="hp-btn" href="' + esc(withBase('/apps/platform/appui_guide/')) + '" target="_blank" rel="noopener" title="Gallery, scaffolder and docs for building apps">🛠️ Build an app</a>' +
+            heroButtons +
           '</div>' +
         '</section>' +
+        '<div id="hp-android-device" style="display:none"></div>' +
         '<div class="hp-strip" id="hp-strip"></div>' +
         '<div id="hp-shelfwrap"></div>' +
         '<div class="hp-h"><h2>Apps</h2><span class="line"></span><span class="meta" id="hp-count"></span>' +
-          '<a class="meta" href="' + esc(withBase('/apps/platform/app_manager/')) + '">Manage &amp; export →</a></div>' +
+          (ANDROID_MODE ? '' : '<a class="meta" href="' + esc(withBase('/apps/platform/app_manager/')) + '">Manage &amp; export →</a>') + '</div>' +
         '<div class="hp-bar" id="hp-bar"></div>' +
         '<div class="hp-grid" id="hp-grid"></div>' +
       '</div>';
 
+    var ar = $('#hp-android-refresh');
+    if (ar) ar.onclick = function(){ refresh(); };
     var q = $('#hp-q');
     q.addEventListener('input', function(){ S.q = q.value.trim(); renderGrid(); });
     q.addEventListener('keydown', function(e){
@@ -236,6 +389,38 @@
   }
 
   async function refresh(){
+    if (ANDROID_MODE) {
+      S.androidError = null;
+      try {
+        var results = await Promise.all([
+          androidHomeCall('catalog'),
+          androidHomeCall('endpoints'),
+          androidHomeCall('summary'),
+          androidHomeCall('status'),
+        ]);
+        var cat = results[0] || {}, ep = results[1] || {}, sum = results[2] || {}, st = results[3] || {};
+        S.apps = (cat.apps || []).slice().sort(function(x, y){ return (x.title || '').localeCompare(y.title || ''); });
+        S.byId = {}; S.apps.forEach(function(a){ S.byId[a.app_id] = a; });
+        S.eps = ep.endpoints || [];
+        S.caps = new Set();
+        S.eps.forEach(function(e){ if (!e.stale) (e.capabilities || []).forEach(function(c){ S.caps.add(c.name || c); }); });
+        S.androidSummary = sum;
+        S.androidStatus = st;
+        S.loaded = true;
+      } catch (e) {
+        S.apps = []; S.byId = {}; S.eps = []; S.caps = new Set();
+        S.androidSummary = null; S.androidStatus = null;
+        S.androidError = (e && e.message) || String(e);
+        S.loaded = true;
+      }
+      renderStrip(); renderShelf(); renderBar(); renderGrid();
+      if (shell && shell.setStatus) {
+        shell.setStatus(S.androidError
+          ? ('Android Home error (' + androidLabel() + '): ' + S.androidError)
+          : (androidLabel() + ' · ' + S.apps.length + ' apps · updated ' + new Date().toLocaleTimeString()));
+      }
+      return;
+    }
     try {
       var r = await getJson('/v1/apps');
       S.apps = (r.apps || []).map(function(a){
@@ -252,6 +437,14 @@
       S.caps = new Set();
       S.eps.forEach(function(e){ if (!e.stale) (e.capabilities || []).forEach(function(c){ S.caps.add(c.name || c); }); });
     } catch (_e) {}
+    // a SHARED frontend (its gateway answers /_pylon/devices for the signed-in user): show the Devices launcher
+    // (APPFORGE_MULTIUSER_NEXT2 #21); a local host has no such endpoint and keeps the button hidden
+    try {
+      var dv = await fetch(withBase('/_pylon/devices'), { headers: { Accept: 'application/json' }, credentials: 'same-origin' });
+      var dj = dv.ok ? await dv.json() : null;
+      var db = $('#hp-devices');
+      if (db) db.style.display = (dj && dj.ok && Array.isArray(dj.devices)) ? '' : 'none';   // .hp-btn's display beats [hidden]
+    } catch (_e) {}
     renderStrip(); renderShelf(); renderBar(); renderGrid();
     if (shell && shell.setStatus) shell.setStatus(S.apps.length + ' apps · updated ' + new Date().toLocaleTimeString());
   }
@@ -259,7 +452,7 @@
   window.AppUIReady.then(function(){
     shell = AppUI.createApp({
       id: 'home',
-      title: 'pylon-server',
+      title: ANDROID_MODE ? ('Android Home — ' + ANDROID_HOST) : 'pylon-server',
       menubar: { theme: true },
       menu: { View: [{ id: 'refresh', label: 'Refresh' }, { id: 'manager', label: 'Open App Manager' }] },
       onAction: function(_m, id){

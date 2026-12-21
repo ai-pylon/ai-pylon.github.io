@@ -12,6 +12,7 @@ The native modules retain explicit private imports and one readiness-gated mount
 - `catalog.js`: full component inventory and coverage filters.
 - `apps.js`: app grouping, details, health, and sidebar preview.
 - `scaffold.js`: application/component scaffolding with confirmation gates.
+- `patterns.js`: shared presentation architecture from AppUI/APP_PATTERNS.md and a fixture-only shared media workflow example.
 - `docs.js`, `sidebars.js`: document and sidebar inventories.
 - `main.js`: section navigation, test exports, and shell initialization.
 

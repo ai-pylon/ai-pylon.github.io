@@ -6,6 +6,9 @@
   const consoles = new Map();
   const source = location.pathname.replace(/^\/apps\//, '').split('/').filter(Boolean).slice(0, 2).join('/') || 'page';
   function send(level, name, message, fields) {
+    // a signed-out visitor (the gateway's window.__PYLON_ANONYMOUS__ flag, ANONYMOUS_ACCESS_TODO #4 #5): /v1/log needs a
+    // sign-in, so client diagnostics stay in the browser console instead of a 401
+    if (window.__PYLON_ANONYMOUS__) return Promise.resolve(false);
     if (Date.now() - windowStart >= 60000) {windowStart = Date.now(); sent = 0; routine = 0;}
     if (['debug', 'info'].includes(level) && ++routine > 20) return Promise.resolve(false);
     if (++sent > 60) return Promise.resolve(false);
@@ -42,7 +45,8 @@
   const api = Object.assign(create(), {create, console: consoleFor});
   window.AppUILogger = api;
   window.addEventListener('error', event => {
-    if (event.message) api.error(event.message, {kind: 'uncaught', line: event.lineno,
+    // Benign browser warning (a resize callback re-scheduled the observer in the same frame): not a defect.
+    if (event.message && !String(event.message).startsWith('ResizeObserver loop')) api.error(event.message, {kind: 'uncaught', line: event.lineno,
       stack: event.error?.stack ? String(event.error.stack).slice(0, 12000) : ''});
   });
   window.addEventListener('unhandledrejection', event => {

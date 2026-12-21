@@ -38,6 +38,19 @@ def main():
 
     for name in defs:
         closure(name)
+    # A new page or workflow must remain opt-in. Walk transitive dependencies
+    # so a change to a nested bundle cannot silently add a screen to every app.
+    for base in ("foundationCore", "foundation", "shell"):
+        for name in closure(base):
+            for file in defs[name]:
+                if base == "foundationCore" and file.startswith("/appui/ui/"):
+                    raise ValueError(f"Core depends on UI file {file} through {name}")
+                if file.startswith(("/appui/ui/workflows/", "/appui/ui/page-templates/")):
+                    raise ValueError(f"{base} pulls in optional {file} through {name}")
+    appui = Path(__file__).resolve().parents[1]
+    for demo in (*appui.joinpath("src").rglob("*.demo.js"), *appui.joinpath("ui").rglob("*.demo.js")):
+        if not demo.with_name(demo.name.removesuffix(".demo.js") + ".js").is_file():
+            raise ValueError(f"Missing component next to {demo}")
     # A source file may sit in two bundles only when one bundle's dependency closure contains the
     # other (a compatibility alias: the loader skips a bundle whose files are all loaded). Otherwise
     # a page can load both and evaluate the file twice - a top-level `const AppUIX` then throws

@@ -459,7 +459,9 @@
   function covDecorate(node, row) {
     var d = node.data || {};
     var old = row.querySelector(".rpt-cov-meta"); if (old) old.remove();
-    if (d.text) row.appendChild(el("span", {class: "rpt-cov-meta", style: "margin-left:8px;font-size:11px;white-space:nowrap;color:" + ((d.kind === "file" && !d.covered) || (d.kind === "column" && !d.used) || (d.kind === "chapter" && !d.used) || (d.kind === "cite" && d.missing) || (d.kind === "document" && (d.status === "missing" || d.status === "unavailable")) ? "var(--color-warning,#e65100)" : "var(--text-muted,#888)"), text: d.text}));
+    // the note (block ids, counts) may be long: IT shrinks and ellipsizes first, never the file / column name (title = the full note)
+    if (d.text) row.appendChild(el("span", {class: "rpt-cov-meta", title: d.text, style: "margin-left:8px;font-size:11px;white-space:nowrap;flex:0 100 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;color:" + ((d.kind === "file" && !d.covered) || (d.kind === "column" && !d.used) || (d.kind === "chapter" && !d.used) || (d.kind === "cite" && d.missing) || (d.kind === "document" && (d.status === "missing" || d.status === "unavailable")) ? "var(--color-warning,#e65100)" : "var(--text-muted,#888)"), text: d.text}));
+    var nm = row.querySelector(".tree-name"); if (nm) { nm.style.flex = "0 0 auto"; nm.style.maxWidth = "70%"; }
     if (d.path) row.setAttribute("title", d.path);
   }
   function refreshCoverage(again) {
@@ -547,7 +549,9 @@
       id: "analytics-report", title: "Analysis reports", menubar: {theme: true},
       leftSidebar: {width: 360, tabs: [{id: "reports", label: "Reports", active: true, render: renderSidebar}]},
       content: {render: renderContent},
-      rightSidebar: {width: 380, tabs: [{id: "assistant", label: "Assistant", active: true, render: renderAssistant}, {id: "coverage", label: "Coverage", render: renderCoverage}]},
+      // ONE chat tab: the page mounts the manifest's chat profile here itself. Its id equals the manifest sidebars_shown entry id ("chat"),
+      // so the shell's declared-sidebar mount sees the tab exists and does not add the same chat again as a second tab.
+      rightSidebar: {width: 380, tabs: [{id: "chat", label: "Chat", active: true, render: renderAssistant}, {id: "coverage", label: "Coverage", render: renderCoverage}]},
       statusbar: {}
     });
     // the shell left no explicit width on the left region: the tree's long rows then widened it and squeezed the content - give it the declared one (a drag still resizes it)

@@ -34,7 +34,7 @@ Build/check/precommit include it. Registry and label getters keep later plugin
 registrations visible; keep those live when changing the factory adapter.
 Bump its entry-point URL version when the generated feature output changes.
 
-The MCP / skills dialog is the shared AppUI `AppUIToolWiring` (platform/tool_kiro, tool_cask,
+The MCP / skills dialog is the shared AppUI `AppUIToolWiring` (tools/tool_kiro, tool_cask,
 tool_runner) with no Workspace host tab (the built-ins tab went with routes_ws_mcp); its entry points are in
 `src/74_chat3_mcp.js`. The former `mcp-src/` -> `mcp-dialogs.js` lazy module was retired
 (TOOL_PLATFORM #5, 2026-11-19).

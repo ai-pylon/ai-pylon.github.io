@@ -21,7 +21,11 @@ var AppUITheme = window.AppUITheme || (function() {
   function set(theme) {
     const next = theme === 'light' ? 'light' : 'dark';
     document.documentElement.setAttribute('data-theme', next);
+    // the shell re-declares the light tokens on body.light-theme (ui/shell/styles.css): keep that class in step, or a
+    // switch to dark (e.g. the menubar Theme control) leaves the page light under a dark html (framework/appui #19)
+    if (document.body) document.body.classList.toggle('light-theme', next === 'light');
     AppUIStorage.set(storageKey, next);
+    try { window.dispatchEvent(new CustomEvent('appui-theme-change', { detail: { theme: next } })); } catch (_e) {}
     return next;
   }
 

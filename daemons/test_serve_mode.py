@@ -34,6 +34,11 @@ class ServeModeTest(unittest.TestCase):
             with patch.dict(os.environ, {'PYLON2_AGENT_TOKEN': 'env-token', 'PYLON2_FRAMEWORK_URL': 'ws://e/agent'}):
                 url, headers, _ = serve_mode.setup({'agent_token_file': str(tok)}, 'ws://default/agent')
                 self.assertEqual((url, headers), ('ws://e/agent', {'Authorization': 'Bearer env-token'}))
+            # NEXT2 #13: the bridge hands over the token FILE (0600), not the token, by environment
+            with patch.dict(os.environ, {'PYLON2_AGENT_TOKEN_FILE': str(tok), 'PYLON2_AGENT_TOKEN': 'env-token'}):
+                self.assertEqual(serve_mode.env_token(), 'file-token')
+                url, headers, _ = serve_mode.setup({}, 'ws://default/agent')
+                self.assertEqual(headers, {'Authorization': 'Bearer file-token'})
             url, headers, _ = serve_mode.setup({'agent_token_file': str(Path(d) / 'missing')}, 'ws://default/agent')
             self.assertEqual((url, headers), ('ws://default/agent', {}))
 

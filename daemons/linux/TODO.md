@@ -1,5 +1,5 @@
 # daemons/linux TODO
-<!-- todo-next-id: 5 -->
+<!-- todo-next-id: 7 -->
 
 ## Continuous improvement
 - [#1] [P2] [daemon-topology-acceptance] Coordinate with deploy topology TODO; verify intended Linux daemon registration, package contents and absence of persistent reconnect errors.

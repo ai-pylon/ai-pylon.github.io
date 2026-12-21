@@ -8,7 +8,7 @@ const path = require('path');
 
 global.window = global.window || {};
 // eslint-disable-next-line no-eval
-eval(fs.readFileSync(path.join(__dirname, '..', 'src', 'components', 'report-kit.js'), 'utf8'));
+eval(fs.readFileSync(path.join(__dirname, '..', 'ui', 'components', 'report-kit.js'), 'utf8'));
 const K = window.AppUIReportKit;
 
 const SRC = [

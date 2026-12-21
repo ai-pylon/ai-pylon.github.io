@@ -1,4 +1,4 @@
-"""Hermetic tests for cap:linux.youtube: engine (ported from the retired VM service), jobs, chunked reads."""
+"""Hermetic tests for cap:media.youtube (daemons/youtube_capture): engine, jobs, chunked reads, prerequisites."""
 import base64
 from io import BytesIO
 import json
@@ -12,9 +12,11 @@ from unittest.mock import patch
 
 DAEMON = Path(os.environ.get('PYLON_TEST_DAEMON', str(Path(__file__).resolve().parents[3] / 'daemons/linux')))
 sys.path.insert(0, str(DAEMON))
+sys.path.insert(1, str(DAEMON.parent))
 import agent  # noqa: E402
-from caps import youtube  # noqa: E402
-from caps._youtube import engine, jobs  # noqa: E402
+from caps import youtube as cap_module  # noqa: E402
+from youtube_capture import cap as youtube  # noqa: E402
+from youtube_capture import engine, jobs  # noqa: E402
 
 VID = 'jNQXAC9IVRw'
 
@@ -65,9 +67,10 @@ class CapabilityTests(Sandbox):
     def test_declared_and_discovered(self):
         manifest = json.loads((DAEMON / 'manifest.json').read_text(encoding='utf-8'))
         self.assertIn(youtube.CAPABILITY, {c['name'] for c in manifest['provides_capabilities']})
+        self.assertIs(cap_module.METHODS, youtube.METHODS)
         self.assertEqual(set(youtube.METHODS), {'capture', 'list', 'jobs', 'read', 'status', 'setup'})
         if sys.platform == 'linux':     # other caps (cdp) import POSIX-only modules
-            self.assertIs(agent.discover()[youtube.CAPABILITY], youtube)
+            self.assertIs(agent.discover()[youtube.CAPABILITY], cap_module)
 
     def test_capture_validates_then_queues_a_canonical_job(self):
         with patch.object(jobs, 'submit', return_value={'ok': True, 'job_id': 'a' * 32, 'status': 'queued'}) as sub:
@@ -109,8 +112,17 @@ class CapabilityTests(Sandbox):
         with self.assertRaises(ValueError):
             youtube.job_states({'job_ids': ['f' * 32] * (youtube.MAX_JOB_IDS + 1)}, {})
 
-    def test_setup_needs_confirm(self):
-        self.assertTrue(youtube.setup({}, {})['dry_run'])
+    def test_setup_needs_declared_prerequisites_and_confirm(self):
+        with self.assertRaises(ValueError):
+            youtube.setup({}, {})
+        preview = youtube.setup({'prerequisites': [{'pip': 'yt-dlp[default]'}, {'playwright_browser': 'chromium'}]}, {})
+        self.assertEqual((preview['dry_run'], preview['install']), (True, ['yt-dlp[default]', 'chromium']))
+
+    def test_status_reports_declared_prerequisites(self):
+        result = youtube.status({'prerequisites': [{'pip': 'surely-not-installed-pkg'},
+                                                   {'binary': 'surely-not-a-binary', 'optional': True}]}, {})
+        self.assertFalse(result['ready'])
+        self.assertEqual([i['state'] for i in result['prerequisites']['items']], ['missing', 'missing'])
 
 
 class JobTests(Sandbox):
@@ -157,7 +169,7 @@ class JobTests(Sandbox):
 
     def test_interpreter_preference(self):
         self.assertEqual(jobs.python(), sys.executable)
-        target = jobs.venv() / 'bin' / 'python'
+        target = jobs.venv_python()
         target.parent.mkdir(parents=True)
         target.write_text('')
         self.assertEqual(jobs.python(), str(target))

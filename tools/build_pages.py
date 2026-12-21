@@ -1227,7 +1227,17 @@ def _render_launcher_html(base_path: str, api_origin: str) -> str:
           body: JSON.stringify(body),
         }});
         const data = await res.json().catch(() => ({{}}));
-        if (!res.ok || !data.ok || !data.token) {{
+        if (authMode === 'tok' && res.status === 401) {{
+          // Once the owner account exists the server no longer signs a browser in with the deploy token
+          // (AUTH-001); the token is still a valid Bearer, so check it and keep it as one.
+          const who = await fetch(origin + '/_pylon/whoami', {{
+            mode: 'cors', headers: {{ Authorization: 'Bearer ' + body.token }},
+          }}).then(r => r.ok ? r.json() : null).catch(() => null);
+          if (who && who.role === 'admin') {{
+            data.ok = true; data.token = body.token; data.user = who.user || 'owner';
+          }}
+        }}
+        if (!data.ok || !data.token) {{
           throw new Error(data.error || ('HTTP ' + res.status));
         }}
         const remember = document.getElementById('auth-remember').checked;

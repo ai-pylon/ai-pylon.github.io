@@ -1,0 +1,25 @@
+/* tools/tool_context - uses the shared AppUI theme variables */
+.tc-body { padding: 10px 14px; overflow: auto; height: 100%; box-sizing: border-box; }
+.tc-dim { color: var(--text-muted); }
+.tc-bad { color: var(--color-error, #c0392b); }
+.tc-warn { border: 1px solid var(--color-warning, #b9770e); border-radius: var(--radius-md, 6px); padding: 6px 10px; margin: 6px 0; background: var(--bg-secondary); }
+.tc-head { display: flex; gap: 14px; align-items: baseline; flex-wrap: wrap; margin-bottom: 8px; }
+.tc-head h2 { margin: 0; font-size: var(--font-md, 16px); }
+.tc-bar { height: 8px; border-radius: 4px; background: var(--bg-hover); overflow: hidden; width: 240px; }
+.tc-bar > span { display: block; height: 100%; background: var(--accent); }
+.tc-bar.over > span { background: var(--color-error, #c0392b); }
+.tc-layers { width: 100%; border-collapse: collapse; margin: 6px 0 14px; }
+.tc-layers th, .tc-layers td { text-align: left; padding: 5px 8px; border-bottom: 1px solid var(--border); vertical-align: top; }
+.tc-layers td.n { white-space: nowrap; text-align: right; }
+.tc-layers td.sum { color: var(--text-secondary); max-width: 520px; }
+.tc-edit textarea { width: 100%; min-height: 160px; box-sizing: border-box; font: inherit; font-family: var(--font-mono, monospace); padding: 6px; background: var(--bg-primary); color: var(--text-primary); border: 1px solid var(--border); border-radius: var(--radius-md, 6px); }
+.tc-actions { display: flex; gap: 8px; align-items: center; margin: 6px 0 14px; flex-wrap: wrap; }
+.tc-pre { white-space: pre-wrap; border: 1px solid var(--border); border-radius: var(--radius-md, 6px); padding: 8px 10px; background: var(--bg-secondary); max-height: 340px; overflow: auto; }
+.tc-list { list-style: none; margin: 0; padding: 0; }
+.tc-list li { padding: 4px 10px; cursor: pointer; display: flex; justify-content: space-between; gap: 8px; }
+.tc-list li:hover { background: var(--bg-hover); }
+.tc-list li.on { background: var(--bg-hover); font-weight: 600; }
+.tc-side { padding: 6px; }
+.tc-side input { width: 100%; box-sizing: border-box; margin-bottom: 6px; }
+
+.tc-badge { margin-left: 8px; font-size: var(--font-xs, 11px); color: var(--text-muted); border: 1px solid var(--border); border-radius: 8px; padding: 0 6px; }

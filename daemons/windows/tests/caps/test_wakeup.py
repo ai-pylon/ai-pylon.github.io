@@ -219,6 +219,38 @@ class WakeupTests(unittest.TestCase):
         worker._keep_awake_tick.assert_not_called()
         worker._jiggle_tick.assert_not_called()
 
+    def test_the_timer_counts_from_the_last_real_input(self):
+        """2026-12-15: the hour ran from the resume, so it expired while the user was working and the PC slept a few
+        minutes later. Now real input moves the deadline to last input + duration; idle time does not."""
+        worker = self.make()
+        worker._session_interactive = True
+        worker.duration_seconds, worker._deadline = 3600, 3700            # resumed at t=100
+        with patch.object(module.time, 'monotonic', return_value=3650), patch.object(ctypes, 'windll'):
+            worker._user_idle_seconds = MagicMock(return_value=10.0)      # the user typed 10 s ago
+            worker._step()
+        self.assertTrue(worker.active)
+        self.assertEqual(worker._deadline, 3650 - 10 + 3600)
+        with patch.object(module.time, 'monotonic', return_value=7300), patch.object(ctypes, 'windll'):
+            worker._user_idle_seconds = MagicMock(return_value=3660.0)    # then away: idle past the duration
+            worker._step()
+        self.assertFalse(worker.active)
+        self.assertTrue(worker._expired)
+
+    def test_no_idle_reading_or_unlimited_keeps_the_deadline(self):
+        worker = self.make()
+        worker._session_interactive = True
+        worker._deadline = 3700
+        worker._user_idle_seconds = MagicMock(side_effect=OSError('GetLastInputInfo failed'))
+        with patch.object(module.time, 'monotonic', return_value=200), patch.object(ctypes, 'windll'):
+            worker._step()
+        self.assertEqual(worker._deadline, 3700)
+        worker.duration_seconds, worker._deadline = 0, None
+        worker._user_idle_seconds = MagicMock(return_value=1.0)
+        with patch.object(module.time, 'monotonic', return_value=300), patch.object(ctypes, 'windll'):
+            worker._step()
+        self.assertIsNone(worker._deadline)
+        self.assertTrue(worker.active)
+
     def test_invalid_duration_does_not_mutate(self):
         worker = self.make()
         with patch.object(module, '_W', worker), patch.object(module, '_WIN', True):

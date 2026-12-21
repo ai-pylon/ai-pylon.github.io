@@ -130,5 +130,33 @@
           }).catch(function (e) { status("remove failed: " + (e && e.message)); });
         } });
       }
+      // DELETE the whole group (the original + its twins + index entries). The explorer's Delete does the same but
+      // sits in the "✎ Edit" submenu, so a converted deck showed only "Remove conversions" (which KEEPS the original)
+      // and looked undeletable. vfs.delete of the original follows its group (WORKSPACE_TREE_TODO #1).
+      if (_rcConvertible) {
+        items.push({ label: "🗑 Delete file + conversions…", danger: true, action: function () {
+          var _u = (typeof sshUrl === "function") ? sshUrl(abs) : abs;
+          var _nm = (node && node.name) || _rcExt || "file";
+          var _go = false;
+          try { _go = window.confirm("Delete " + _nm + " AND its converted twins (.md / .htm / _files)?\n\n" +
+            "The original file is deleted too."); } catch (e) { _go = false; }
+          if (!_go) return;
+          status("deleting " + _nm + " and its conversions …");
+          jpost("/v1/vfs/delete", { url: _u }).then(function (r) {
+            var j = (r && r.j) || {};
+            if ((r.ok || j.ok) && j.ok !== false) {
+              var _tw = (j.twins && j.twins.deleted && j.twins.deleted.length) ? " + " + j.twins.deleted.join(", ") : "";
+              status("deleted " + _nm + _tw + ((j.twins && j.twins.errors && j.twins.errors.length) ? "  (failed: " + j.twins.errors.join(", ") + ")" : ""));
+              invalidateTwins(_u);
+              try {
+                if (typeof _convSaveSeen === "object" && _convSaveSeen) delete _convSaveSeen[String(abs || "").split("#")[0].split("?")[0]];
+              } catch (e) {}
+              try { _reRender(); } catch (e) {}
+            } else {
+              status("delete failed: " + (j.error || j._error || r.status));
+            }
+          }).catch(function (e) { status("delete failed: " + (e && e.message)); });
+        } });
+      }
     }
   }

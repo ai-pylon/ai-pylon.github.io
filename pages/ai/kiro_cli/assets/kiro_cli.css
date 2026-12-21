@@ -1,0 +1,14 @@
+.kc { padding: 16px; max-width: 880px; }
+.kc h2 { margin: 0 0 8px; font-size: 15px; }
+.kc section { border: 1px solid var(--border, #ddd); border-radius: 8px; padding: 12px 14px; margin-bottom: 14px; background: var(--bg-elevated, transparent); }
+.kc dl { display: grid; grid-template-columns: 170px 1fr; gap: 4px 12px; margin: 0; }
+.kc dt { color: var(--text-secondary, #666); }
+.kc dd { margin: 0; overflow-wrap: anywhere; }
+.kc .row { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
+.kc button { padding: 6px 12px; border: 1px solid var(--border, #ccc); border-radius: 6px; background: none; color: inherit; cursor: pointer; font: inherit; }
+.kc button:hover:not(:disabled) { background: var(--bg-hover, #f0f0f0); }
+.kc button:disabled { opacity: .45; cursor: default; }
+.kc .ok { color: var(--color-success, #1a7f37); }
+.kc .bad { color: var(--color-error, #b3261e); }
+.kc .hint { color: var(--text-secondary, #666); margin-top: 8px; }
+.kc .code { font: 600 28px/1.2 ui-monospace, Consolas, monospace; letter-spacing: 3px; margin: 8px 0; user-select: all; }

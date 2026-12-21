@@ -19,10 +19,6 @@
       "variant": "linux"
     },
     {
-      "name": "cap:linux.youtube",
-      "variant": "linux"
-    },
-    {
       "name": "cap:system.server_conn",
       "variant": "linux"
     },
@@ -45,10 +41,24 @@
         "capacity_probe": true,
         "progress": true
       }
+    },
+    {
+      "name": "cap:media.youtube",
+      "variant": "linux"
+    },
+    {
+      "name": "cap:pylon.app",
+      "variant": "linux"
+    },
+    {
+      "name": "cap:system.cdp",
+      "variant": "linux"
     }
   ],
   "pip": {
     "websockets": "Framework reverse WebSocket channel",
-    "aiohttp": "Private streaming download HTTP service"
+    "aiohttp": "Private streaming download HTTP service",
+    "yt-dlp>=2026.6.9": "caps/_youtube engine: video download.",
+    "playwright==1.55.0": "caps/_youtube engine: browser automation (matches installed browser builds)."
   }
 }

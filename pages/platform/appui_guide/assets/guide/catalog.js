@@ -40,10 +40,10 @@ function renderCatalog(host) {
     items.forEach(function (it) {
       var key = (it.global + " " + (it.folder || "") + " " + (it.bundle || "")).toLowerCase();
       h += '<tr data-key="' + esc(key) + '" data-demo="' + (demoSet[it.global] ? 1 : 0) + '"><td><code>' + esc(it.global) + '</code></td>' +
-           '<td class="g-sub">src/' + esc(it.folder || ".") + '</td>' +
+           '<td class="g-sub">' + esc(it.folder || ".") + '</td>' +
            '<td>' + esc(it.bundle || "(core)") + '</td>' +
            '<td>' + (demoSet[it.global] ? '✅ <a href="#" class="g-try">try</a>' : '<span class="g-gap">no demo</span>') + '</td>' +
-           '<td class="g-sub">' + esc((it.file || "").replace("/appui/src/", "")) + '</td></tr>';
+           '<td class="g-sub">' + esc((it.file || "").replace("/appui/", "")) + '</td></tr>';
     });
     tableWrap.innerHTML = h + '</table>';
     tableWrap.querySelectorAll('a.g-try').forEach(function (a) {

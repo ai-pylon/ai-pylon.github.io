@@ -20,20 +20,34 @@ window.AppUIReady.then(function () {
       const r = await call('list', onlyChanged && revision ? {limit:100, if_rev:revision} : {limit:100});
       if (closed || request !== sequence || r.unchanged) return;
       revision = r.rev || ''; root.querySelector('#count').textContent = (r.unread || 0) + ' unread · ' + (r.count || 0) + ' total · ' + (r.level || 'ok');
-      const items = r.notifications || [], box = root.querySelector('#list');
+      const rawItems = r.notifications || [], box = root.querySelector('#list');
+      const isPinnedAction = (n) => {
+        const st = n.status || '';
+        const done = ['resolved','denied','expired'].includes(st);
+        return !done && (n.type === 'action' || n.type === 'mfa' || (Array.isArray(n.buttons) && n.buttons.length > 0));
+      };
+      const items = rawItems.slice().sort((a, b) => {
+        const pa = isPinnedAction(a) ? 1 : 0, pb = isPinnedAction(b) ? 1 : 0;
+        if (pa !== pb) return pb - pa;
+        return (b.ts || 0) - (a.ts || 0);
+      });
       box.innerHTML = items.length ? '' : '<div class="empty">No notifications.</div>';
       items.forEach(n => {
         const status = n.status || '', done = ['resolved','denied','expired'].includes(status), code = extractCode(n.message);
+        const pinned = isPinnedAction(n);
         const url = safeLink(n.url || (/(https?:\/\/[^\s]+)/.exec(n.message || '') || [])[1] || '');
+        const btns = Array.isArray(n.buttons) ? n.buttons.slice(0, 10) : [];
+        const hasMatchingBtn = url && btns.some(b => safeLink(b.url || '') === url);
         const level = ['ok','pending','ongoing','bad'].includes(n.level) ? n.level : 'ok';
-        const card = document.createElement('article'); card.className = 'card lv-' + level + (n.unread ? ' unread' : '') + (done ? ' done' : '');
-        card.innerHTML = '<div class="top"><span class="title">' + esc(n.title) + '</span><span class="pill">' + esc(level) + '</span>' + (status ? '<span class="pill">' + esc(status) + '</span>' : '') + (n.unread ? '<span class="pill">new</span>' : '') + '</div><div class="msg">' + esc(n.message) + '</div>' + (code ? '<div><button class="btn code" type="button" title="Copy code">' + esc(code) + '</button></div>' : '') + '<div class="acts">' + (url ? '<a href="' + esc(url) + '" target="_blank" rel="noopener noreferrer">Open link</a>' : '') + '<button class="btn" type="button" data-read>Mark read</button><button class="btn" type="button" data-dismiss>Dismiss</button><span class="ts">' + esc(n.source) + ' · ' + esc(n.ts ? new Date(n.ts*1000).toLocaleString() : '') + '</span></div>';
+        const card = document.createElement('article'); card.className = 'card lv-' + level + (n.unread ? ' unread' : '') + (done ? ' done' : '') + (pinned ? ' is-action' : '');
+        card.innerHTML = '<div class="top"><span class="title">' + esc(n.title) + '</span>' + (pinned ? '<span class="pill">action</span>' : '') + '<span class="pill">' + esc(level) + '</span>' + (status ? '<span class="pill">' + esc(status) + '</span>' : '') + (n.unread ? '<span class="pill">new</span>' : '') + '</div><div class="msg">' + esc(n.message) + '</div>' + (code ? '<div><button class="btn code" type="button" title="Copy code">' + esc(code) + '</button></div>' : '') + '<div class="acts"><span class="btn-slot" style="display:inline-flex;gap:6px;flex-wrap:wrap"></span>' + (url && !hasMatchingBtn ? '<a class="btn" href="' + esc(url) + '" target="_blank" rel="noopener noreferrer">페이지 열기 ↗</a>' : '') + '<button class="btn" type="button" data-read>Mark read</button><button class="btn" type="button" data-dismiss>Dismiss</button><span class="ts">' + esc(n.source) + ' · ' + esc(n.ts ? new Date(n.ts*1000).toLocaleString() : '') + '</span></div>';
         const action = (element, op) => { element.onclick = async () => { element.disabled = true; try { await call(op, {ids:[n.id]}); await render(); feedback(op === 'read' ? 'Marked read.' : 'Notification dismissed.'); } catch (e) { feedback(e.message); element.disabled = false; } }; };
         action(card.querySelector('[data-read]'),'read'); action(card.querySelector('[data-dismiss]'),'dismiss');
         if (code) card.querySelector('.code').onclick = async () => { try { await AppUICore.copyText(code); feedback('Code copied.'); } catch (_) { feedback('Clipboard unavailable. Select and copy the code.'); } };
-        (n.buttons || []).slice(0,10).forEach(button => {
+        const btnSlot = card.querySelector('.btn-slot');
+        btns.forEach(button => {
           const link = safeLink(button.url || '');
-          if (link) { const a = document.createElement('a'); a.textContent = button.label || 'Open'; a.href = link; a.target = '_blank'; a.rel = 'noopener noreferrer'; card.querySelector('.acts').appendChild(a); return; }
+          if (link) { const a = document.createElement('a'); a.className = 'btn'; a.textContent = (button.label || 'Open') + ' ↗'; a.href = link; a.target = '_blank'; a.rel = 'noopener noreferrer'; btnSlot.appendChild(a); return; }
           const op = String(button.op || '').replace(/^\/+|\/+$/g, '');
           if (!/^[\w-]+(?:\/[\w-]+){2,}$/.test(op)) return;
           const b = document.createElement('button'); b.className = 'btn'; b.type = 'button'; b.textContent = button.label || 'Run action'; b.disabled = done;
@@ -45,7 +59,7 @@ window.AppUIReady.then(function () {
               if (!r.data?.ok) throw new Error(r.data?.error || r.data?._error || 'Action failed');
               feedback('Action completed.'); await render();
             } catch (e) { feedback(e.message); b.disabled = false; }
-          }; card.querySelector('.acts').appendChild(b);
+          }; btnSlot.appendChild(b);
         });
         box.appendChild(card);
       });

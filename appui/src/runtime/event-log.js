@@ -19,21 +19,11 @@
     this._statusEl = null;
     this._dialogEl = null;
 
-    // Auto-bind to statusbar — but only open on clicks to the bar's OWN empty
-    // area, NOT on interactive controls inside it (buttons/links/inputs). The
-    // previous unconditional bar-wide listener hijacked every status-bar button
-    // click (e.g. sidebar/view-mode toggles) and popped this dialog instead.
+    // Attach status element reference for text updates; do not bind a bar-wide
+    // click listener (the dialog should only open from the dedicated log button).
     var self = this;
     setTimeout(function() {
       self._statusEl = document.querySelector('.ai-app-status');
-      if (self._statusEl) {
-        self._statusEl.addEventListener('click', function(ev) {
-          // Ignore clicks that landed on (or inside) an interactive control.
-          if (ev.target && ev.target.closest &&
-              ev.target.closest('button,a,input,select,textarea,[role="button"],label')) return;
-          self.showDialog();
-        });
-      }
     }, 500);
   }
 

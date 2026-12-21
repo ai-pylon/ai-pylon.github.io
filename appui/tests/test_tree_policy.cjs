@@ -4,9 +4,9 @@ const fs = require('node:fs');
 const vm = require('node:vm');
 function policyContext() {
   const context = vm.createContext({window:{},location:{pathname:'/apps/test/tree/',href:'http://local/apps/test/tree/'},
-    setTimeout,clearTimeout,URL,AppUIRouter:{create:()=>({get:()=>null,set(){},destroy(){}})}});
-  const source=fs.readFileSync(__dirname + '/../src/foundation/router.js','utf8');
-  vm.runInContext('/* Shared tree route'+source.split('/* Shared tree route')[1],context);
+    setTimeout,clearTimeout,URL,AbortController,AppUIRouter:{create:()=>({get:()=>null,set(){},destroy(){}})}});
+  const source=fs.readFileSync(__dirname + '/../src/foundation/node-policy.js','utf8');
+  vm.runInContext(source,context);
   return context;
 }
 test('tree load budget bounds a hundred requests and cancels queued work', async () => {
@@ -25,7 +25,7 @@ test('route trails reject malformed, cyclic, obsolete-size inputs', () => {
 });
 test('FileExplorer cold navigation follows later-page rows', async () => {
   const ctx=policyContext();
-  vm.runInContext(fs.readFileSync(__dirname + '/../src/features/file-explorer/routing.js','utf8')+'\nwindow.make=AppUIFileExplorerRouting.create;',ctx);
+  vm.runInContext(fs.readFileSync(__dirname + '/../ui/features/file-explorer/routing.js','utf8')+'\nwindow.make=AppUIFileExplorerRouting.create;',ctx);
   const listed=[],active=[],be={};
   const routing=ctx.window.make({opts:{route:false},storageKey:'paging',roots:[{path:'',backend:be,routePrefix:'owner'}],defaultBackend:be,
     cachedFileLs:async(path)=>{listed.push(path);return {entries:path==='more'? [{name:'later.md',path:'later.md',type:'file'}] : [{name:'early.md',path:'early.md',type:'file'},{name:'More',path:'more',data:{morePager:true}}]};},
@@ -36,7 +36,7 @@ test('FileExplorer cold navigation follows later-page rows', async () => {
 
 test('startCollapsed retains descendant expansion for bounded lazy restoration', () => {
   const context = vm.createContext({window: {}});
-  vm.runInContext(fs.readFileSync(__dirname + '/../src/features/file-explorer/expansion-state.js', 'utf8'), context);
+  vm.runInContext(fs.readFileSync(__dirname + '/../ui/features/file-explorer/expansion-state.js', 'utf8'), context);
   let state = {__root0: true, '__root0/child': true};
   const prepared = context.window._AppUIFileExplorerExpansionState.prepare({roots: [{}], startCollapsed: true,
     rootKeyFor: () => '__root0', read: () => state, write: value => {state = value;}});
@@ -49,12 +49,12 @@ test('startCollapsed retains descendant expansion for bounded lazy restoration',
 test('FileExplorer restores the qualified owning backend through shared tree routing', async () => {
   const values = new Map(), selected = [], listed = [];
   const context = vm.createContext({window: {}, location: {pathname: '/apps/example/browser/', href: 'http://local/apps/example/browser/'},
-    URL, setTimeout, clearTimeout,
+    URL, AbortController, setTimeout, clearTimeout,
     AppUIRouter: {alias() {}, create: id => ({get: key => values.get(id + '.' + key),
       set: (key, value) => values.set(id + '.' + key, value), destroy() {}})}});
-  const policy = fs.readFileSync(__dirname + '/../src/foundation/router.js', 'utf8').split('/* Shared tree route')[1];
-  vm.runInContext('/* Shared tree route' + policy, context);
-  vm.runInContext(fs.readFileSync(__dirname + '/../src/features/file-explorer/routing.js', 'utf8') + '\nwindow.createRouting = AppUIFileExplorerRouting.create;', context);
+  const policy = fs.readFileSync(__dirname + '/../src/foundation/node-policy.js', 'utf8');
+  vm.runInContext(policy, context);
+  vm.runInContext(fs.readFileSync(__dirname + '/../ui/features/file-explorer/routing.js', 'utf8') + '\nwindow.createRouting = AppUIFileExplorerRouting.create;', context);
   const left = {id: 'left'}, right = {id: 'right'}, active = [];
   const roots = [{path: '', backend: left, routePrefix: 'left'}, {path: '', backend: right, routePrefix: 'right'}];
   const routing = context.window.createRouting({opts: {}, storageKey: 'browser-tree', roots,
@@ -67,7 +67,9 @@ test('FileExplorer restores the qualified owning backend through shared tree rou
   const node = {path: '__root1/readme.md', data: {backendRef: right}};
   routing._persistRoute(routing._routePathForNode(node));
   assert.equal(values.get('example/browser.browser-tree.node'), 'right/readme.md');
-  assert.equal(new URL(routing.nodeLink(node)).searchParams.get('appui.example/browser.browser-tree.node'), 'right/readme.md');
+  const link = new URL(routing.nodeLink(node));
+  assert.equal(link.searchParams.get('browser-tree'), 'right/readme.md');
+  assert.equal(link.searchParams.has('appui.example/browser.browser-tree.node'), false);
   routing._restoreRoute();
   await new Promise(resolve => setTimeout(resolve, 30));
   assert.deepEqual(listed, ['right']);

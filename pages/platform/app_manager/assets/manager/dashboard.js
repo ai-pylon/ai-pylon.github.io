@@ -1,3 +1,4 @@
+import { mountAndroid } from "./android.js?v=18";
 import { renderBar } from "./bar.js";
 import { renderList } from "./list.js";
 import { appMatches, openPalette, renderQuickMatches } from "./search.js";
@@ -9,6 +10,7 @@ function renderSkeleton(el){
       '<section class="am-hero">' +
         '<div class="am-head">' +
           '<h1 class="am-title"><b>App Manager</b></h1>' +
+          '<button class="am-btn" aria-expanded="false" aria-controls="am-android-panel" id="am-android">Android packages</button>' +
         '</div>' +
         '<p class="am-sub" id="am-sub">Loading loaded apps…</p>' +
         '<div class="am-searchrow">' +
@@ -21,7 +23,27 @@ function renderSkeleton(el){
           '<a class="am-btn" href="' + esc(withBase('/apps/platform/home/projects.htm')) + '" title="pylon-server projects: TODO, services, checkpoints, operations">📋 Projects</a>' +
           '<a class="am-btn" href="' + esc(withBase('/apps/platform/appui_guide/')) + '" target="_blank" rel="noopener" title="Gallery, scaffolder and docs for building apps">🛠️ Build an app</a>' +
           '<a class="am-btn" href="packs.htm" title="External pylon-apps-* packs, per-server app list, and new apps from a template">📦 App packs</a>' +
+          '<a class="am-btn" href="prereqs.htm" title="Manifest pip packages per app: declared, missing, install now">🧩 Prerequisites</a>' +
         '</div>' +
+      '</section>' +
+      '<section id="am-android-panel" class="am-hero" hidden aria-label="Android packages">' +
+        '<div class="am-head"><h2>Android packages</h2><button class="am-btn" id="ap-wake" title="Send a visible Firebase connection request">Wake phone</button><button class="am-btn" id="ap-refresh">Refresh packages</button></div>' +
+        '<p role="status" id="ap-wake-status"></p>' +
+        '<p class="am-sub" role="status" id="ap-status"></p>' +
+        '<details><summary>Send a signed update</summary>' +
+          '<p>Choose a .pylon-request file signed on your laptop. Review and approve it on the phone within 10 minutes.</p>' +
+          '<input type="file" aria-label="Signed package" id="ap-file" accept=".pylon-request">' +
+          '<button class="am-btn" id="ap-send">Send for review</button>' +
+        '</details>' +
+        '<p role="status" id="ap-pending"></p>' +
+        '<div class="ap-fields">' +
+          '<label>Package<select id="ap-packages"></select></label>' +
+          '<label>Operation<select id="ap-ops"></select></label>' +
+        '</div>' +
+        '<small id="ap-details"></small>' +
+        '<label>Arguments (JSON object)<textarea id="ap-params" rows="3" spellcheck="false">{}</textarea></label>' +
+        '<button class="am-btn primary" id="ap-run" disabled>Run on Android</button>' +
+        '<pre id="ap-result" role="status" hidden></pre>' +
       '</section>' +
       '<div class="am-pulse" id="am-pulse"></div>' +
       '<div class="am-h">' +
@@ -46,6 +68,7 @@ function renderSkeleton(el){
 
   if (page.viewScope) page.viewScope.destroy();
   var owner = page.viewScope = window.AppUILifecycle.createViewScope({ host: $('.am') });
+  mountAndroid(owner);
   var q = $('#am-q');
   var searchLater = window.AppUILifecycle.debounce(function(){
     if (S.mode === 'explorer' && page.explorer) page.explorer.search(S.q);

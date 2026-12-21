@@ -6,9 +6,9 @@ const PRECACHE = [
   '/appui/app.htm',
   '/appui/assets/styles/theme.css',
   '/appui/assets/styles/ui-components.css',
-  '/appui/src/components/styles.css',
-  '/appui/src/components/common-elements.css',
-  '/appui/src/shell/styles.css',
+  '/appui/ui/components/styles.css',
+  '/appui/ui/components/common-elements.css',
+  '/appui/ui/shell/styles.css',
 ];
 
 self.addEventListener('install', event => {
@@ -59,3 +59,47 @@ self.addEventListener('fetch', event => {
     });
   }));
 });
+
+// Browser notifications shown by the status bar (server-notices.js): a click focuses a tab already on the target page,
+// else opens it. Same-origin targets only.
+self.addEventListener('notificationclick', event => {
+  event.notification.close();
+  let target = new URL('/apps/system/notify/', self.location.origin);
+  try {
+    const wanted = new URL((event.notification.data && event.notification.data.url) || target.href, self.location.origin);
+    if (wanted.origin === self.location.origin) target = wanted;
+  } catch (e) { /* keep the notification center */ }
+  event.waitUntil(self.clients.matchAll({type: 'window', includeUncontrolled: true}).then(list => {
+    for (const client of list) {
+      if (client.url === target.href && 'focus' in client) return client.focus();
+    }
+    return self.clients.openWindow(target.href);
+  }));
+});
+
+// Web Push (system/webpush): show the pushed notification; skip it when a Pylon tab is focused on this device (the
+// status bar there already shows it), unless it needs the user's input. A tap goes through notificationclick above.
+self.addEventListener('push', event => {
+  let msg = {};
+  try { msg = event.data ? event.data.json() : {}; } catch (e) { msg = {title: 'Pylon', body: event.data ? event.data.text() : ''}; }
+  event.waitUntil(self.clients.matchAll({type: 'window', includeUncontrolled: true}).then(list => {
+    const focused = list.some(c => c.focused && c.visibilityState === 'visible');
+    if (focused && !msg.needs_input) return null;
+    return self.registration.showNotification(msg.title || 'Pylon', {
+      body: msg.body || '', tag: msg.tag || 'pylon', data: {url: msg.url || '/apps/system/notify/'},
+      requireInteraction: !!msg.needs_input,
+    });
+  }));
+});
+
+// The browser rotated the push subscription: subscribe again with the same server key and tell the server.
+self.addEventListener('pushsubscriptionchange', event => {
+  const key = event.oldSubscription && event.oldSubscription.options && event.oldSubscription.options.applicationServerKey;
+  if (!key) return;
+  event.waitUntil(self.registration.pushManager.subscribe({userVisibleOnly: true, applicationServerKey: key}).then(sub =>
+    fetch('/v1/apps/system/webpush/subscribe', {method: 'POST', credentials: 'same-origin',
+      headers: {'Content-Type': 'application/json', 'X-Confirm': 'true'},
+      body: JSON.stringify({subscription: sub.toJSON(), level: 'critical', label: 'renewed', confirm: true})})
+  ).catch(() => null));
+});
+

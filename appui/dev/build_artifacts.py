@@ -35,20 +35,57 @@ def mirror_enabled(raw):
     return True
 
 
-def versioned_loader(appui):
-    """Stamp portable deployments too; hosted loader versions are derived live."""
-    loader = (appui / "loader.js").read_text(encoding="utf-8")
+STAMPED_TOP = ("sw.js", "app.htm", "artifacts.json")
+STAMPED_DIRS = ("src", "ui", "assets", "lib", "vendor")
+
+
+def _stamped(rel):
+    parts = rel.split("/")
+    return rel in STAMPED_TOP or (len(parts) > 1 and parts[0] in STAMPED_DIRS and rel.endswith((".js", ".css")))
+
+
+def committed_sources(appui):
+    """{appui-relative path: bytes} of the COMMITTED (git HEAD) loader inputs, plus loader.js itself
+    (APPFORGE_MULTIUSER_NEXT #25: a stamp over the working tree took in other sessions' uncommitted edits, so the
+    committed loader never matched a clean checkout)."""
+    import subprocess
+    repo = Path(subprocess.run(["git", "-C", str(appui), "rev-parse", "--show-toplevel"], capture_output=True, text=True,
+                               check=True).stdout.strip())
+    prefix = appui.resolve().relative_to(repo.resolve()).as_posix() + "/"
+    names = subprocess.run(["git", "-C", str(repo), "ls-tree", "-r", "--name-only", "HEAD", "--", prefix],
+                           capture_output=True, text=True, check=True).stdout.splitlines()
+    want = [n for n in names if _stamped(n[len(prefix):]) or n == prefix + "loader.js"]
+    batch = subprocess.run(["git", "-C", str(repo), "cat-file", "--batch"], input="".join("HEAD:%s\n" % n for n in want).encode(),
+                           capture_output=True, check=True).stdout
+    out, pos = {}, 0
+    for n in want:
+        head_end = batch.index(b"\n", pos)
+        size = int(batch[pos:head_end].split()[2])
+        out[n[len(prefix):]] = batch[head_end + 1:head_end + 1 + size]
+        pos = head_end + 1 + size + 1
+    return out
+
+
+def versioned_loader(appui, sources=None):
+    """Stamp portable deployments too; hosted loader versions are derived live. ``sources`` ({rel: bytes}, loader.js
+    included) stamps from those instead of the working tree (``--committed``)."""
+    if sources is None:
+        loader = (appui / "loader.js").read_text(encoding="utf-8")
+        files = [appui / name for name in STAMPED_TOP]
+        for folder in STAMPED_DIRS:
+            files += [file for file in (appui / folder).rglob("*") if file.suffix in (".js", ".css")]
+        items = sorted((str(f.relative_to(appui)).replace("\\", "/"), f.read_bytes()) for f in files)
+    else:
+        loader = sources["loader.js"].decode("utf-8")
+        items = sorted((k, v) for k, v in sources.items() if k != "loader.js")
     pattern = r"(var _fwVersion = ')[^']*(';)"
     normalized, count = re.subn(pattern, r"\1CONTENT_VERSION\2", loader)
     if count != 1:
         raise ValueError("Expected one loader asset-version declaration")
-    digest = hashlib.sha256(normalized.encode())
-    files = [appui / name for name in ("sw.js", "app.htm", "artifacts.json")]
-    for folder in ("src", "assets", "lib", "vendor"):
-        files += [file for file in (appui / folder).rglob("*") if file.suffix in (".js", ".css")]
-    for file in sorted(files):
-        body = file.read_bytes().replace(b"\r\n", b"\n")
-        digest.update(str(file.relative_to(appui)).replace("\\", "/").encode() + b"\0")
+    digest = hashlib.sha256(normalized.replace("\r\n", "\n").encode() if sources is not None else normalized.encode())
+    for rel, raw in items:
+        body = raw.replace(b"\r\n", b"\n")
+        digest.update(rel.encode() + b"\0")
         digest.update(str(len(body)).encode() + b"\0" + body)
     return re.sub(pattern, lambda match: match[1] + digest.hexdigest()[:16] + match[2], loader).encode()
 
@@ -56,7 +93,22 @@ def versioned_loader(appui):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--check", action="store_true", help="report drift without writing artifacts")
+    parser.add_argument("--committed", action="store_true",
+                        help="loader stamp from the committed sources (git HEAD), never the working tree: print the stamped "
+                             "loader to stdout with --print, or check that the COMMITTED loader.js carries it")
+    parser.add_argument("--print", action="store_true", help="with --committed: write the stamped loader to stdout")
     args = parser.parse_args()
+    if args.committed:
+        src = committed_sources(APPUI)
+        stamped = versioned_loader(APPUI, src)
+        if args.print:
+            sys.stdout.buffer.write(stamped)
+            return 0
+        if src["loader.js"].replace(b"\r\n", b"\n") != stamped.replace(b"\r\n", b"\n"):
+            print("Committed loader asset version is stale (run --committed --print and commit loader.js)", file=sys.stderr)
+            return 1
+        print("Committed loader asset version is current")
+        return 0
     appui = APPUI
     manifest = appui / "artifacts.json"
     spec = json.loads(manifest.read_text(encoding="utf-8"))

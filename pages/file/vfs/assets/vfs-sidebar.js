@@ -29,18 +29,19 @@ window.VFSSidebar={mount(host,{config={}}={}){
   const selection={kind:n.data.kind,id:n.path,url:n.path,name:n.name,entry:n.data.entry};AppUISelectionBus.scope(config.selectionScope||'files').set(selection);
   const fn=selection.kind==='file'?config.onFileSelect:config.onFolderSelect;if(typeof fn==='function'){try{Promise.resolve(fn(selection)).catch(e=>say(e.message));}catch(e){say(e.message);}}
  }
- async function browse(url){
-  try{url=valid(url.trim());address.value=url;epoch++;pages.clear();pending.clear();const n={name:url,path:url,hasChildren:true,data:{kind:'dir',url}};roots=[n,...roots.filter(r=>r.data?.group)];tree.setRoots(roots);tree.expandTo(url,{includeSelf:true});try{AppUIStorage.set(key,url);}catch(_){}say('');}catch(e){say(e.message);}
+ async function browse(url,restoring=false){
+  try{url=valid(url.trim());address.value=url;epoch++;pages.clear();pending.clear();const n={name:url,path:url,hasChildren:true,data:{kind:'dir',url}};roots=[n,...roots.filter(r=>r.data?.group)];tree.setRoots(roots);tree.expandTo(url,{includeSelf:true});if(!restoring){tree.persistSelection(n);tree.setActive(url);emit(n);}try{AppUIStorage.set(key,url);}catch(_){}say('');}catch(e){say(e.message);}
  }
  async function load(){
   const generation=++epoch;pages.clear();pending.clear();say('Loading file locations…');
   try{const r=await api('locations');if(!r||generation!==epoch)return;roots=r.groups.map(g=>({name:g.name,path:'vfs-group:'+g.id,hasChildren:true,children:g.entries.map(e=>node(e,'')).filter(Boolean),data:{group:true}}));
-   const configured=(Array.isArray(config.roots)?config.roots:[]).map(e=>typeof e==='string'?{name:e,url:e,kind:'dir'}:{name:e.label||e.name||e.url,url:e.url,kind:'dir'}).map(e=>node(e,'')).filter(Boolean);roots.unshift(...configured);tree.setRoots(roots);say((r.warnings||[]).join(' · '));let initial=config.initialUrl;try{initial=initial||AppUIStorage.get(key,'');}catch(_){}if(initial)await browse(initial);
+   const configured=(Array.isArray(config.roots)?config.roots:[]).map(e=>typeof e==='string'?{name:e,url:e,kind:'dir'}:{name:e.label||e.name||e.url,url:e.url,kind:'dir'}).map(e=>node(e,'')).filter(Boolean);roots.unshift(...configured);tree.setRoots(roots);say((r.warnings||[]).join(' · '));let initial=config.initialUrl;try{initial=initial||AppUIStorage.get(key,'');}catch(_){}if(initial)await browse(initial,true);
   }catch(e){say(e.message);}
  }
- tree=AppUITree.create({container:box,urlRoute:false,searchable:true,searchPlaceholder:'Filter loaded files',storageKey:key+':tree',onExpand(n,done){if(dead)return done([]);if(n.data?.group)return done(n.children||[]);if(pages.has(n.path))return done(children(n.path));list(n.path).then(done);},onSelect(n){
+ function more(n){const target=n.data.url;return list(target,n.data.offset).then(items=>{if(!dead){tree.setChildren(target,items);tree.expandTo(target,{includeSelf:true});}return items;});}
+ tree=AppUITree.create({container:box,id:'vfs-sidebar:'+(config.id||config.selectionScope||'files'),route:config.route===false?false:config.route||{},contextMenuItems:config.contextMenuItems,onLoadMore:more,searchable:true,searchPlaceholder:'Filter loaded files',storageKey:key+':tree',onExpand(n,done){if(dead)return done([]);if(n.data?.group)return done(n.children||[]);if(pages.has(n.path))return done(children(n.path));list(n.path).then(done);},onSelect(n){
   if(dead||n.data?.group||n.data?.info)return;
-  if(n.data?.more){const target=n.data.url;void list(target,n.data.offset).then(()=>{if(!dead){tree.setRoots(roots);tree.expandTo(target,{includeSelf:true});}});return;}
+  if(n.data?.more)return more(n);
   if(n.data?.kind==='dir'){address.value=n.path;try{AppUIStorage.set(key,n.path);}catch(_){}tree.expandTo(n.path,{includeSelf:true});emit(n);}else if(n.data?.kind==='file')emit(n);
  }});
  form.onsubmit=e=>{e.preventDefault();void browse(address.value);};refresh.onclick=()=>{if(address.value.trim())void browse(address.value);else void load();};void load();

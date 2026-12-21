@@ -19,6 +19,7 @@ is required for that renderer in portable deployments.
 | `10_menu.js` | Menubar construction and actions |
 | `20_account.js` | Account indicator/control |
 | `30_sidebar.js` | Sidebar tabs, resizing and cross-sidebar moves |
+| `35_compact.js` | Phone / narrow-window drawer layout for the regions; behaviour and the status-bar ◧ ◨ toggles come from the shared `appui/src/shell/sidebar-drawers.js` (appended by the builder) |
 | `40_shell.js` | Application mounting and public shim API |
 | `50_dialog.js` | Dialog/form compatibility and shell closure ending |
 | `60_router.js` | Standalone router compatibility |

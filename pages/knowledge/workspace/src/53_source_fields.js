@@ -92,6 +92,7 @@
                     '</select></label>' +
                     '<div class="ai-dialog-hint" style="font-size:11px">Preferred order: <b>Local Edge</b> (fetches through your signed-in browser via the cookie daemon — works for sites you\'re logged into, no remote needed) → <b>Remote</b> (reuses the session on your host) → <b>Pod</b> (unauthenticated).</div>';
           }
+          if (!fieldsEl) return;   // the dialog body is gone / has no #src-fields (a late change event): nothing to render into
           fieldsEl.innerHTML = html;
           // #25 PASTE SNIFF: when a URL is pasted/typed into the origin box, ask
           // the SourceRegistry which source it belongs to (sniffUrl) and, if that

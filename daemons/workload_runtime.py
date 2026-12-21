@@ -78,7 +78,10 @@ def _run(p,row,cmd,cwd,timeout,stop,python=None):
             work_sdk.check_python(python)
             if hashlib.sha256((p.parent/'work.py').read_bytes()).hexdigest()!=python['sha256']:raise ValueError('Staged source mismatch')
             argv=[sys.executable,str(p.parent/'work.py'),*python['argv']]
-        else:argv=[os.environ.get('COMSPEC','cmd.exe'),'/d','/c',cmd] if os.name=='nt' else ['/bin/bash','-c',cmd]
+        else:
+            # Windows: ONE command line 'cmd /d /s /c "<cmd>"' - a list made list2cmdline backslash-escape the
+            # command's own double quotes, which cmd.exe does not understand (python -c "..." broke; NEXT2 #25)
+            argv=('"%s" /d /s /c "%s"'%(os.environ.get('COMSPEC','cmd.exe'),cmd)) if os.name=='nt' else ['/bin/bash','-c',cmd]
         # Do not pass daemon authentication/configuration variables to a child.
         allowed={'PATH','HOME','USER','LOGNAME','USERPROFILE','SYSTEMROOT','WINDIR','COMSPEC','TEMP','TMP','TMPDIR','LOCALAPPDATA','APPDATA','PROGRAMFILES','PROGRAMFILES(X86)','PROGRAMDATA','LANG','PATHEXT','HOMEDRIVE','HOMEPATH','NUMBER_OF_PROCESSORS'}
         env={k:v for k,v in os.environ.items() if k.upper() in allowed or k.upper().startswith('LC_')}

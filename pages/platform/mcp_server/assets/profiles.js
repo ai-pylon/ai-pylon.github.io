@@ -4,12 +4,12 @@
   const names=['chatgpt','claude','kiro','custom'];
   const labels={chatgpt:'ChatGPT',claude:'Claude',kiro:'Kiro',custom:'Custom'};
   const MINIMAL_TOOLS=[
-    'platform/tool_guides.find','platform/tool_guides.guide','platform/tool_guides.routes',
-    'platform/tool_catalog.groups','platform/tool_catalog.describe','platform/tool_catalog.browse',
-    'platform/tool_catalog.search','platform/tool_catalog.detail','platform/tool_catalog.recommend',
+    'tools/tool_guides.find','tools/tool_guides.guide','tools/tool_guides.routes',
+    'tools/tool_catalog.groups','tools/tool_catalog.describe','tools/tool_catalog.browse',
+    'tools/tool_catalog.search','tools/tool_catalog.detail','tools/tool_catalog.recommend',
     'platform/work_runner.submit','platform/work_runner.wait','platform/work_runner.status',
     'platform/work_runner.get','platform/work_runner.cancel',
-    'file/vfs.alias_list','file/vfs.list','file/vfs.read','file/vfs.write','file/vfs.grep','file/vfs.shell_exec',
+    'file/vfs.alias_list','file/vfs.list','file/vfs.read','file/vfs.write','file/vfs.grep','providers/pylon.shell_exec',
   ];
   const fields={};
   let draft=null,loaded=false,busy=false,app,root,status,output,save,download,generate,verification;
@@ -178,7 +178,8 @@
 
   function mount(host){
     root=node('div',null,'mcp-main');
-    root.append(node('h2','Live connection verification'),node('p','Connect each URL in its corresponding client using OAuth. Gateway owner login is separate from OAuth approval.','mcp-note'));
+    root.append(node('h1','MCP Server'),node('p','Lets outside AI clients (ChatGPT, Claude, Kiro, others) use Pylon tools over MCP. Each endpoint has its own OAuth approval and its own list of exposed tools. The public endpoints run where Pylon is deployed with an HTTPS address (the Google VM).','mcp-note'),
+      node('h2','Live connection verification'),node('p','Connect each URL in its corresponding client using OAuth. Gateway owner login is separate from OAuth approval.','mcp-note'));
     const pwBar=node('div',null,'mcp-url');
     pwBar.append(node('strong','OAuth approval password:'));
     const pwInput=document.createElement('input');
@@ -284,5 +285,5 @@
   }
 
   const style=node('style');style.textContent=`.mcp-main{padding:16px 20px;max-width:1100px;margin:auto}.mcp-main h2{font-size:var(--font-lg,16px);margin:20px 0 8px}.mcp-note{color:var(--text-muted);line-height:1.5}.mcp-error{color:var(--danger,#dc2626);font-weight:500;line-height:1.5}.mcp-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,320px),1fr));gap:12px}.mcp-panel,.mcp-picker{border:1px solid var(--border);border-radius:var(--radius-md,8px);padding:12px;min-width:0;background:var(--bg-primary)}.mcp-panel label{display:block;font-weight:600;margin-bottom:4px}.mcp-panel textarea,.mcp-url input,.mcp-search{box-sizing:border-box;width:100%;min-width:0;background:var(--bg-primary);color:var(--text-primary);border:1px solid var(--border);border-radius:var(--radius-sm,4px);padding:8px;font:inherit}.mcp-search{flex:1 1 260px;width:auto}.mcp-panel textarea{font-family:var(--font-mono,monospace);resize:vertical}.mcp-url,.mcp-bar,.mcp-tabs{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin:8px 0}.mcp-url input{flex:1 1 250px}.mcp-tab.active{background:var(--accent,#2563eb);color:#fff;border-color:var(--accent,#2563eb)}.mcp-tool-picker{max-height:380px;overflow:auto;display:flex;flex-direction:column;gap:8px;padding-right:4px}.mcp-app-group{border:1px solid var(--border);border-radius:var(--radius-sm,6px);padding:8px 10px}.mcp-app-head{display:flex;align-items:center;gap:8px;font-weight:600;cursor:pointer;margin-bottom:6px}.mcp-app-count{margin-left:auto;font-size:11px;color:var(--text-muted)}.mcp-tool-rows{display:grid;grid-template-columns:repeat(auto-fill,minmax(260px,1fr));gap:4px 12px;padding-left:20px}.mcp-tool-row{display:flex;align-items:flex-start;gap:6px;cursor:pointer;padding:2px 0;font-size:12.5px}.mcp-tool-meta{display:flex;flex-direction:column;min-width:0}.mcp-tool-op{font-family:var(--font-mono,monospace);font-size:12px}.mcp-tool-desc{font-size:11px;color:var(--text-muted);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.mcp-main th{text-align:left;color:var(--text-muted);padding:8px 6px}.mcp-main button:disabled{opacity:.5;cursor:default}.mcp-main pre:empty{display:none}`;document.head.append(style);
-  window.AppUIReady.then(()=>{app=AppUI.createApp({id:'platform-mcp-server',title:'MCP Endpoint Manager',menu:{View:[{id:'refresh',label:'Refresh connection status'},{id:'reload',label:'Load saved profiles'}]},onAction:(_menu,id)=>{if(id==='refresh')void refreshVerification();if(id==='reload')void load();},content:{render:mount},statusbar:{}});}).catch(e=>{document.getElementById('app-content-body').textContent='AppUI failed to load: '+e.message;});
+  window.AppUIReady.then(()=>{app=AppUI.createApp({id:'platform-mcp-server',title:'MCP Server',menu:{View:[{id:'refresh',label:'Refresh connection status'},{id:'reload',label:'Load saved profiles'}]},onAction:(_menu,id)=>{if(id==='refresh')void refreshVerification();if(id==='reload')void load();},content:{render:mount},statusbar:{}});}).catch(e=>{document.getElementById('app-content-body').textContent='AppUI failed to load: '+e.message;});
 })();

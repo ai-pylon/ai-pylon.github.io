@@ -1,0 +1,29 @@
+<!doctype html><meta charset="utf-8"><title>Portable node behavior contract</title>
+<script src="/appui/appui-shim.js"></script>
+<script>
+(async()=>{
+ const results=[],check=(name,pass)=>results.push({name,pass:!!pass});
+ try{
+  check('portable distribution exports shared node behavior',window.AppUINodeBehavior&&window.AppUINodePolicy);
+  const seen=[],copied=[],shown=[];
+  const nodes=AppUINodeBehavior.create({id:'portable-nodes',restore:uri=>{seen.push(uri);return true;},copyText:text=>copied.push(text),showMenu:(event,items)=>shown.push(items),actions:[{id:'save',label:'Save',action(){}}]});
+  nodes.persist({path:'vfs://local/first'});nodes.persist({path:'vfs://local/second'});history.back();
+  await new Promise(resolve=>setTimeout(resolve,100));
+  check('portable node routes restore on browser Back',seen.at(-1)==='vfs://local/first');
+  const row=document.createElement('div');document.body.append(row);nodes.bind(row,{path:'vis://fixture/leaf',name:'Leaf'});
+  row.dispatchEvent(new KeyboardEvent('keydown',{key:'ContextMenu',bubbles:true}));await new Promise(resolve=>setTimeout(resolve,0));
+  check('portable rows share keyboard menus and extension actions',shown[0]?.some(i=>i.id==='save')&&shown[0]?.some(i=>i.id==='copy-link'));
+  await shown[0].find(i=>i.id==='copy-name').action();check('portable menu uses its clipboard adapter',copied[0]==='Leaf');
+  const policy=AppUINodePolicy,behavior=AppUINodeBehavior;
+  for(const url of ['/appui/src/foundation/node-policy.js','/appui/src/runtime/node-behavior.js'])await new Promise((resolve,reject)=>{const script=document.createElement('script');script.src=url;script.onload=resolve;script.onerror=reject;document.head.append(script);});
+  check('loading full sources after the portable shim retains one helper instance',policy===AppUINodePolicy&&behavior===AppUINodeBehavior);
+  nodes.destroy();
+  const real=AppUINodeBehavior.create({id:'portable-real-menu'});
+  await real.showContext({path:'file',name:'File'},{});
+  check('portable behavior uses the real portable context-menu renderer',!!document.querySelector('.ai-ctxmenu'));
+  real.destroy();check('portable destruction dismisses its owned context menu',!document.querySelector('.ai-ctxmenu'));
+
+ }catch(error){check('portable fixture: '+error.message,false);}
+ window.__nodePortableResults=results;
+})();
+</script>

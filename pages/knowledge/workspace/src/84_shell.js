@@ -214,8 +214,9 @@
               // ADD the chosen sidebar to its PREFERRED side (spec.position), as a
               // closable tab. A page-local spec uses its own embed(); a
               // server/registered spec uses the shared embedSidebar.
-              addSidebar: function (spec) {
-                var side = (spec.position === "left") ? "left" : "right";
+              // side: the gallery card's Left/Right button; else the spec's preferred side.
+              addSidebar: function (spec, cfg, chosen) {
+                var side = (chosen === "left" || chosen === "right") ? chosen : ((spec.position === "left") ? "left" : "right");
                 var _addId = (spec.app_id === "knowledge/workspace" ? spec.type : "gal-" + spec.type);
                 // Re-adding a page-local sidebar clears its persisted CLOSED mark
                 // so it survives the next reload.

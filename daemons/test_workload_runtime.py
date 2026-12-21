@@ -2,6 +2,8 @@ import tempfile,unittest,time,sys
 from pathlib import Path
 from unittest.mock import patch
 from daemons import workload_runtime as W
+# the interpreter running the tests: a Windows host has no python3 command (APPFORGE_MULTIUSER_NEXT2 #25)
+PY=('"%s"' % sys.executable) if ' ' in sys.executable else sys.executable
 class Workloads(unittest.TestCase):
     def wait(self,jid):
         end=time.monotonic()+15
@@ -12,7 +14,7 @@ class Workloads(unittest.TestCase):
         self.fail('Endpoint job did not terminate')
     def test_execution_and_idempotency(self):
         with tempfile.TemporaryDirectory(dir=Path.home()) as t,patch.object(W,'ROOT',Path(t)):
-            a={'job_id':'a'*32,'cmd':"""python3 -c "from pathlib import Path; Path('result.txt').write_text(str(sum(range(100000)))); print('x'*100000)" """,'timeout':10}
+            a={'job_id':'a'*32,'cmd':PY+""" -c "from pathlib import Path; Path('result.txt').write_text(str(sum(range(100000)))); print('x'*100000)" """,'timeout':10}
             W.submit(a,{})
             j=self.wait(a['job_id'])
             self.assertEqual(j['status'],'completed');self.assertTrue(j['truncated']);self.assertLessEqual(len(j['stdout']),W.TAIL)
@@ -21,7 +23,7 @@ class Workloads(unittest.TestCase):
             with self.assertRaises(ValueError):W.submit({**a,'cmd':'echo different'},{})
     def test_cancel_and_interrupted(self):
         with tempfile.TemporaryDirectory(dir=Path.home()) as t,patch.object(W,'ROOT',Path(t)):
-            a={'job_id':'b'*32,'cmd':'python3 -c "import time; time.sleep(30)"','timeout':60}
+            a={'job_id':'b'*32,'cmd':PY+' -c "import time; time.sleep(30)"','timeout':60}
             W.submit(a,{})
             W.cancel({'job_id':a['job_id']},{})
             self.assertEqual(self.wait(a['job_id'])['status'],'cancelled')

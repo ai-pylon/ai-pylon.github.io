@@ -70,6 +70,24 @@
         // a tall <pre> gets a vertical scrollbar.
         var src = ctx.src;
         if (src == null || src === "") {
+          // empty, or binary (no text came back): the shared preview answers instead of a dead end - a binary file opens in an
+          // app viewer registered for it when there is one, else says what it is; an empty file shows 0 B
+          var url = "";
+          try { url = ctx.sshUrl && ctx.path ? ctx.sshUrl(ctx.path) : ""; } catch (e) { url = ""; }
+          if (url && !/^vfs:\/\//i.test(url)) url = "vfs://" + url;
+          if (url && window.AppUIAssets && AppUIAssets.load) {
+            ctx.box.innerHTML = '<div class="ws-hint" style="padding:10px">Reading ' + String(ctx.path || "") + '…</div>';
+            AppUIAssets.load("addressPreview").then(function () {
+              var host = document.createElement("div");
+              host.style.cssText = "padding:10px";
+              ctx.box.innerHTML = "";
+              ctx.box.appendChild(host);
+              AppUIAddressPreview.create({ container: host, workspaceUrl: function () { return null; } }).show(url);
+            }).catch(function () {
+              ctx.box.innerHTML = '<div class="ws-hint" style="padding:10px">Raw view — (empty, or binary; use the source editor / Open with).</div>';
+            });
+            return;
+          }
           ctx.box.innerHTML = '<div class="ws-hint" style="padding:10px">Raw view — (empty, or binary; use the source editor / Open with).</div>';
           return;
         }

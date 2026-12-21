@@ -1,0 +1,48 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>App prerequisites — AI Pylon</title>
+  <script src="/appui/loader.js"></script>
+  <script>AppUIAssets.loadCss();</script>
+  <link rel="stylesheet" href="assets/app_manager.css">
+</head>
+<body data-auto-init="false" data-page-id="platform-app_manager-prereqs" data-page-title="App prerequisites">
+  <div class="am-wrap">
+    <header class="am-head">
+      <div>
+        <h1>App prerequisites</h1>
+        <div id="am-sub" class="am-muted">Loading the manifest pip packages of every app on this host...</div>
+      </div>
+      <div class="am-actions">
+        <a class="am-btn sec" href="./">All apps</a>
+        <button id="btn-refresh" class="am-btn sec" type="button">Refresh</button>
+        <button id="btn-install-all" class="am-btn" type="button">Install missing</button>
+      </div>
+    </header>
+
+    <div id="am-notice" class="am-notice" style="display:none"></div>
+
+    <section class="am-card">
+      <div class="am-row" style="justify-content:space-between;margin-bottom:10px">
+        <h2 style="margin:0">Apps with prerequisites (<span id="pr-count">0</span>)</h2>
+        <label class="am-muted"><input id="pr-only-missing" type="checkbox"> only missing</label>
+      </div>
+      <table class="am-table">
+        <thead><tr><th>App</th><th>Declared (manifest pip)</th><th>Missing</th><th>State</th><th>Actions</th></tr></thead>
+        <tbody id="pr-body"></tbody>
+      </table>
+    </section>
+
+    <section class="am-card">
+      <h2>Last install</h2>
+      <pre id="pr-last" class="am-pre">none since this host started</pre>
+    </section>
+  </div>
+  <script>
+    window.AppUIReady = AppUIAssets.load('foundation');
+  </script>
+  <script src="assets/prereqs.js"></script>
+</body>
+</html>

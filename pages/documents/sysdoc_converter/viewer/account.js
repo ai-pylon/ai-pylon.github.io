@@ -1,4 +1,4 @@
-/* GENERATED AppUI account distribution. Edit src/account/ and rebuild portable artifacts. */
+/* GENERATED AppUI account distribution. Edit ui/account/ and rebuild portable artifacts. */
 (function () {
   'use strict';
   if (window.AppUIAccount) return;

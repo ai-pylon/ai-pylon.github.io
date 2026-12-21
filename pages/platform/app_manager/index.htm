@@ -11,6 +11,15 @@
     .am { --gap: 14px; padding: 22px 26px 40px; max-width: 1280px; margin: 0 auto; }
     .am * { box-sizing: border-box; }
 
+    #am-android-panel { margin-top:14px; padding:18px; }
+    #am-android-panel h2 { margin:0; font-size:18px; }
+    #am-android-panel .ap-fields { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(240px,100%),1fr)); gap:12px; }
+    #am-android-panel label { display:grid; gap:5px; font-size:13px; min-width:0; margin-bottom:10px; }
+    #am-android-panel :is(select,textarea,pre) { background:var(--bg-primary); color:var(--text-primary); border:1px solid var(--border); border-radius:8px; padding:10px; width:100%; min-width:0; }
+    #am-android-panel input { max-width:100%; }
+    #ap-pending { overflow-wrap:anywhere; }
+    #am-android-panel small { display:block; overflow-wrap:anywhere; margin-bottom:14px; color:var(--text-muted); }
+    #am-android-panel pre { max-height:300px; overflow:auto; white-space:pre-wrap; overflow-wrap:anywhere; }
     /* hero */
     .am-hero { position: relative; overflow: hidden; border: 1px solid var(--border);
       border-radius: var(--radius-xl, 16px); padding: 22px 26px 20px;
@@ -217,6 +226,7 @@
     });
   </script>
   <script>window.AppUIReady = AppUIAssets.load('foundation', 'shell');</script>
-  <script src="assets/app_manager.js?v=1&amp;pa=1"></script>
+  <script src="../../providers/pylon/assets/android-hosts.js?v=20"></script>
+  <script src="assets/app_manager.js?v=18&amp;pa=1"></script>
 </body>
 </html>

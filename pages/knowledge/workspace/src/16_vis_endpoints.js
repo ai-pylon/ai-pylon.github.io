@@ -605,16 +605,29 @@
   var _wfVx = null;          // the mounted AppUIVisExplorer instance
   var _wfVxHost = null;      // the container it's mounted in
   var _visPageRequest = 0;
+  var _VIS_BUDGET = 20000;     // the explorer's content budget (contentBudget below)
+  var _visOpenKept = null;     // {uri, reply, at}: the node reply the page-preview check already fetched, used once by the explorer
+  var _visLastPreview = null;  // {uri, at}: the node whose preview was requested last (a duplicate request is dropped)
   function _visPreviewInPane(name, visUri, resolved) {
     var uri = _visCanon(visUri);
     if (uri.indexOf("vis://") !== 0) return;
     if (!resolved) {
+      // the tree selection and the deep-link reveal can both ask for the same node within a moment: one preview of it
+      var _dup = _visLastPreview && _visLastPreview.uri === uri && Date.now() - _visLastPreview.at < 2500 &&
+                 _wfVxHost && document.body.contains(_wfVxHost);
+      _visLastPreview = {uri: uri, at: Date.now()};
+      if (_dup) return;
       var request = ++_visPageRequest;
-      return _visPost("open", {uri: uri, render: false}).then(function (r) {
+      // the SAME call (uri + budget) the explorer makes for its first open: its reply is kept below and handed to the
+      // explorer, and the server's open cache is keyed by budget too - one provider call, not two
+      return _visPost("open", {uri: uri, budget: _VIS_BUDGET}).then(function (r) {
+        if (request === _visPageRequest && r && r.j && r.j.ok) _visOpenKept = {uri: uri, reply: r.j, at: Date.now()};
         if (request !== _visPageRequest) return;
         var node = (r && r.j) || {}, attrs = node.attributes || {};
-        if (node.ok && attrs.workspace_preview === "page" && attrs.page_url) {
-          var page = new URL(attrs.page_url, location.origin);
+        if (node.ok && attrs.workspace_preview === "page" && (attrs.preview_url || attrs.page_url)) {
+          // preview_url = the provider's preview view (e.g. no library sidebar); the frame adds embed=1 itself
+          var page = new URL(attrs.preview_url || attrs.page_url, location.origin);
+          page.searchParams.delete("embed");
           if (page.origin === location.origin && page.pathname.indexOf("/apps/") === 0) {
             previewFile(node.title || name, "app-page:" + page.pathname + page.search);
             return;
@@ -657,10 +670,15 @@
             if (op === "providers" && !(args && args.probe)) {
               return _visProvidersFetch().then(function (list) { return { ok: true, providers: list || [] }; });
             }
+            if (op === "open" && _visOpenKept && args && args.uri === _visOpenKept.uri && args.budget === _VIS_BUDGET && Date.now() - _visOpenKept.at < 10000) {
+              var kept = _visOpenKept.reply;
+              _visOpenKept = null;                       // once: a later open of the node asks the server again
+              return Promise.resolve(kept);
+            }
             return fetch("/v1/apps/knowledge/vis/" + op, { method: "POST", headers: { "Content-Type": "application/json" },
               credentials: "same-origin", body: JSON.stringify(args || {}) }).then(function (r) { return r.json(); });
           },
-          contentBudget: 20000,
+          contentBudget: _VIS_BUDGET,
           onNavigate: function (node) {
             try {
               if (node && node.uri) {

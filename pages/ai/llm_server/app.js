@@ -143,7 +143,7 @@ function renderContent(el) {
     container: el,
     // this app's own op dispatch + catalog + SSE stream
     appBase: '/v1/apps/ai/llm_server',
-    catalogBase: '/v1/apps/platform/tool_catalog',
+    catalogBase: '/v1/apps/tools/tool_catalog',
     streamBase: '/apps/ai/llm_server/v1',
     backend: 'kiro',
     dialog: window.AppUI?.components?.Dialog,

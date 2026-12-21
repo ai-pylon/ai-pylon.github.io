@@ -89,6 +89,21 @@ async function delCred(root, name) {
   await refresh(app, root);
 }
 
+// TODO #12: a rename moves every field and the secret in one vault save (nothing is exported or shown)
+function renameCred(root, name) {
+  var app = root.__app;
+  AppUIDialog.prompt("New name for credential '" + name + "':", name, async function (to) {
+    to = String(to || "").trim();
+    if (!to || to === name) return;
+    app.setStatus("Renaming " + name + " → " + to + " …");
+    var r = await api("rename", { name: name, to: to, confirm: true });
+    var d = r.data || {};
+    if (!r.ok || d.ok === false) { app.setStatus("Rename failed: " + (d.error || r.status)); return; }
+    await refresh(app, root);
+    app.setStatus("Renamed " + name + " → " + to + ".");
+  });
+}
+
 async function doFetch(app, root) {
   var url = root.querySelector("#fetch-url").value.trim();
   var out = root.querySelector("#fetch-out");
@@ -144,7 +159,7 @@ function mountContent(el) {
       '<div class="grid">' +
         '<label for="f-name">Name</label><input id="f-name" placeholder="gitlab-rnd">' +
         '<label for="f-url">URL</label><input id="f-url" placeholder="https://gitlab.example.com">' +
-        '<label for="f-token">Token</label><input id="f-token" type="password" placeholder="(leave blank to keep existing)">' +
+        '<label for="f-token">Token</label><input id="f-token" type="password" autocomplete="new-password" spellcheck="false" placeholder="(leave blank to keep existing)">' +
         '<label for="f-type">Type</label>' +
           '<select id="f-type">' +
             '<option value="bearer">bearer</option>' +
@@ -225,7 +240,7 @@ async function checkMaster(app, root) {
 window.AppUIReady.then(function () {
   tableController = CredentialTable.create({
     state: STATE, api: api, apiH: apiH, esc: esc, polling: AppUIPollRefresh,
-    delCred: delCred, editCred: editCred, refreshCred: refreshCred, testCred: testCred
+    delCred: delCred, renameCred: renameCred, editCred: editCred, refreshCred: refreshCred, testCred: testCred
   });
   formController = CredentialForm.create({
     api: api, apiH: apiH, refresh: refresh,
@@ -249,6 +264,8 @@ window.AppUIReady.then(function () {
     contentEl.querySelector("#save").addEventListener("click", function () { saveCred(app, contentEl); });
     var provSel = contentEl.querySelector("#f-provider");
     if (provSel) provSel.addEventListener("change", function () { applyProvider(contentEl, provSel.value); });
+    // the fields follow the auth type too (basic -> a required user, cookie -> a cookie header, ...)
+    contentEl.querySelector("#f-type").addEventListener("change", function () { formController.syncFields(contentEl); });
     // Wait for provider defaults before applying explicit deep-link values once.
     // Keep users' edits if provider discovery takes time.
     var dirty = false;
@@ -257,6 +274,7 @@ window.AppUIReady.then(function () {
     form.addEventListener("change", function(){ dirty = true; });
     var initial = AppUIUrlFields.read(AppUIUrlFields.credentialSchema);
     loadProviders(contentEl).catch(function(){ }).then(function(){
+      formController.syncFields(contentEl);
       if (dirty || !Object.keys(initial).length) return;
       if (initial.service !== "custom" && initial.product && formController.hasProvider(initial.product)) {
         provSel.value=initial.product; applyProvider(contentEl,initial.product);

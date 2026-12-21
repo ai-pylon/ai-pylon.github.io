@@ -7,7 +7,7 @@
      (its IIFE defines window.AppUIChatSurface without touching its bundle deps
      at load) and asserts the routing table + that unknown/non-slash lines map to
      null (so they send as normal chat). No mount, no transport. -->
-<script src="../src/content/chat-surface.js" onerror="window.__APP_LOAD_ERR=1"></script>
+<script src="../ui/content/chat-surface.js" onerror="window.__APP_LOAD_ERR=1"></script>
 <script>
 (function () {
   function ready() { return !!(window.AppUIChatSurface && typeof AppUIChatSurface.slashAction === 'function'); }

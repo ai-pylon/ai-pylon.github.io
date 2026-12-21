@@ -11,6 +11,7 @@ import {refreshSideText} from "./side-text.js";
 
 import {mountUserIndicator} from "./shell-controls.js";
 import {open} from "./open.js";
+import {_displayBundleHtml} from "./bundle-read.js";
 import {runSearch} from "./search.js";
 import {jumpToChapter} from "./outline.js";
 import {setFixedThumbHeight} from "./thumbnail-rail.js";
@@ -18,6 +19,43 @@ import {stop} from "./conversion.js";
 import {updateDetails} from "./details.js";
 
 let readyScope;
+
+// The twins of a doc-to-md result (the self-contained .md, the rendered .htm, the original): one download button each,
+// from the same anonymous op (kind = md | htm | original, n = which original). The server caps the size.
+function _docToMdDownloads(root, id, downloads) {
+  document.getElementById('doc-to-md-downloads')?.remove();
+  if (!Array.isArray(downloads) || !downloads.length) return;
+  const bar = document.createElement('div');
+  bar.id = 'doc-to-md-downloads';
+  bar.style.cssText = 'position:fixed;right:12px;bottom:12px;z-index:50;display:flex;gap:6px;flex-wrap:wrap;'
+    + 'max-width:60vw;justify-content:flex-end;background:rgba(255,255,255,.92);padding:6px 8px;border:1px solid #ccc;border-radius:6px';
+  for (const it of downloads) {
+    const b = document.createElement('button');
+    b.type = 'button';
+    b.textContent = '⬇ ' + it.name + (it.kind === 'original' ? ' (original)' : '');
+    b.title = 'Download ' + it.name + (it.size ? ' (' + Math.max(1, Math.round(it.size / 1024)) + ' KB)' : '');
+    b.addEventListener('click', async () => {
+      b.disabled = true;
+      try {
+        const r = await fetch(root + '/v1/apps/documents/sysdoc_converter/doc_to_md_view', {method: 'POST',
+          credentials: 'same-origin', headers: {'Content-Type': 'application/json'},
+          body: JSON.stringify({id, kind: it.kind, n: it.n || 0})}).then(x => x.json());
+        const d = r && r.result && typeof r.result === 'object' ? r.result : r;
+        if (!d || !d.ok || !d.content_b64) throw new Error((d && (d.error || d._error)) || 'no file');
+        const bin = atob(d.content_b64), bytes = new Uint8Array(bin.length);
+        for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+        const url = URL.createObjectURL(new Blob([bytes], {type: d.mime || 'application/octet-stream'}));
+        const a = document.createElement('a');
+        a.href = url; a.download = d.filename || it.name; document.body.appendChild(a); a.click(); a.remove();
+        setTimeout(() => URL.revokeObjectURL(url), 10000);
+      } catch (err) {
+        status('Download failed: ' + err.message);
+      } finally { b.disabled = false; }
+    });
+    bar.appendChild(b);
+  }
+  document.body.appendChild(bar);
+}
 export function mountReady() {
       readyScope?.destroy();
       const scope=AppUI.services.lifecycle.createViewScope({host: el('output'), pagehide: false});readyScope=scope;
@@ -101,6 +139,22 @@ export function mountReady() {
       // here by linking with ?src=<download URL>&name=<filename>. Fetch those
       // bytes and feed them through the normal open(File) path. Platform-safe:
       // the platform page never passes ?src, so this is inert there.
+      // a Teams doc-to-md result: ?doc_to_md=<24 hex id> -> the anonymous op doc_to_md_view (read on REMOTE) -> its
+      // rendered document shown as a converted bundle (no conversion; works signed out on AppForge)
+      const docToMd = new URLSearchParams(location.search).get('doc_to_md');
+      if (docToMd && /^[0-9a-f]{24}$/.test(docToMd)) {
+        status('Loading the doc-to-md result…');
+        const root = location.pathname.split('/apps/documents/sysdoc_converter')[0];
+        fetch(root + '/v1/apps/documents/sysdoc_converter/doc_to_md_view', {method: 'POST', credentials: 'same-origin',
+          headers: {'Content-Type': 'application/json'}, body: JSON.stringify({id: docToMd}), signal: scope.signal})
+          .then(r => r.json())
+          .then(r => {
+            const d = r && r.result && typeof r.result === 'object' ? r.result : r;
+            if (!d || !d.ok || !d.html) throw new Error((d && (d.error || d._error)) || 'no result');
+            if (scope.current()) { _displayBundleHtml(d.name || 'document.md', d.html, state.generation, null); document.title = (d.name || 'doc-to-md') + ' - SysDoc Viewer'; _docToMdDownloads(root, docToMd, d.downloads); }
+          })
+          .catch(err => {if(scope.current()&&err.name!=='AbortError')status('Could not load the doc-to-md result: ' + err.message);});
+      }
       const srcUrl = new URLSearchParams(location.search).get('src');
       if (srcUrl) {
         const srcName = new URLSearchParams(location.search).get('name')

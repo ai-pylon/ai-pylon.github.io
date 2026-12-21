@@ -30,8 +30,8 @@ try:                                        # imported as a package module (test
 except ImportError:                         # the tray host runs this file as a sibling top-level script
     import _urlutil
 
-APP_ID = "AIPylon2.Desktop"
-APP_NAME = "ai-pylon2"
+APP_ID = "AIPylon.Desktop"
+APP_NAME = "AI Pylon"
 
 _toaster = None
 _lock = threading.Lock()
@@ -55,6 +55,11 @@ def _register_identity():
     path = "Software\\Classes\\AppUserModelId\\" + APP_ID
     with winreg.CreateKeyEx(winreg.HKEY_CURRENT_USER, path, 0, winreg.KEY_SET_VALUE) as key:
         winreg.SetValueEx(key, 'DisplayName', 0, winreg.REG_SZ, APP_NAME)
+    # Clean up legacy AIPylon2.Desktop registration so Action Center only shows "AI Pylon".
+    try:
+        winreg.DeleteKey(winreg.HKEY_CURRENT_USER, "Software\\Classes\\AppUserModelId\\AIPylon2.Desktop")
+    except OSError:
+        pass
 
 
 def _get_toaster():
@@ -166,13 +171,13 @@ def show(title, message, *, url="", code="", buttons=None, scenario="", fw_url="
                 return True
             _LAST_TOAST[tag] = sig
 
-    toast = Toast(text_fields=[str(title or "ai-pylon2"), str(message or "")])
+    toast = Toast(text_fields=[str(title or APP_NAME), str(message or "")])
 
     # #14: tag/group so repeated shows with the same tag REPLACE in place.
     if tag:
         try:
             toast.tag = str(tag)
-            toast.group = "ai-pylon2"
+            toast.group = "ai-pylon"
         except Exception:  # noqa: BLE001 — older windows-toasts w/o tag support
             pass
 

@@ -65,7 +65,7 @@ function renderScaffold(host) {
   // --- EXTEND AppUI: scaffold a shared component (#9) ---
   wrap.appendChild(el("h2", { style: "margin:18px 0 4px" }, "🧩 Scaffold a new AppUI component"));
   wrap.appendChild(el("div", { class: "g-sub", style: "margin-bottom:10px" },
-    "Missing a widget? Don't hand-roll it in one page — add it to AppUI so every app gets it. Creates a <code>window.AppUI&lt;Name&gt;</code> skeleton in <code>framework/appui/src</code>, wires it into <code>loader.js</code> <code>_bundleDefs</code> (new bundle, or appended to an existing one), and adds a demo-card stub to this gallery."));
+    "Missing a widget? Don't hand-roll it in one page — add it to AppUI so every app gets it. Creates a <code>window.AppUI&lt;Name&gt;</code> skeleton in <code>appui/ui</code> or <code>appui/src/runtime</code>, wires it into <code>loader.js</code> <code>_bundleDefs</code> (new bundle, or appended to an existing one), and adds a demo-card stub to this gallery."));
   var cc = el("div", { class: "g-card" });
   cc.innerHTML =
     '<div class="g-field"><label>Name</label><input id="c-name" placeholder="PascalCase — e.g. Rating → AppUIRating"></div>' +
@@ -97,7 +97,7 @@ function renderScaffold(host) {
   };
   q("c-create").onclick = function () {
     var a = ccollect(); if (!a.name) { cmsg.innerHTML = '<div class="g-msg g-warn">Enter a name.</div>'; return; }
-    confirmAsync("Create AppUI" + a.name.replace(/^AppUI/, "") + "? This edits framework/appui (src + loader.js).").then(function (ok) {
+    confirmAsync("Create AppUI" + a.name.replace(/^AppUI/, "") + "? This edits AppUI sources and loader.js.").then(function (ok) {
       if (!ok) return;
       a.confirm = true;
       api("scaffold_component", a).then(function (r) {

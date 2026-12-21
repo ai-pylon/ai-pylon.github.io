@@ -1,5 +1,14 @@
 # AppUI runtime
 
+See the [source directory map](ui/README.md) for components, workflows,
+page templates, shell extensions and app adapters.
+
+AppUI includes the visual system, shell layouts, shared views and reusable app
+patterns. See [AppUI architecture: layouts and shared app patterns](APP_PATTERNS.md)
+for adapter boundaries, shared tree/navigation behavior and when to create a
+service app. The AppUI Guide surfaces this under **Layouts & patterns**.
+
+
 For new pages that need shared services without shell widgets, load
 `AppUIAssets.load('foundationCore')`. Add `dialog`, `menu`, or `statusbar` as
 needed. `foundation` remains the compatibility entry point: it loads all these
@@ -133,7 +142,7 @@ This directory is the portable AppUI browser package. Copy it as a unit when
 another application needs the shared shell.
 
 The self-contained `appui-shim.js` distribution is assembled from focused
-`src/portable-shim/` sources: status/toasts, menu, account indicator, sidebars,
+`ui/portable-shim/` sources: status/toasts, menu, account indicator, sidebars,
 shell, dialogs, router and context menu. Edit those sources, then run
 `py -3 framework/appui/dev/build_artifacts.py`; `--check` verifies publishing
 artifacts without writing. The builder also stamps the portable loader with a
@@ -316,7 +325,7 @@ container box at drag start, clamps percentages, and releases pointer/body state
 on completion or handle removal. The returned `destroy()` is idempotent.
 Workspace's source/preview divider uses this helper with limits of 15–85%.
 
-The `tree` bundle loads `components/tree-keyboard.js` before `tree.js`.
+The `tree` bundle loads `components/tree/tree-keyboard.js` before `tree.js`.
 `AppUITreeKeyboard` owns keyboard focus/activation state and its listener;
 `AppUITree` supplies guarded event registration and destroys the binding with
 the tree. Keyboard handlers tolerate row removal while a focus index is stale.
@@ -332,7 +341,8 @@ Runtime contents:
 - `loader.js` — public bundle loader
 - `assets/` — shared styles and static assets
 - `lib/` — vendored browser libraries such as CodeMirror and xterm
-- `src/` — AppUI browser source, components, and features
+- `src/` — core services, routing and the public facade
+- `ui/` - shell, components, workflows and page templates
 
 Repository-only documentation, tests, bundle generation, and version metadata
 live in `dev/` and `tests/` alongside this README. They are not required to serve AppUI.
@@ -471,7 +481,7 @@ Sidebar `ai-sidebar` tabs load the `aiSidebar` bundle lazily when needed and ski
 
 The `aiSidebar` bundle depends on `chatSurface` for the shared chat engine and
 surface. Tool, prompt-library, model-config, and context dialogs are separate
-instance factories; see [ChatSurface modules](src/content/CHAT_SURFACE.md).
+instance factories; see [ChatSurface modules](ui/content/CHAT_SURFACE.md).
 
 `AppUI.utils.asyncCache.create({ttlMs, cacheIf})` provides instance-local promise
 coalescing. `get(key, load)` shares a pending request and optionally reuses its
@@ -588,3 +598,120 @@ target class, press/release acknowledgements, latency and frame dimensions.
 It retains no typed content, key names, coordinates, screenshots or session IDs.
 Navigation addresses omit query and fragment; backends may mark a sanitized
 public path with `url_redacted: true`, otherwise only the origin is displayed.
+
+
+Trees, lists and galleries share `AppUINodeBehavior` (`AppUI.components.NodeBehavior`).
+`foundation` loads it; portable distributions include the same maintained sources.
+`AppUITree` uses it by default. Give reusable trees a stable `id`; the default
+route namespace includes the host app and tree identity, preserving neighboring
+parameters and hashes. Selection pushes history only when the node changes.
+Refresh/cold links and Back/Forward reveal the selection; opaque tree IDs include
+bounded ancestor metadata. Pagination adapters return their next page from
+`onLoadMore(pager, parent)` (or return a promise from their existing pager
+`onSelect`). Provider-specific fetching remains in the adapter.
+
+The default menu offers Open, Copy name/path/link, Open in new tab, tree expansion
+controls and Refresh. Extend it with `contextMenuItems(node, kind)`; entries with
+matching stable `id`s override that command. Use `contextMenuMode: 'replace'` only
+for an intentional complete replacement. `contextMenu: false` and `route: false`
+are explicit opt-outs. Legacy function-valued `contextMenu` supplies app actions.
+Right-click, Shift+F10 and the Menu key use the same menu. Delayed menu work is
+cancelled on dismissal, newer requests or destruction.
+
+For a non-tree collection, use the same behavior rather than a separate router:
+
+```javascript
+const nodes = AppUINodeBehavior.create({
+  id: AppUINodePolicy.namespace('documents'),
+  pathFor: node => node.uri,
+  open: node => renderDocument(node.uri),
+  restore: (uri, ancestors, {signal}) => revealDocument(uri, {signal}),
+  actions: node => [{id: 'app-save', label: 'Save', action: () => save(node)}],
+  onError: error => showStatus(error.message),
+});
+nodes.bind(row, node, {selectOnClick: true});
+await nodes.restore(); // after the owning provider is ready
+// An existing click handler can use nodes.persist(node) without a second Open.
+// Before replacing rows: nodes.releaseBindings(); on unmount: nodes.destroy().
+```
+
+`route` supports `param`, `alias`, `trailFor`, `validate`, and `enabled`. Its
+`persist`, `restore`, `link`, `current`, `clear` and `destroy` operations are shared
+by all adapters. Custom async restoration must respect its AbortSignal before
+painting late results. Links reject credentials, known secret parameters and
+control characters; route values identify nodes, never operations or questions.
+`AppUITree` additionally exposes `persistSelection`, `restoreRoute`, `routeValue`,
+`clearRoute`, `nodeLink`, `showContextMenu` and `bindNode`. A provider-aware
+`route.reveal(path, ancestors, context)` can replace generic ancestor traversal;
+`route.autoRestore: false` lets the adapter wait for its root metadata.
+
+The combined `AppUILayerBrowser` defaults all VFS/VIS/VRS tabs to these tree
+behaviors and persists its active layer through the same node behavior. Its
+`id` scopes multiple instances on a page; `contextMenuItems(node, layer)` extends
+Use, Open source, Link here and applicable Preview/Ask/Make active actions.
+Only explicit commands perform those operations. URL restoration selects nodes.
+VFS file pickers, VIS cards and VRS collection rows use the same defaults while
+retaining their selection callbacks and VRS multi-selection UI.
+
+Context menus opened within a dialog are portalled into that overlay, including
+submenus, and remain inside its focus/inert boundary. Escape dismisses the menu
+before the dialog and restores its trigger focus. Closing the owning dialog
+cleans up its menu. `AppUIContextMenu.dismiss()` closes with focus restoration;
+`close()` remains the programmatic close API.
+
+
+### Media catalog workflows
+
+Load `mediaWorkflow` to use `AppUI.features.MediaWorkflow` (also exposed as
+`AppUIMediaWorkflow`). AMovie and AVideo share `autoEnrich`, `openEnrichment`,
+`openAutoPipeline`, `openPikPak`, `openFolderImport`, `openPendingChoices` and
+`watchJob`. Options supply `appId`, `label`, the catalog `api`, `item`, `tell`,
+`onDone`, provider links and `torrentSources`; catalog adapters keep their own
+identity, provider recipes and naming. `openPikPak` accepts the catalog's
+`naming` and magnet. Single-item Auto-Enrich runs through Work Runner and the
+backend recipe engine, which resolves provider fallbacks once. Existing folder
+import registers a root and scans it in the owning app's background job.
+Credentials remain with the provider apps and authenticated API transport.
+
+
+Shared dialogs resize by default using the bottom-right handle (or arrow keys
+while the handle is focused; Shift increases the step). `width` and `height`
+define the initial size. `resizable: false` or `fixedSize: true` disables user
+resizing. Content scrolls within viewport bounds and footer actions wrap rather
+than clipping. Closing the dialog disposes its pointer and viewport listeners.
+
+The shared MediaWorkflow editor compares current and provider values per field,
+including cached snapshots, images and expandable long text. Selecting a cell
+chooses that exact provider value. Closing cancels the owned preview/apply request.
+
+The enrichment editor's main surface is a provider comparison table: fields form
+rows, Current and each provider form columns, and radio choices copy exact
+per-field values. Existing fields default to Keep current. Apply sends only
+selected fields with their reviewed provider snapshots; unrelated fields remain
+untouched. Fetch all previews or a column's Fetch loads comparisons. Advanced
+Auto-Enrich recipe settings retain ordered fallback providers and a separate
+Save recipe action. The table scrolls horizontally with a sticky field column.
+
+Right-click a provider comparison cell (or use its ellipsis button / Shift+F10)
+to assign its fallback priority or remove it from the order. Rank badges show the
+current recipe order; Save recipe persists those changes without copying item
+values. The app adapter can supply `requiredFields` and `fieldLabels`, such as
+AVideo's `code` row labeled Work ID. Manual value selection remains independent
+of changing the automatic fallback order.
+
+Provider comparison fetching shows an AppUI progress bar fed by Work Runner's
+completed-provider counts. Queued/unreported work stays indeterminate; results
+finish in success, partial-error warning or failure states. Both catalogs use
+`framework.media_previews.fetch` so provider batching and progress
+semantics stay shared. Closing the comparison aborts the owned request.
+
+Selecting a comparison cell or its radio only chooses a value for the current
+Apply action. It never promotes that provider or changes recipe order. Priority
+badges and Save recipe follow only context-menu or explicit fallback edits.
+
+Manual enrichment starts with Keep current for every field, including missing
+values. Clear selection resets only the pending apply choices. Provider headers
+identify fetching, cached/fresh, CDP/HTTP, partial and stale results. Explicit
+Fetch asks the catalog for a refresh; AMovie forwards it to IMDb/CDP. A failed
+refresh can display previously fetched full metadata with a stale warning and
+its original provenance instead of mislabeling it as suggestion data.

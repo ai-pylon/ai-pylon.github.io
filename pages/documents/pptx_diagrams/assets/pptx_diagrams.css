@@ -84,3 +84,76 @@
 .pd-files .pd-deck:first-child{border-top:0}
 .pd-files{max-height:38vh;overflow:auto}
 .pd-puml { max-height: 260px; overflow: auto; white-space: pre; font: 11px/1.4 var(--appui-font-mono, ui-monospace, Consolas, monospace); background: var(--appui-bg-subtle, #f6f7f9); padding: 6px; border-radius: 4px; margin: 4px 0 0; }
+
+/* a visitor without sign-in (read-only view): no review / Surya / bulk controls - the server refuses them anyway */
+.pd-anonymous button[data-rv], .pd-anonymous #pd-bulk { display: none; }
+/* ...and no browsing: the open deck is the source (options, Inspect, Process work for a folder that allows it) */
+.pd-anonymous #pd-browse, .pd-anonymous #pd-browse-dir, .pd-anonymous #pd-folder, .pd-anonymous #pd-caps { display: none; }
+
+/* the Describe panel (right sidebar): the selected image in text, and questions about it */
+.pd-desc{display:flex;flex-direction:column;gap:8px;padding:10px;height:100%;box-sizing:border-box;font-size:13px}
+.pd-desc-t{font-weight:600}
+.pd-desc-img{max-width:100%;max-height:220px;object-fit:contain;border:1px solid var(--border);border-radius:4px;background:#fff}
+.pd-desc-log{flex:1;min-height:60px;overflow:auto;display:flex;flex-direction:column;gap:10px}
+.pd-desc-q{font-weight:600;color:var(--text-secondary,inherit)}
+.pd-desc-a{white-space:pre-wrap;line-height:1.45}
+.pd-desc-err{color:var(--danger,#b42318)}
+.pd-desc-ask{display:flex;gap:6px}
+.pd-desc-ask input{flex:1;min-width:0;padding:5px 7px;border:1px solid var(--border);border-radius:4px;background:var(--bg);color:inherit}
+.pd-desc-host{height:100%;min-height:0;overflow:auto}
+.pd-desc-targets{display:flex;flex-wrap:wrap;gap:4px}
+.pd-desc-targets .pd-btn.on{border-color:var(--accent,#2b7de9);background:rgba(43,125,233,.12);font-weight:600}
+.pd-desc-cfg{border-top:1px solid var(--border);padding-top:6px}
+.pd-desc-cfg summary{cursor:pointer;color:var(--text-secondary,inherit)}
+.pd-desc-cfg label{display:block;margin-top:6px}
+.pd-desc-cfg textarea{width:100%;box-sizing:border-box;font:inherit;padding:5px 7px;border:1px solid var(--border);border-radius:4px;background:var(--bg);color:inherit;resize:vertical}
+.pd-desc{height:auto}
+.pd-desc-log{flex:none;max-height:45vh}
+.pd-desc-fig{position:relative;line-height:0;align-self:flex-start;max-width:100%}
+.pd-desc-fig img{max-width:100%;max-height:220px;object-fit:contain;border:1px solid var(--border);border-radius:4px;background:#fff}
+.pd-desc-box{position:absolute;border:2px solid #2b7de9;background:rgba(43,125,233,.06);box-sizing:border-box;pointer-events:none}
+.pd-desc-box.on{border-color:#e9762b;background:rgba(233,118,43,.12)}
+.pd-desc-cmp{border-top:1px solid var(--border);padding-top:8px;display:flex;flex-direction:column;gap:6px}
+.pd-desc-sub{font-weight:600}
+.pd-link{background:none;border:0;padding:0;color:var(--accent,#2b7de9);cursor:pointer;font:inherit;font-weight:600;text-align:left}
+
+/* Describe panel v3: cards (the selected image + its context), a segmented target picker */
+.pd-desc{display:flex;flex-direction:column;gap:10px;padding:10px;height:auto}
+.pd-desc-bar{display:flex;align-items:flex-start;gap:6px}
+.pd-desc-targets{display:flex;flex-wrap:wrap;flex:1;min-width:0;border:1px solid var(--border);border-radius:6px;overflow:hidden}
+.pd-seg{border:0;border-right:1px solid var(--border);background:transparent;color:inherit;font:inherit;font-size:12px;padding:5px 9px;cursor:pointer}
+.pd-seg:last-child{border-right:0}
+.pd-seg:hover{background:var(--bg-hover,rgba(0,0,0,.04))}
+.pd-seg.on{background:var(--accent,#2b7de9);color:#fff}
+.pd-seg-ok{font-size:11px;opacity:.85}
+.pd-btn.small{padding:4px 9px;font-size:12px}
+.pd-dcard{border:1px solid var(--border);border-radius:8px;padding:8px;display:flex;flex-direction:column;gap:6px}
+.pd-dcard.main{border-color:var(--accent,#2b7de9);box-shadow:0 0 0 1px rgba(43,125,233,.15)}
+.pd-dcard-h{display:flex;align-items:center;justify-content:space-between;gap:8px;font-weight:600;min-height:28px}
+.pd-dcard-t{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.pd-dcard-b{max-height:40vh;overflow:auto;display:flex;flex-direction:column;gap:8px}
+.pd-dcard.small .pd-desc-fig img{max-height:90px}
+.pd-desc-fig{position:relative;display:inline-block;line-height:0;align-self:center;max-width:100%}
+.pd-desc-fig img{display:block;max-width:100%;max-height:200px;object-fit:contain;border:1px solid var(--border);border-radius:4px;background:#fff;cursor:zoom-in}
+.pd-desc-box{position:absolute;border:2px solid #2b7de9;background:rgba(43,125,233,.06);box-sizing:border-box;pointer-events:none}
+.pd-desc-box.on{border:3px solid #e9762b;background:rgba(233,118,43,.14)}
+.pd-desc-none,.pd-desc-meta,.pd-desc-busy{color:var(--text-secondary,#667085);font-size:12px}
+.pd-desc-busy{font-style:italic}
+.pd-desc-err{color:var(--danger,#b42318);font-size:12px}
+.pd-dcard-h{flex-wrap:wrap}
+.pd-rc-score{font-size:11px;font-weight:600;padding:1px 6px;border-radius:9px;white-space:nowrap}
+.pd-rc-score.ok{background:rgba(18,183,106,.14);color:var(--success,#067647)}
+.pd-rc-score.off{background:rgba(217,45,32,.14);color:var(--danger,#b42318)}
+.pd-rc-sum{padding:2px 0}
+.pd-rc-rep{display:flex;gap:6px;align-items:center;flex-wrap:wrap;padding:2px 0 4px}
+.pd-rc-note{flex:1;min-width:120px;font-size:12px;padding:3px 6px}
+.pd-desc-sub{font-size:11px;font-weight:700;text-transform:uppercase;letter-spacing:.04em;color:var(--text-secondary,#667085);margin-top:2px}
+.pd-desc-ask{margin-top:2px}
+.pd-eval-t{width:100%;border-collapse:collapse;font-size:12px}
+.pd-eval-t th,.pd-eval-t td{border-bottom:1px solid var(--border);padding:4px 3px;text-align:left;vertical-align:top}
+.pd-eval-t thead th{font-weight:600;color:var(--text-secondary,#667085)}
+.pd-eval-t tbody th{font-weight:600}
+.pd-eval-best{background:rgba(18,183,106,.14);font-weight:600}
+.pd-eval-txt summary{cursor:pointer;font-size:12px}
+.pd-eval-txt pre{white-space:pre-wrap;font-size:11px;max-height:40vh;overflow:auto;background:var(--bg-elevated,rgba(0,0,0,.03));padding:6px;border-radius:4px}
+.pd-eval-sub th{font-weight:400;color:var(--text-secondary,#667085);padding-left:10px}

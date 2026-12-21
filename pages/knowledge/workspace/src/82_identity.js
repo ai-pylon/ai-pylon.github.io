@@ -163,7 +163,25 @@
             try { if (state._wsHost) renderWorkspace(state._wsHost); } catch (e) {}
           }).catch(function () {});
         };
-        if (_wsParam) {
+        // A LOCAL ?vfs= / ?path= deep link decides the workspace itself: the source-restore handler switches to the
+        // DEEPEST registered workspace that contains the file (…/remote-ws/RRP/x -> RRP, not the C:\Users root that also
+        // contains it). Applying ?ws= / the registry `current` here as well raced it - two /v1/ws/workspace/set calls,
+        // the last one won, so the same link landed on ws=Users or ws=RRP at random. With a local deep link, only ADOPT
+        // the server's current workspace (no set, no URL write) and leave the one switch to the deep-link handler.
+        var _localDeepLink = false;
+        try {
+          var _dl = (typeof _readDeepLink === "function") ? _readDeepLink() : "";
+          _localDeepLink = /^vfs:\/\/(?:[A-Za-z]:\/|\/)/.test(String(_dl || ""));
+        } catch (e) { _localDeepLink = false; }
+        if (_localDeepLink) {
+          jget("/v1/ws/workspace/list").then(function (lr) {
+            var cur = (lr && lr.j && lr.j.current) || "";
+            if (cur && cur !== state.workspacePath) {
+              _persistWs(cur);
+              try { if (state.selfFs) state.selfFs.workspace_dir = cur; } catch (e) {}
+            }
+          }).catch(function () {});
+        } else if (_wsParam) {
           // ?ws= may be a NAME (v1-style, e.g. ?ws=RRP), an id, or a full path.
           // Resolve it against the registry → the path /v1/ws/workspace/set
           // needs. If the registry isn't loaded yet and the param is a bare name,

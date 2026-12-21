@@ -4,6 +4,14 @@
   "description": "Windows endpoint capability agent. Provides environment-bound capabilities that only exist on this desktop machine. win32com/pywin32 lives ONLY in this daemon.",
   "provides_capabilities": [
     {
+      "name": "cap:pylon.app",
+      "variant": "windows",
+      "attrs": {
+        "windows": true,
+        "bridge_only": true
+      }
+    },
+    {
       "name": "cap:document.ocr",
       "variant": "tesseract",
       "attrs": {
@@ -208,6 +216,13 @@
         "capacity_probe": true,
         "progress": true
       }
+    },
+    {
+      "name": "cap:media.youtube",
+      "variant": "windows",
+      "attrs": {
+        "windows": true
+      }
     }
   ],
   "pip": {
@@ -218,7 +233,8 @@
     "websocket-client": "cap:system.cdp / browser.* \u2014 CDP WebSocket client",
     "requests": "cap:system.browser.fetch / downloader http \u2014 HTTP client",
     "pywinpty": "cap:system.terminal \u2014 interactive ConPTY shell sessions (one-shot `run` works without it)",
-    "imageio-ffmpeg": "cap:media.transcode (fixed-format map animation exports)"
+    "imageio-ffmpeg": "cap:media.transcode (fixed-format map animation exports)",
+    "pynput>=1.8.2": "cap:desktop.input - keyboard/mouse automation."
   },
   "_pip_note": "Declared pip dependencies the daemon's capabilities need on this endpoint. The agent checks these at startup and warns on any missing one (a cap whose deps are absent degrades to a clear 'unavailable', never a crash). Install with: py -3 -m pip install <names>. NOTE: the notification flyout pane uses stdlib tkinter (not pywebview) because WebView2 does not initialize on all hosts.",
   "_roadmap_capabilities": [

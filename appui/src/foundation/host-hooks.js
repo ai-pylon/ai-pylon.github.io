@@ -24,7 +24,7 @@
  *     system: 'You are the chain assistant…',
  *   });
  *
- *   // manifest (platform/tool_catalog):
+ *   // manifest (tools/tool_catalog):
  *   "sidebars_shown": [
  *     { "type": "ai-sidebar", "position": "right", "host_hooks": "catalog.chain" }
  *   ]

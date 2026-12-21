@@ -113,6 +113,12 @@
     function setStatus(m) { try { if (ctx && ctx.setStatus) ctx.setStatus(m); } catch (e) { /* host */ } }
     function savePicked() { store(KEYS, JSON.stringify(Object.keys(picked))); }
 
+    var routeRestored=false;
+    var nodeBehavior=window.AppUINodeBehavior?.create({id:window.AppUINodePolicy.namespace('vrs-sidebar:'+((ctx&&ctx.config&&ctx.config.id)||'collections')),
+      route:ctx&&ctx.config&&ctx.config.route===false?false:Object.assign({param:'node'},ctx&&ctx.config&&ctx.config.route||{}),pathFor:n=>n.uri,
+      open:function(c){picked={};picked[c.uri]=true;changed();},
+      restore:function(uri){if(!uri)return false;var c=byUri(uri);if(!c)return false;picked={};picked[c.uri]=true;changed();routeRestored=true;return true;},
+      refresh:load,actions:function(c){return [{id:'vrs-toggle',label:picked[c.uri]?'Remove from selection':'Add to selection',action:function(){if(picked[c.uri])delete picked[c.uri];else picked[c.uri]=true;changed();}}];},onError:function(e){setStatus(e.message);}});
     var listDirty = false;
     function renderList() {
       var groups = {}, f = filter.toLowerCase();
@@ -120,6 +126,7 @@
       if (!cs.open && !f) { listDirty = true; return paintChips(); }
       listDirty = false;
       cols.forEach(function (c) { if (!f || (c.title + " " + c.uri).toLowerCase().indexOf(f) >= 0 || picked[c.uri]) (groups[c.provider] = groups[c.provider] || []).push(c); });
+      nodeBehavior?.releaseBindings();
       list.innerHTML = Object.keys(groups).map(function (p) {
         return '<div class="v-grp">' + esc(p) + "</div>" + groups[p].map(function (c) {
           // the box ADDS a collection to the ticked set; the NAME asks only this one (the others are unticked)
@@ -129,6 +136,7 @@
       }).join("") || '<div class="v-dim">No collection matches.</div>';
       list.innerHTML += Object.keys(fails).map(function (p) { return '<div class="v-grp">? ' + esc(p) + '</div><div class="v-dim" title="' + esc(fails[p]) + '">unavailable: ' + esc(String(fails[p]).slice(0, 80)) + "</div>"; }).join("");
       if (cols.length) list.insertAdjacentHTML("afterbegin", '<div class="v-hint">Click a name to ask only it · tick boxes to ask several at once</div>');
+      if(nodeBehavior)Array.prototype.forEach.call(list.querySelectorAll('label'),function(row){var input=row.querySelector('input[type=checkbox]'),c=input&&byUri(input.value);if(c){row.tabIndex=0;nodeBehavior.bind(row,Object.assign({name:c.title},c),{selectOnEnter:true});}});
       paintChips();
     }
     function paintChips() {
@@ -264,7 +272,7 @@
         list.innerHTML = "<div class=\"v-dim\">\u2014</div>";
         return message(!errors.length ? "No retrieval collections yet (Gemini Notebook: create a notebook)." :
           "Retrieval services unavailable: " + esc(errors[0].error) + (errors.some(function (e) { return /auth/i.test(e.category || e.error || ""); })
-            ? ' \u2014 sign in on the provider\'s page (e.g. <a href="/apps/personal/gemini_notebook/" target="_blank" rel="noopener">Gemini Notebook</a>).' : ""));
+            ? ' \u2014 sign in on the provider\'s page (e.g. <a href="/apps/google/gemini_notebook/" target="_blank" rel="noopener">Gemini Notebook</a>).' : ""));
       }
       if (!Object.keys(picked).length) {            // restore: ctx.config.uri / uris, the ticked set, or the old single pick
         var want = [];
@@ -282,6 +290,7 @@
       // of the list's own scroll box above the chat's; unfold it to change the selection
       if (firstLoad) { cs.open = !ticked().length; firstLoad = false; }
       renderList(); updateNotice();
+      if(!routeRestored&&nodeBehavior?.current()&&byUri(nodeBehavior.current()))void nodeBehavior.restore();
       if (final && errors.length) meta.textContent = "\u26a0 " + errors.map(function (e) { return e.provider + ": " + e.error; }).join("; ");
       if (final || (ticked().length && !chatShown)) { chatShown = true; return showChat(); }
     }
@@ -353,12 +362,12 @@
     list.addEventListener("click", function (ev) {
       var n = ev.target.closest && ev.target.closest(".v-name[data-only]"); if (!n) return;
       ev.preventDefault();                                   // (inside the label: do not also toggle its box)
-      picked = {}; picked[n.getAttribute("data-only")] = true;
+      picked = {}; picked[n.getAttribute("data-only")] = true;nodeBehavior?.persist({uri:n.getAttribute("data-only")});
       changed();
     });
     list.addEventListener("change", function (ev) {
       var cb = ev.target; if (!cb || cb.type !== "checkbox") return;
-      if (cb.checked) picked[cb.value] = true; else delete picked[cb.value];
+      if (cb.checked){picked[cb.value] = true;nodeBehavior?.persist({uri:cb.value});}else delete picked[cb.value];
       changed();
     });
     var filterTimer = null;                                    // typing filters after a short pause, not on every keystroke
@@ -381,7 +390,7 @@
     window.addEventListener("credentials:changed", load);
     load();
     if (ctx && ctx.setStatus) ctx.setStatus("Retrieval services");
-    return function () { alive = false; if (rc) rc.destroy(); window.removeEventListener("credentials:changed", load); window.removeEventListener("vrs:select", onSelect); };
+    return function () { alive = false;clearInterval(saver);clearTimeout(filterTimer);clearTimeout(painter);window.removeEventListener('pagehide',saveMsgs);nodeBehavior?.destroy(); if (rc) rc.destroy(); window.removeEventListener("credentials:changed", load); window.removeEventListener("vrs:select", onSelect); };
   }
 
   var DEF = { id: APP, title: "Retrieval (VRS)", sidebarType: "vrs", mount: mountSidebar, mountSidebar: mountSidebar };

@@ -28,7 +28,12 @@ sys.path.append(os.path.dirname(_HERE))
 import serve_mode  # noqa: E402  pylon-server: passive runner or bootstrap of a local server
 import status_http  # noqa: E402  lightweight loopback daemon status dashboard
 import release_identity, update_runtime  # noqa: E402  opt-in local update lifecycle
+import cap_rediscover  # noqa: E402  rediscover caps/ modules without a restart
 sys.path.append(os.path.dirname(_HERE))
+try:  # result frames encoded with orjson when installed (APPFORGE_MULTIUSER_NEXT3 #43)
+    from pylon_app_core import jdumps as _jdumps  # noqa: E402
+except Exception:  # noqa: BLE001
+    _jdumps = json.dumps
 
 # Make stdout/stderr UTF-8 + error-tolerant so a non-ASCII capability name,
 # room name, or error message can never crash the daemon on a cp1252 console.
@@ -37,6 +42,10 @@ for _s in (sys.stdout, sys.stderr):
         _s.reconfigure(encoding="utf-8", errors="replace")
     except Exception:
         pass
+
+
+_LOADED_MTIME = {}          # caps module name -> file mtime when it was (re)loaded (cap_rediscover)
+_REREGISTER = {"fn": None}  # set by main(): reconnect soon, so the server gets the fresh capability list
 
 
 def _discover_capabilities():
@@ -64,12 +73,18 @@ def _discover_capabilities():
         methods = getattr(mod, "METHODS", None)
         if not cap or not isinstance(methods, dict):
             continue  # not a capability module
+        if getattr(mod, "BRIDGE_ONLY", False):
+            # offered only on the bridge channel to a remote framework (bridge.py), never on the local one
+            BRIDGE_CAPABILITIES[cap] = {"methods": methods, "variant": getattr(mod, "VARIANT", None),
+                                        "attrs": getattr(mod, "ATTRS", {}) or {}, "module": f"caps.{name}"}
+            continue
         registry[cap] = {
             "methods": methods,
             "variant": getattr(mod, "VARIANT", None),
             "attrs": getattr(mod, "ATTRS", {}) or {},
             "module": f"caps.{name}",
         }
+        _LOADED_MTIME[f"caps.{name}"] = cap_rediscover.mtime(mod)
     # Advertise the synthetic `cap:_daemon` introspection capability so the
     # framework can ROUTE its read-only `versions` probe (which lists each live
     # cap's methods + module mtime). Without this it was handled in _dispatch but
@@ -79,7 +94,7 @@ def _discover_capabilities():
     # makes the daemon's live method inventory VISIBLE (e.g. to confirm a pushed
     # cap method like com.outlook.mail `contacts` is actually live, LEAVE_APPUI #14).
     registry.setdefault("cap:_daemon", {
-        "methods": {"versions": True, "reload_cap": True},  # dispatched specially
+        "methods": {"versions": True, "list_caps": True, "rediscover": True, "reload_cap": True},  # dispatched specially
         "variant": None,
         "attrs": {"introspection": True, "readonly_default": True},
         "module": "agent._daemon",
@@ -98,7 +113,7 @@ def _validate_against_manifest(registry, manifest_path):
         print("[agent] WARN: no/invalid manifest.json; skipping drift check", flush=True)
         return
     declared = {c.get("name") for c in (manifest.get("provides_capabilities") or [])}
-    provided = set(registry)
+    provided = set(registry) | set(BRIDGE_CAPABILITIES)
     provided.discard("cap:_daemon")     # synthetic introspection cap, not a caps/ module
     missing_impl = declared - provided   # manifest promises, no code
     undeclared = provided - declared     # code provides, not in manifest
@@ -151,7 +166,9 @@ def _check_pip_deps(manifest_path):
               flush=True)
 
 
-# Built once at startup from the caps/ package, validated against the manifest.
+# Built once at startup from the caps/ package, validated against the manifest. BRIDGE_ONLY capabilities (cap:pylon.app)
+# go to BRIDGE_CAPABILITIES: they are offered on the bridge channel only (bridge.py), never to the local framework.
+BRIDGE_CAPABILITIES = {}
 CAPABILITIES = _discover_capabilities()
 SOURCE_SHA256 = release_identity.startup_identity(os.path.dirname(_HERE), 'windows')
 _validate_against_manifest(CAPABILITIES, os.path.join(_HERE, "manifest.json"))
@@ -195,10 +212,47 @@ def _reload_cap(mod_name):
             CAPABILITIES.pop(c, None)
     CAPABILITIES[cap] = {"methods": methods, "variant": getattr(mod, "VARIANT", None),
                          "attrs": getattr(mod, "ATTRS", {}) or {}, "module": "caps.%s" % name}
+    _LOADED_MTIME["caps.%s" % name] = cap_rediscover.mtime(mod)
     print("[agent] hot-reloaded caps.%s -> %s (%d methods)"
           % (name, cap, len(methods)), flush=True)
     return {"ok": True, "cap": cap, "methods": sorted(methods.keys()), "module": "caps.%s" % name,
             **({"unloaded": unloaded} if unloaded is not None else {})}
+
+
+def _rediscover(force=False):
+    """Pick up caps/ changes without a restart: import new capability modules, reload changed ones, drop removed
+    ones, then reconnect so the server registers the fresh list (normal enrollment path). In-flight invocations on
+    this connection are interrupted by the reconnect; detached work (receipts) is not."""
+    found = cap_rediscover.scan("caps", dict(_LOADED_MTIME))
+    added, reloaded, removed, errors = [], [], [], list(found["errors"])
+    for mod in found["new"]:
+        CAPABILITIES[mod.CAPABILITY] = {"methods": mod.METHODS, "variant": getattr(mod, "VARIANT", None),
+                                        "attrs": getattr(mod, "ATTRS", {}) or {}, "module": mod.__name__}
+        _LOADED_MTIME[mod.__name__] = cap_rediscover.mtime(mod)
+        added.append(mod.CAPABILITY)
+    for name in found["changed"]:
+        r = _reload_cap(name.split(".", 1)[1])
+        if r.get("ok"):
+            reloaded.append(r["cap"])
+        else:
+            errors.append({"module": name, "error": r.get("error")})
+    for name in found["removed"]:
+        cap_rediscover.unload(name)
+        _LOADED_MTIME.pop(name, None)
+        for c, prov in list(CAPABILITIES.items()):
+            if prov.get("module") == name:
+                CAPABILITIES.pop(c, None)
+                removed.append(c)
+    _validate_against_manifest(CAPABILITIES, os.path.join(_HERE, "manifest.json"))
+    changed = bool(added or reloaded or removed)
+    reregister = "unchanged"
+    if (changed or force) and _REREGISTER["fn"] is not None:
+        _REREGISTER["fn"]()
+        reregister = "scheduled"
+    print("[agent] rediscover: added=%s reloaded=%s removed=%s errors=%d -> %s"
+          % (added, reloaded, removed, len(errors), reregister), flush=True)
+    return {"ok": True, "added": added, "reloaded": reloaded, "removed": removed, "errors": errors,
+            "reregister": reregister, "capabilities": sorted(c for c in CAPABILITIES if c != "cap:_daemon")}
 
 
 def _load_config():
@@ -234,17 +288,58 @@ def _load_config():
     return cfg
 
 
-def _register_message(cfg):
+def _register_message(cfg, caps=None):
     return {
         "type": "register",
         "endpoint": cfg["endpoint_id"],
         "platform": "windows",
         "capabilities": [
             {"name": name, "variant": c["variant"], "attrs": c["attrs"]}
-            for name, c in CAPABILITIES.items()
+            for name, c in (CAPABILITIES if caps is None else caps).items()
         ],
-        "meta": {"version": "1", "user": os.environ.get("USERNAME", ""), "source_sha256": SOURCE_SHA256},
+        "meta": dict({"version": "1", "user": os.environ.get("USERNAME", ""), "source_sha256": SOURCE_SHA256},
+                     **_offered_apps(caps)),
     }
+
+
+# the bridge protocol this daemon speaks (APPFORGE_MULTIUSER #56): bump it when the frontend must refuse older PCs
+BRIDGE_PROTO = 1
+
+
+def _offered_apps(caps):
+    """The apps this PC's cap:pylon.app offers (its PYLON_APP_ALLOW), told in the registration so a shared frontend
+    shows a member what his PC offers without probing it (APPFORGE_MULTIUSER #28). {} when not offered / unknown."""
+    prov = (caps or {}).get("cap:pylon.app")
+    if not prov:
+        return {}
+    out = {"proto": BRIDGE_PROTO}               # the compatibility contract with the shared frontend (#56)
+    try:                                         # the key a member's page seals calls to (#33)
+        import pylon_e2e
+        if pylon_e2e.available():
+            app = importlib.import_module(prov.get("module") or "caps.pylon_app").APP
+            out["e2e_pub"] = pylon_e2e.public_key_b64(app.token_path().with_name(".e2e-key.pem"))
+    except Exception:  # noqa: BLE001
+        pass
+    try:
+        import auto_update                       # the release this PC runs (an initiator install), #34
+        rel = auto_update.installed_release()
+        if isinstance(rel, str) and len(rel) == 64:
+            out["release"] = rel
+    except Exception:  # noqa: BLE001
+        pass
+    try:                                         # its last update: updated / rolled back (NEXT #16 #19)
+        import auto_update
+        last = auto_update.last_result()
+        if last:
+            out["update"] = {"result": last["result"], "build": str(last.get("build") or "")[:40],
+                             "at": last.get("at") if type(last.get("at")) is int else None}
+    except Exception:  # noqa: BLE001
+        pass
+    try:
+        allow = importlib.import_module(prov.get("module") or "caps.pylon_app").APP.allow()
+    except Exception:  # noqa: BLE001
+        return out
+    return dict(out, pylon_apps=sorted(allow)[:200]) if allow is not None else out
 
 
 def _safe_warmup(cap, fn):
@@ -260,7 +355,7 @@ def _safe_warmup(cap, fn):
         print(f"[agent] warmup failed: {cap} ({exc})", flush=True)
 
 
-async def _dispatch(msg, ws=None, loop=None):
+async def _dispatch(msg, ws=None, loop=None, caps=None, binary=False):
     """Run one invoke (on a worker thread for COM) and build the result msg.
 
     STREAMING (additive): if the invoke set ``stream:true`` AND the target method
@@ -274,6 +369,13 @@ async def _dispatch(msg, ws=None, loop=None):
     method = msg.get("method")
     args = msg.get("args") or {}
     ctx = msg.get("ctx") or {}
+    if isinstance(msg.get("attest"), str):
+        # the shared frontend's gateway vouched for this caller (APPFORGE_MULTIUSER #11): cap:pylon.app verifies it
+        ctx = dict(ctx, _attest=msg["attest"], _rid=rid)
+    if caps is not None and cap not in caps:
+        # the bridge channel serves ONLY its own capabilities (no cap:_daemon introspection, no hot reload)
+        return {"type": "result", "id": rid, "ok": False,
+                "error": f"capability '{cap}' not provided on this channel", "error_category": "unavailable"}
     # DEV meta-capability (#18): hot-reload a caps/ module without a restart.
     #   cap:_daemon reload_cap {module:"system_cdp"}  -> re-import + re-register.
     # Gated by PYLON2_CAP_HOTRELOAD=1 so it's a deliberate dev affordance, never
@@ -308,6 +410,13 @@ async def _dispatch(msg, ws=None, loop=None):
         if method == "list_caps":
             return {"type": "result", "id": rid, "ok": True,
                     "result": {"ok": True, "caps": sorted(CAPABILITIES.keys())}}
+        if method == "rediscover":       # loads only code already in this daemon's caps/; not dev-gated
+            try:
+                r = _rediscover(force=bool(args.get("force")))
+            except Exception as exc:  # noqa: BLE001
+                r = {"ok": False, "error": "rediscover failed: %s: %s" % (type(exc).__name__, exc)}
+            return {"type": "result", "id": rid, "ok": bool(r.get("ok")), "result": r,
+                    **({} if r.get("ok") else {"error": r["error"], "error_category": "application"})}
         if (os.environ.get("PYLON2_CAP_HOTRELOAD") or "").strip().lower() not in (
                 "1", "true", "yes", "on"):
             return {"type": "result", "id": rid, "ok": False,
@@ -320,9 +429,9 @@ async def _dispatch(msg, ws=None, loop=None):
                                     {"error": r.get("error", "reload failed"),
                                      "error_category": "application"})}
         return {"type": "result", "id": rid, "ok": False,
-                "error": "no method '%s' on cap:_daemon (have: versions, list_caps, reload_cap)" % method,
+                "error": "no method '%s' on cap:_daemon (have: versions, list_caps, rediscover, reload_cap)" % method,
                 "error_category": "application"}
-    provider = CAPABILITIES.get(cap)
+    provider = (CAPABILITIES if caps is None else caps).get(cap)
     if provider is None:
         return {"type": "result", "id": rid, "ok": False,
                 "error": f"capability '{cap}' not provided here",
@@ -392,6 +501,14 @@ async def _dispatch(msg, ws=None, loop=None):
                 except Exception:  # noqa: BLE001
                     with inflight_lock:
                         inflight["n"] -= 1
+
+            if binary:                            # the framework takes binary reply chunks (registered.binary_frames)
+                import pylon_app_core as _pac
+
+                def _bytes(i, payload, _rid=rid):
+                    asyncio.run_coroutine_threadsafe(ws.send(_pac.binary_frame(_rid, i, payload)),
+                                                     loop).result(timeout=60)
+                emit.bytes = _bytes
     try:
         # COM/subprocess is blocking -> run in a thread. Pass emit only when the
         # method supports streaming (else keep the exact legacy call shape).
@@ -409,6 +526,22 @@ async def _dispatch(msg, ws=None, loop=None):
         return {"type": "result", "id": rid, "ok": False,
                 "error": f"{type(exc).__name__}: {exc}",
                 "error_category": "application"}
+
+
+def _rekey(msg):
+    """Rotate the bridge's device key with a one-time code from its frontend (NEXT2 #22); -> enroll()'s answer."""
+    try:
+        import bridge
+        cfg = bridge.load_config()
+        code, name = str(msg.get("code") or ""), str(msg.get("name") or "")
+        if not cfg.get("frontend") or not code or not name:
+            return {"ok": False, "error": "not a self-enrolled bridge"}
+        r = bridge.enroll(cfg["frontend"], code, name)
+        print("[agent] device key rotated: %s" % (r.get("endpoint") if r.get("ok") else r.get("error")), flush=True)
+        return r
+    except Exception as exc:  # noqa: BLE001
+        print("[agent] device key rotation failed: %s" % exc, flush=True)
+        return {"ok": False, "error": str(exc)}
 
 
 async def _serve(ws, cfg, framework_url=""):
@@ -447,6 +580,12 @@ async def _serve(ws, cfg, framework_url=""):
                 msg = json.loads(raw)
             except ValueError:
                 continue
+            if msg.get("type") == "rekey":
+                # the frontend's gateway asks this PC to rotate its device key (APPFORGE_MULTIUSER_NEXT2 #22): enroll
+                # again with the one-time code on the SAME frontend the bridge is enrolled to (a fresh token; the
+                # bridge reconnects with it, the old one stops)
+                asyncio.create_task(asyncio.to_thread(_rekey, msg))
+                continue
             if msg.get("type") == "invoke":
                 if not update_runtime.admit():
                     await ws.send(json.dumps(update_runtime.rejected(msg)))
@@ -459,7 +598,7 @@ async def _serve(ws, cfg, framework_url=""):
                     try:
                         res = await _dispatch(m, ws=_ws, loop=_lp)
                         try:
-                            await _ws.send(json.dumps(res))
+                            await _ws.send(_jdumps(res))
                         except Exception:
                             pass
                     finally:
@@ -485,6 +624,119 @@ async def _serve(ws, cfg, framework_url=""):
         update_runtime.disconnect()
 
 
+async def _serve_bridge(ws, cfg, bridge=None, limit=None):
+    """The bridge channel (bridge.py): register ONLY the BRIDGE_ONLY capabilities under the bridge's own endpoint id,
+    heartbeat, and answer invokes (streaming included) from those capabilities alone. No log relay, tray sync or
+    update monitor: the remote framework gets nothing of this PC but cap:pylon.app."""
+    await ws.send(json.dumps(_register_message(cfg, BRIDGE_CAPABILITIES)))
+    reg = json.loads(await asyncio.wait_for(ws.recv(), 15))
+    if not isinstance(reg, dict) or reg.get("type") != "registered":
+        raise ValueError("the framework did not accept the bridge registration: %s" % str(reg)[:200])
+    # beat faster than the framework's default so a dead bridge is noticed in ~15 s (registry: 3 of ITS beats)
+    hb = min(int(reg.get("heartbeat_interval", 30)), int(os.environ.get("PYLON_BRIDGE_HEARTBEAT_S", "5")))
+    print(f"[bridge] registered as {cfg['endpoint_id']}; capabilities={list(BRIDGE_CAPABILITIES)}", flush=True)
+    # two lanes: a long chat stream never makes short calls (listings, status) wait (APPFORGE_BACKENDS_TODO #43)
+    limit = limit or asyncio.Semaphore(int(os.environ.get("PYLON_BRIDGE_CONCURRENCY", "8")))
+    stream_limit = asyncio.Semaphore(int(os.environ.get("PYLON_BRIDGE_STREAMS", "4")))
+    tasks = set()
+
+    # ADAPTIVE heartbeat (APPFORGE_MULTIUSER #51): every hb s while the PC is in use (a call in the last minute),
+    # every idle_hb s when idle; each beat announces the next, so the framework's staleness follows the cadence
+    idle_hb = max(hb, int(os.environ.get("PYLON_BRIDGE_IDLE_HEARTBEAT_S", "30")))
+    active = {"at": time.monotonic()}
+
+    async def _heartbeat():
+        sent = 0.0
+        while True:
+            await asyncio.sleep(1)
+            now = time.monotonic()
+            cadence = hb if now - active["at"] < 60 else idle_hb
+            if now - sent >= cadence:
+                await ws.send(json.dumps({"type": "heartbeat", "endpoint": cfg["endpoint_id"], "next_s": cadence}))
+                sent = now
+
+    async def _run(m):
+        active["at"] = time.monotonic()
+        async with (stream_limit if m.get("method") == "stream" else limit):
+            if bridge is not None:
+                bridge.note_call()
+            res = await _dispatch(m, ws=ws, loop=asyncio.get_running_loop(), caps=BRIDGE_CAPABILITIES,
+                                  binary=bool(reg.get("binary_frames")))
+            try:
+                await ws.send(json.dumps(res))
+            except Exception:  # noqa: BLE001
+                pass
+
+    hb_task = asyncio.create_task(_heartbeat())
+    try:
+        async for raw in ws:
+            try:
+                msg = json.loads(raw)
+            except ValueError:
+                continue
+            if isinstance(msg, dict) and msg.get("type") == "rekey":
+                # the frontend's gateway rotates THIS bridge's device key (NEXT2 #22): the bridge channel dropped the
+                # frame (only invokes passed), so a self-enrolled PC never rotated (APPFORGE_MULTIUSER_NEXT3 #13).
+                # enroll() writes the new token + bridge.json; the bridge loop sees the change and reconnects
+                asyncio.create_task(asyncio.to_thread(_rekey, msg))
+                continue
+            if not isinstance(msg, dict) or msg.get("type") != "invoke":
+                continue
+            if len(tasks) >= 32:
+                await ws.send(json.dumps({"type": "result", "id": msg.get("id"), "ok": False,
+                                          "error": "this PC is busy", "error_category": "unavailable"}))
+                continue
+            t = asyncio.create_task(_run(msg))
+            tasks.add(t)
+            t.add_done_callback(tasks.discard)
+    finally:
+        hb_task.cancel()
+        for t in list(tasks):
+            t.cancel()
+        await asyncio.gather(hb_task, *tasks, return_exceptions=True)
+
+
+def _start_bridge(on_change=None):
+    """Run the bridge loop (off until bridge.json enables it) when this daemon has bridge capabilities."""
+    if not BRIDGE_CAPABILITIES or (os.environ.get("PYLON2_BRIDGE") or "").strip().lower() in ("0", "off", "no"):
+        return None, None
+    import bridge as _bridge
+    holder = {}
+    b = _bridge.Bridge(lambda ws, cfg: _serve_bridge(ws, cfg, holder.get("b")), on_change=on_change,
+                       log=lambda m: print(m, flush=True))
+    holder["b"] = b
+    try:                                         # an initiator install follows its frontend's latest release (#34)
+        import auto_update
+        holder["update"] = asyncio.create_task(auto_update.loop(log=lambda m: print(m, flush=True)))
+    except Exception as exc:  # noqa: BLE001
+        print("[auto-update] not started: %s" % exc, flush=True)
+    return b, asyncio.create_task(b.run())
+
+
+def _configure_cdp(cfg):
+    """Choose the endpoint without starting, probing or seeding a browser."""
+    from caps import _cdp_common as cdp
+    cfg_url = (cfg.get("cdp_debug_url") or "").strip()
+    if os.environ.get("CDP_DEBUG_URL"):
+        cdp.configure(None, managed=False)
+        print(f"[agent] cdp debug endpoint (env): {cdp.DEBUG_URL}", flush=True)
+    elif cfg_url and cfg_url.lower() not in ("auto", "managed"):
+        cdp.configure(cfg_url, managed=False)
+        print(f"[agent] cdp debug endpoint (config): {cdp.DEBUG_URL}", flush=True)
+    else:
+        from caps import _edge_profile as edge
+        recorded_url = "http://127.0.0.1:9222"
+        try:
+            with open(edge.PORT_FILE, encoding="utf-8") as fh:
+                port = int(fh.read().strip())
+            if 1 <= port <= 65535:
+                recorded_url = f"http://127.0.0.1:{port}"
+        except (OSError, ValueError):
+            pass
+        cdp.configure(recorded_url, managed=True, headless=cfg.get("edge_headless", True))
+        print("[agent] managed CDP browser: on demand", flush=True)
+
+
 async def main():
     import websockets
     cfg = _load_config()
@@ -504,45 +756,8 @@ async def main():
         os.environ.setdefault("PYLON2_TRAY_NAME", "pylon-daemon")
         os.environ.setdefault("PYLON2_TRAY_PORT_FILE", os.path.join(
             os.environ.get("TEMP") or ".", "pylon-daemon-client-tray.port"))
-    # Point the browser capabilities at an Edge DevTools endpoint. Precedence:
-    #   1. env CDP_DEBUG_URL (handled in _cdp_common.configure)
-    #   2. config cdp_debug_url, if it's an explicit http(s) URL (attach to a
-    #      browser you manage yourself)
-    #   3. the MANAGED dedicated profile — launch a persistent headless Edge on
-    #      data/daemons/windows/edge-profile, seeded once from the real signed-in
-    #      Edge. This is the default (cdp_debug_url absent or "auto"/"managed").
     try:
-        import caps._cdp_common as _cdp
-        cfg_url = (cfg.get("cdp_debug_url") or "").strip()
-        if os.environ.get("CDP_DEBUG_URL"):
-            _cdp.configure(None)  # env already won at import
-            print(f"[agent] cdp debug endpoint (env): {_cdp.DEBUG_URL}", flush=True)
-        elif cfg_url and cfg_url.lower() not in ("auto", "managed"):
-            _cdp.configure(cfg_url)
-            print(f"[agent] cdp debug endpoint (config): {_cdp.DEBUG_URL}", flush=True)
-        else:
-            import caps._edge_profile as _edge
-            seeded = _edge.is_seeded()
-            # #19: optionally PRE-WARM non-headless at startup so the first
-            # device_login doesn't pay the cold headless->non-headless flip
-            # (ensure_mode mid-flow relaunches Edge, which cost the first sign-in
-            # of a session a launch). Off by default (headless is cheaper for
-            # idle); turn on with config edge_prewarm_nonheadless / env
-            # PYLON2_EDGE_PREWARM_NONHEADLESS=1 on a box that signs in often.
-            _prewarm_nh = (bool(cfg.get("edge_prewarm_nonheadless"))
-                           or bool(os.environ.get("PYLON2_EDGE_PREWARM_NONHEADLESS")))
-            _hl = False if _prewarm_nh else cfg.get("edge_headless", True)
-            dbg = _edge.ensure_running(headless=_hl)
-            if dbg:
-                _cdp.configure(dbg)
-                print(f"[agent] cdp debug endpoint (managed profile, "
-                      f"{'reused' if seeded else 'seeded'}"
-                      f"{', pre-warmed non-headless' if _prewarm_nh else ''}): {dbg} "
-                      f"[{_edge.PROFILE_DIR}]", flush=True)
-            else:
-                print("[agent] WARN: could not launch managed Edge; browser caps "
-                      f"will use default {_cdp.DEBUG_URL} (start Edge with "
-                      "--remote-debugging-port=9222, or set cdp_debug_url)", flush=True)
+        _configure_cdp(cfg)
     except Exception as exc:  # noqa: BLE001
         print(f"[agent] WARN: could not configure cdp endpoint: {exc}", flush=True)
 
@@ -569,8 +784,11 @@ async def main():
         except Exception as exc:  # noqa: BLE001
             print(f"[agent] WARN: tray autostart failed: {exc}", flush=True)
 
-    if server and _tray_auto and "cap:desktop.tray" in CAPABILITIES:
-        _pylon_tray_menu(server)
+    _tray_on = _tray_auto and "cap:desktop.tray" in CAPABILITIES
+    bridge_obj, bridge_task = _start_bridge(
+        on_change=(lambda st: _pylon_tray_menu(server, st)) if (server and _tray_on) else None)
+    if server and _tray_on:
+        _pylon_tray_menu(server, bridge_obj.state if bridge_obj else None)
     backoff_min = float(cfg.get("reconnect_min_s", 1))
     backoff_max = float(cfg.get("reconnect_max_s", 30))
     # A connection must STAY UP at least this long to count as "stable" and reset
@@ -588,6 +806,16 @@ async def main():
     loop = asyncio.get_running_loop()
     reconnect_ev = asyncio.Event()
     active_ws = {"ws": None}
+
+    def _reregister_soon():
+        """Reconnect ~1 s from now (after the current reply is sent): registration carries CAPABILITIES as they are."""
+        def _go():
+            reconnect_ev.set()
+            ws = active_ws.get("ws")
+            if ws is not None:
+                asyncio.create_task(ws.close())
+        loop.call_soon_threadsafe(lambda: loop.call_later(1.0, _go))
+    _REREGISTER["fn"] = _reregister_soon
 
     def _on_client_update(new_url, new_headers, new_endpoint):
         conn_target["url"] = new_url
@@ -628,6 +856,9 @@ async def main():
     try:
         await _connect_loop(conn_target, cfg, backoff_min, backoff_max, stable_after_s, status_state, reconnect_ev, active_ws)
     finally:
+        if bridge_task is not None:
+            bridge_task.cancel()
+            await asyncio.gather(bridge_task, return_exceptions=True)
         status_srv.stop()
         if _tray_auto and "cap:desktop.tray" in CAPABILITIES:
             try:
@@ -638,7 +869,63 @@ async def main():
             server.stop()
 
 
-def _pylon_tray_menu(server):
+def _bridge_menu_item(state):
+    """The tray switch for the bridge: label shows on / connected / off; a click flips it (providers/pylon share_set)."""
+    if state is None:
+        return None
+    if state.get("connected"):
+        label = "Share this PC with AppForge: on (connected)"
+    elif state.get("enabled"):
+        label = "Share this PC with AppForge: on (connecting%s)" % (
+            " - " + state["last_error"][:40] if state.get("last_error") else "")
+    else:
+        label = "Share this PC with AppForge: off"
+    return {"label": label, "op": "providers/pylon/share_set",
+            "arg": {"enabled": not state.get("enabled")}, "confirm": True}
+
+
+def _bridge_target_menu(state, cfg=None):
+    """'Share target' submenu: one entry per bridge.targets() (the current one marked); picking one points the bridge
+    there and switches sharing on (confirmed first), so an internal-network PC and a public-network PC differ only
+    by this choice. More targets: ``bridge.py target add`` / providers/pylon.share_set targets=[...]."""
+    if state is None:
+        return None
+    import bridge as _bridge
+    cfg = _bridge.load_config() if cfg is None else cfg
+    ts = _bridge.targets(cfg)
+    if not ts:
+        return None
+    cur = state.get("framework_url") or cfg.get("framework_url")
+    kids = []
+    for t in ts:
+        arg = {"enabled": True, "framework_url": t["framework_url"]}
+        if t.get("endpoint_id"):
+            arg["endpoint_id"] = t["endpoint_id"]
+        kids.append({"label": ("* " if t["framework_url"] == cur else "   ") + t["name"],
+                     "op": "providers/pylon/share_set", "arg": arg, "confirm": True})
+    now = next((t["name"] for t in ts if t["framework_url"] == cur), "none")
+    kids.append({"separator": True})
+    kids.append({"label": "Manage targets...", "url": "/apps/providers/pylon/"})
+    return {"label": "Share target: " + now, "children": kids}
+
+
+def _update_menu_item(frontend=None):
+    """The tray line for the last ai-pylon update (APPFORGE_MULTIUSER_NEXT #19): 'updated to <build>' or 'update to
+    <build> failed - rolled back'; opens the frontend's Devices page."""
+    try:
+        import auto_update
+        last = auto_update.last_result()
+    except Exception:  # noqa: BLE001
+        return None
+    if not last or not frontend:
+        return None
+    when = time.strftime("%m-%d %H:%M", time.localtime(last["at"])) if type(last.get("at")) is int else ""
+    label = ("ai-pylon updated to %s %s" if last["result"] == "updated" else
+             "ai-pylon update to %s failed - rolled back %s") % (str(last.get("build") or "?")[:20], when)
+    return {"label": label.strip(), "url": frontend.rstrip("/") + "/_pylon/devices"}
+
+
+def _pylon_tray_menu(server, bridge_state=None):
     """Server (full) mode: pylon-server entries in the tray."""
     tray = CAPABILITIES["cap:desktop.tray"]["methods"]
     base = server.http_url
@@ -646,13 +933,29 @@ def _pylon_tray_menu(server):
         items = [
             {"label": "Notifications", "url": base + "/apps/system/notify/"},
             {"label": "Daemon Manager", "url": base + "/apps/platform/daemon_manager/"},
-            {"label": "Node Sync (HTTP)", "url": base + "/apps/system/node_sync/"},
+            {"label": "File Sync (HTTP)", "url": base + "/apps/sync/file_sync/"},
             {"label": "Server Connectivity", "url": base + "/apps/system/server_conn/"},
             {"label": "SSH Client", "url": base + "/apps/system/ssh_client/"},
         ]
         if not server.extra_env.get("PYLON_LOCAL_OWNER"):
             items.insert(0, {"label": "Sign in", "url": base + "/_pylon/login"})
-        tray["set_menu"]({"items": items}, {})    # "Open pylon-server" is the tray's own entry
+        try:
+            tgt = _bridge_target_menu(bridge_state)
+        except Exception:  # noqa: BLE001
+            tgt = None
+        if tgt is not None:
+            items.append(tgt)
+        share = _bridge_menu_item(bridge_state)
+        if share is not None:
+            items.append(share)
+        try:
+            import bridge as _bridge
+            upd = _update_menu_item(_bridge.load_config().get("frontend"))
+        except Exception:  # noqa: BLE001
+            upd = None
+        if upd is not None:
+            items.append(upd)                    # 'ai-pylon updated to <build>' (NEXT #19)
+        tray["set_menu"]({"items": items, "section": "server"}, {})  # preserve the app tree
         tray["set_tooltip"]({"text": "pylon-daemon (server, port %d)" % server.port}, {})
         print("[agent] tray: pylon-server menu for %s" % base, flush=True)
     except Exception as exc:  # noqa: BLE001
@@ -677,17 +980,32 @@ def _client_tray_menu(status_url, endpoint, framework_url=""):
         print(f"[agent] WARN: client tray menu failed: {exc}", flush=True)
 
 
+def _next_backoff(backoff, uptime, since_stable_end, backoff_min, backoff_max, stable_after_s, fast_s=0.5, fast_window_s=60.0):
+    """The wait before the next connect. IMPROVE #30: right after a STABLE session ended (the host restarts:
+    a framework restart answers again in ~5 s) retry every ``fast_s`` for ``fast_window_s`` instead of the
+    exponential 1-2-4-8 s backoff that re-registered the caps several seconds after the host was back;
+    a reconnect storm (short sessions, no recent stable one) still backs off exponentially."""
+    if since_stable_end <= fast_window_s:
+        return min(fast_s, backoff_max)
+    if uptime >= stable_after_s:
+        return backoff_min
+    return min(backoff_max, max(backoff, backoff_min) * 2)
+
+
 async def _connect_loop(conn_target, cfg, backoff_min, backoff_max, stable_after_s, status_state=None, reconnect_ev=None, active_ws=None):
     import websockets
     backoff = backoff_min
+    stable_end = float("-inf")
     while True:
         if reconnect_ev is not None:
             reconnect_ev.clear()
         url = conn_target["url"]
         headers = conn_target["headers"]
         session_start = time.time()
+        accepted = False
         try:
             async with serve_mode.ws_connect(websockets.connect, url, headers, max_size=16 * 1024 * 1024) as ws:
+                accepted = True
                 if active_ws is not None:
                     active_ws["ws"] = ws
                 if status_state is not None:
@@ -699,7 +1017,7 @@ async def _connect_loop(conn_target, cfg, backoff_min, backoff_max, stable_after
         except Exception as exc:  # noqa: BLE001
             if status_state is not None:
                 status_state.set_disconnected(f"{type(exc).__name__}: {exc}")
-            print(f"[agent] connect failed: {exc}; retrying in {backoff:.0f}s", flush=True)
+            print(f"[agent] connect failed: {exc}; retrying", flush=True)
         finally:
             if active_ws is not None:
                 active_ws["ws"] = None
@@ -710,9 +1028,10 @@ async def _connect_loop(conn_target, cfg, backoff_min, backoff_max, stable_after
             continue
         uptime = time.time() - session_start
         if uptime >= stable_after_s:
-            backoff = backoff_min
-        else:
-            backoff = min(backoff_max, max(backoff, backoff_min) * 2)
+            stable_end = time.time()
+        # an ACCEPTED-then-dropped short session (a storm) never takes the fast lane
+        backoff = _next_backoff(backoff, uptime, float("inf") if accepted else time.time() - stable_end, backoff_min, backoff_max, stable_after_s,
+                                float(cfg.get("reconnect_fast_s", 0.5)), float(cfg.get("reconnect_fast_window_s", 60)))
         if reconnect_ev is not None:
             try:
                 await asyncio.wait_for(reconnect_ev.wait(), timeout=backoff)

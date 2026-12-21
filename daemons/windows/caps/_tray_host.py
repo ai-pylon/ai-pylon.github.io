@@ -146,6 +146,8 @@ class TrayHost:
         self.fw_url = (fw_url or "http://127.0.0.1:8900").rstrip("/")
         self.level = DEFAULT_LEVEL
         self.unread = 0
+        self.mute_toasts = False
+        self._last_menu_sig = None
         self.tooltip = NAME
         self.pending_url = ""
         self._icon = None
@@ -158,6 +160,7 @@ class TrayHost:
         self._pane_proc = None
         self._menu_lock = threading.RLock()
         self._dyn_items = []
+        self._server_items = []  # daemon shortcuts, independent of the app tree
         self._restore_state()         # survive restarts: don't flash to 'ok'
 
     # --- persisted level/unread (survive a daemon/tray restart) ------------
@@ -170,13 +173,14 @@ class TrayHost:
                 st = json.load(f)
             self.level = _norm_level(st.get("level"))
             self.unread = max(0, int(st.get("unread", 0)))
+            self.mute_toasts = bool(st.get("mute_toasts", False))
         except Exception:  # noqa: BLE001
             pass
 
     def _persist_state(self):
         try:
             with open(_STATE_FILE, "w", encoding="utf-8") as f:
-                json.dump({"level": self.level, "unread": self.unread}, f)
+                json.dump({"level": self.level, "unread": self.unread, "mute_toasts": self.mute_toasts}, f)
         except Exception:  # noqa: BLE001
             pass
 
@@ -244,9 +248,19 @@ class TrayHost:
                 items.append(pystray.MenuItem("Open " + NAME, self._click(self._do_open_dashboard), default=True))
         else:
             items.append(pystray.MenuItem("Open " + NAME, self._click(self._do_open_dashboard), default=True))
-            if self._dyn_items:
-                items.append(pystray.Menu.SEPARATOR)
-                items.extend(self._render_items(self._dyn_items))
+            items.append(pystray.MenuItem(
+                lambda _i: ("Notifications (%d)%s" % (self.unread, " [Muted]" if self.mute_toasts else "")),
+                self._click(self._do_open_notifications),
+            ))
+            items.append(pystray.MenuItem(
+                "Mute Tray Notifications",
+                self._click(self._do_toggle_mute),
+                checked=lambda _i: self.mute_toasts,
+            ))
+            for section in (self._server_items, self._dyn_items):
+                if section:
+                    items.append(pystray.Menu.SEPARATOR)
+                    items.extend(self._render_items(section))
         items.append(pystray.Menu.SEPARATOR)
         if not is_client:
             items.append(pystray.MenuItem("Copy Local API Token", self._click(self._copy_local_api_token)))
@@ -285,6 +299,10 @@ class TrayHost:
         for idx, it in enumerate(defs or []):
             if not isinstance(it, dict):
                 continue
+            if it.get("separator") is True:
+                if out and out[-1] is not pystray.Menu.SEPARATOR:
+                    out.append(pystray.Menu.SEPARATOR)
+                continue
             label = str(it.get("label") or it.get("op") or it.get("url") or "?")
             kids = it.get("children")
             if isinstance(kids, list) and kids:
@@ -297,6 +315,8 @@ class TrayHost:
                     self._click(lambda _i=it: self._do_invoke(_i)),
                     default=(make_first_default and idx == 0),
                 ))
+        while out and out[-1] is pystray.Menu.SEPARATOR:
+            out.pop()
         return out
 
     def _fw_is_local(self):
@@ -468,6 +488,10 @@ class TrayHost:
     def _do_open_dashboard(self):
         self._open_url(self.fw_url + "/")
 
+    def _do_toggle_mute(self):
+        self.mute_toasts = not self.mute_toasts
+        self._refresh()
+
     def _do_clear(self):
         self.level = DEFAULT_LEVEL
         self.unread = 0
@@ -579,11 +603,15 @@ class TrayHost:
 
     # --- apply state to the live icon --------------------------------------
     def _refresh(self):
-        self._persist_state()         # record level/unread for restart restore
+        self._persist_state()         # record level/unread/mute_toasts for restart restore
         if self._icon is not None:
             try:
                 self._icon.icon = self._image()
-                self._icon.title = self.tooltip
+                self._icon.title = self.tooltip + (" [Muted]" if self.mute_toasts else "")
+                sig = (self.unread, self.mute_toasts)
+                if sig != self._last_menu_sig:
+                    self._last_menu_sig = sig
+                    self._icon.update_menu()
             except Exception:  # noqa: BLE001
                 pass
 
@@ -600,6 +628,9 @@ class TrayHost:
             if url:
                 self.pending_url = url
             self._refresh()
+            if self.mute_toasts:
+                return {"ok": True, "level": self.level, "unread": self.unread,
+                        "toast": False, "muted": True, "toast_err": ""}
             # Prefer a REAL Windows toast with buttons for actionable
             # notifications; fall back to pystray's (button-less, non-clickable)
             # balloon when windows-toasts isn't available. buttons/scenario come
@@ -611,17 +642,19 @@ class TrayHost:
             buttons = msg.get("buttons") if isinstance(msg.get("buttons"), list) else None
             scenario = str(msg.get("scenario") or "")
             tag = str(msg.get("tag") or "")
-            if url or code or buttons or scenario:
-                try:
-                    import _toast   # sibling module (host runs as a top-level script)
-                    if _toast.available():
-                        shown = _toast.show(title, body, url=url, code=code,
-                                            buttons=buttons, scenario=scenario,
-                                            fw_url=self.fw_url, tag=tag)
-                        if not shown:
-                            toast_err = "show returned False"
-                except Exception as _te:  # noqa: BLE001
-                    toast_err = repr(_te)
+            # Always prefer windows-toasts when available so every notification
+            # appears under the single "AI Pylon" Windows Action Center app
+            # identity instead of splitting between pystray ("Python") and toast.
+            try:
+                import _toast   # sibling module (host runs as a top-level script)
+                if _toast.available():
+                    shown = _toast.show(title, body, url=url, code=code,
+                                        buttons=buttons, scenario=scenario,
+                                        fw_url=self.fw_url, tag=tag)
+                    if not shown:
+                        toast_err = "show returned False"
+            except Exception as _te:  # noqa: BLE001
+                toast_err = repr(_te)
             if not shown:
                 try:
                     self._icon.notify(body, title)
@@ -652,28 +685,58 @@ class TrayHost:
                 return {"ok": False, "error": "items must be a list"}
             snapshot = copy.deepcopy([i for i in items
                 if isinstance(i, dict) and (i.get("op") or i.get("url") or i.get("children"))])
+            section = msg.get("section", "apps")
+            if section not in ("apps", "server"):
+                return {"ok": False, "error": "unknown menu section"}
+            attr = "_server_items" if section == "server" else "_dyn_items"
             with self._menu_lock:
-                if snapshot == self._dyn_items:
+                if snapshot == getattr(self, attr):
                     return {"ok": True, "items": len(snapshot), "unchanged": True}
-                previous = self._dyn_items
-                self._dyn_items = snapshot
+                previous = getattr(self, attr)
+                setattr(self, attr, snapshot)
                 try:
                     if self._icon is not None:
                         # The setter requests one UI-thread update. Calling
                         # update_menu again would rebuild the same menu twice.
                         self._icon.menu = self._menu()
                 except Exception as exc:
-                    self._dyn_items = previous
+                    setattr(self, attr, previous)
                     return {"ok": False, "error": str(exc)}
             return {"ok": True, "items": len(snapshot)}
         if cmd == "clear":
             self._do_clear()
             return {"ok": True}
+        if cmd == "open_local":
+            raw_p = str(msg.get("path") or "").strip()
+            act = str(msg.get("action") or "play").strip().lower()
+            if not raw_p or not os.path.exists(raw_p):
+                return {"ok": False, "error": "File not found: %s" % raw_p}
+            def _do_open_local():
+                try:
+                    _attach_default_desktop()
+                    if act == "folder":
+                        import subprocess
+                        safe_p = raw_p.replace('"', "")
+                        subprocess.Popen('explorer.exe /select,"%s"' % safe_p)
+                    else:
+                        os.startfile(raw_p)   # noqa: S606 — local file verified by avideo DB
+                except Exception:  # noqa: BLE001
+                    pass
+            threading.Thread(target=_do_open_local, name="tray-open-local", daemon=True).start()
+            return {"ok": True, "action": act, "path": raw_p}
+        if cmd == "mute":
+            if "muted" in msg:
+                self.mute_toasts = bool(msg["muted"])
+            else:
+                self.mute_toasts = not self.mute_toasts
+            self._refresh()
+            return {"ok": True, "mute_toasts": self.mute_toasts}
         if cmd == "status":
             pane = self._pane_proc
             return {"ok": True, "running": True, "level": self.level,
-                    "unread": self.unread, "tooltip": self.tooltip,
+                    "unread": self.unread, "mute_toasts": self.mute_toasts, "tooltip": self.tooltip,
                     "menu_items": len(self._dyn_items),
+                    "server_menu_items": len(self._server_items),
                     "menu_tracking": bool(getattr(self._icon, '_menu_tracking', False)),
                     "menu_paints": getattr(self._icon, '_menu_paints', 0),
                     "menu_renderer": getattr(self._icon, 'menu_renderer', 'native'),
@@ -700,17 +763,7 @@ class TrayHost:
                 f.write(str(port))
         except OSError:
             pass
-        while True:
-            try:
-                conn, _ = srv.accept()
-            except Exception:  # noqa: BLE001
-                return
-            # #13: handle MULTIPLE newline-delimited frames per connection so the
-            # controller can keep a persistent socket and a burst of toasts pays
-            # one connect, not one per message. We read frames until the client
-            # closes (recv returns b''). Single-threaded control channel: a
-            # second concurrent client simply queues at accept(), which is fine
-            # for this low-traffic icon channel.
+        def _handle(conn):
             try:
                 conn.settimeout(300)   # idle-close a stale persistent client
                 buf = b""
@@ -736,6 +789,13 @@ class TrayHost:
                     conn.close()
                 except Exception:  # noqa: BLE001
                     pass
+
+        while True:
+            try:
+                conn, _ = srv.accept()
+            except Exception:  # noqa: BLE001
+                return
+            threading.Thread(target=_handle, args=(conn,), name="tray-ctl-conn", daemon=True).start()
 
     def _self_populate_menu(self):
         """On (re)start, PULL the per-app menu from the framework so the context
@@ -771,7 +831,10 @@ class TrayHost:
                 raw = urllib.request.urlopen(req, timeout=8).read()
                 data = _json.loads(raw.decode("utf-8", "replace") or "{}")
                 items = data.get("assembled")
-                if isinstance(items, list) and items:
+                # the assembled menu always starts with Notifications: apps still loading give a list WITHOUT groups -
+                # keep asking (for about 5 minutes) until the app tree is in, or accept it as the server's answer
+                tree_in = isinstance(items, list) and any(isinstance(i, dict) and i.get("children") for i in items)
+                if isinstance(items, list) and items and (tree_in or attempt >= 30):
                     self.apply({"cmd": "set_menu", "items": items})
                     return
             except Exception:  # noqa: BLE001 — framework still warming; retry

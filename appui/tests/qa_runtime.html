@@ -11,6 +11,8 @@ window.APPUI_BASE = '/appui/';
 window.APPUI_MINIFY = new URLSearchParams(location.search).get('minify') !== '0';
 </script>
 <script src="/appui/loader.js"></script>
+<script src="/appui/tests/qa_node_behavior.js"></script>
+<script src="/appui/tests/qa_media_workflow.js"></script>
 <script>
 (async () => {
   const checks = [];
@@ -74,6 +76,17 @@ window.APPUI_MINIFY = new URLSearchParams(location.search).get('minify') !== '0'
     AppUIDialog.close(first);
     check('closing last modal restores page focus and inert values', document.activeElement === opener && !opener.inert && document.getElementById('already-inert').inert && !dynamic.inert);
     dynamic.remove();
+
+    const resizable=AppUIDialog.show({title:'Resizable',width:'400px',height:'300px',body:'Resize with the keyboard',buttons:Array.from({length:12},(_,i)=>({text:'Action '+i}))});
+    const resizeBox=resizable.querySelector('.ui-dialog-box'),resizeHandle=resizable.querySelector('[aria-label="Resize dialog"]');
+    const beforeResize=resizeBox.getBoundingClientRect();resizeHandle.focus();resizeHandle.dispatchEvent(new KeyboardEvent('keydown',{key:'ArrowRight',shiftKey:true,bubbles:true,cancelable:true}));resizeHandle.dispatchEvent(new KeyboardEvent('keydown',{key:'ArrowDown',bubbles:true,cancelable:true}));
+    check('dialogs resize by default with keyboard support',resizeBox.getBoundingClientRect().width>beforeResize.width&&resizeBox.getBoundingClientRect().height>beforeResize.height);
+    const footer=resizable.querySelector('.ui-dialog-footer');check('dialog actions wrap inside the available width',footer.scrollWidth<=footer.clientWidth+1);
+    for(let i=0;i<100;i++)resizeHandle.dispatchEvent(new KeyboardEvent('keydown',{key:'ArrowRight',shiftKey:true,bubbles:true,cancelable:true}));
+    check('dialog resizing stays inside the viewport',resizeBox.getBoundingClientRect().right<=innerWidth&&resizeBox.getBoundingClientRect().bottom<=innerHeight);
+    AppUIDialog.close(resizable);
+    const fixed=AppUIDialog.show({title:'Fixed',resizable:false});check('apps can explicitly disable dialog resizing',!fixed.querySelector('.ui-dialog-resize'));AppUIDialog.close(fixed);
+    const fixedAlias=AppUIDialog.show({title:'Fixed alias',fixedSize:true});check('fixed-size dialogs opt out of resize handles',!fixedAlias.querySelector('.ui-dialog-resize'));AppUIDialog.close(fixedAlias);
 
     const parent = AppUIDialog.show({title: 'Parent'});
     const child = AppUIDialog.show({title: 'Child', buttons: [], closable: false});
@@ -177,6 +190,15 @@ window.APPUI_MINIFY = new URLSearchParams(location.search).get('minify') !== '0'
     window.IntersectionObserver = observerClass;
     AppUIStorage.remove('qa.tree.restore');
     await AppUIAssets.load('contextMenu');
+    const modalBody=document.createElement('button');modalBody.textContent='Preview actions';
+    const menuModal=AppUIDialog.show({title:'Preview',body:modalBody,buttons:[]});modalBody.focus();
+    AppUIContextMenu.show({target:modalBody,x:20,y:20},[{label:'File action',action(){}}]);
+    const modalMenu=menuModal.querySelector('.ui-context-menu');modalMenu?.querySelector('button').focus();await next();
+    check('dialog context menus stay interactive inside the modal focus and inert boundary',modalMenu&&!modalMenu.closest('[inert]')&&document.activeElement===modalMenu.querySelector('button'));
+    document.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape',bubbles:true,cancelable:true}));
+    check('Escape dismisses the owned context menu before its dialog and restores focus',!menuModal.querySelector('.ui-context-menu')&&menuModal.isConnected&&document.activeElement===modalBody);
+    AppUIContextMenu.show({target:modalBody,x:20,y:20},[{label:'File action',action(){}}]);AppUIDialog.close(menuModal);
+    check('closing a dialog removes its owned context menu',!document.querySelector('.ui-context-menu'));
     const savedUrl = location.href;
     const routeHost = document.createElement('div'); document.body.append(routeHost);
     const routeOptions = {container: routeHost, id: 'qa-default-tree',
@@ -188,7 +210,7 @@ window.APPUI_MINIFY = new URLSearchParams(location.search).get('minify') !== '0'
     routeHost.querySelector('[data-path="opaque-leaf"]').click();
     const routedUrl = location.href;
     check('default tree selection writes an app/tree-scoped node route',
-      routedUrl.includes('qa-default-tree.node=opaque-leaf'));
+      new URL(routedUrl).searchParams.get(_AppUITreePolicy.urlKey('qa-default-tree','node'))==='opaque-leaf');
     const link = routeTree.nodeLink({path: 'opaque-leaf'});
     check('copy link includes ancestor keys for cold opaque-id trees', new URL(link).searchParams.toString().includes('parents'));
     routeHost.querySelector('[data-path="opaque-leaf"]').dispatchEvent(new MouseEvent('contextmenu', {bubbles: true, clientX: 20, clientY: 20}));
@@ -206,13 +228,15 @@ window.APPUI_MINIFY = new URLSearchParams(location.search).get('minify') !== '0'
     otherTree.setRoots([{path: '__root0', name: 'Other root', hasChildren: false}]);
     otherHost.querySelector('.tree-row').click();
     check('two trees with identical synthetic root keys keep separate routes',
-      location.href.includes('qa-default-tree.node=opaque-leaf') && location.href.includes('qa-other-tree.node=__root0'));
+      new URL(location.href).searchParams.get(_AppUITreePolicy.urlKey('qa-default-tree','node'))==='opaque-leaf' && new URL(location.href).searchParams.get(_AppUITreePolicy.urlKey('qa-other-tree','node'))==='__root0');
     check('custom menu modes share merge/replace/exclusive policy',
       _AppUITreePolicy.merge([1], [2], 'replace').length === 1 &&
       _AppUITreePolicy.merge([1], Object.assign([2], {exclusive: true}))[0] === 2 &&
       _AppUITreePolicy.merge([1], [2]).length === 3);
     otherTree.destroy(); otherHost.remove(); routeTree.destroy(); routeHost.remove();
     history.replaceState(history.state, '', savedUrl);
+    await runNodeBehaviorChecks(check,until,next);
+    await runMediaWorkflowChecks(check,until,next);
     const bigHost = document.createElement('div'); bigHost.style.cssText = 'height:240px;overflow:auto'; document.body.append(bigHost);
     const bigTree = AppUITree.create({container: bigHost, route: false, virtualLevels: true});
     const bigNodes = Array.from({length:50000},(_,i)=>({path:'big/'+i,name:i===49999?'needle':'row '+i,hasChildren:false}));
@@ -237,6 +261,32 @@ window.APPUI_MINIFY = new URLSearchParams(location.search).get('minify') !== '0'
     check('replacing children prunes obsolete model nodes',pruneTree.diagnostics().nodes===2);
     pruneTree.removeNode('child49');check('removal prunes the model index',pruneTree.diagnostics().nodes===1);
     pruneTree.destroy();pruneHost.remove();
+    // the filter finds rows that only onExpand delivered (framework/appui #10): two lazy levels, drawn inline
+    const lazyHost=document.createElement('div');document.body.append(lazyHost);
+    let lazyCalls=0;
+    const lazyTree=AppUITree.create({container:lazyHost,route:false,onExpand:(n,cb)=>{lazyCalls++;
+      setTimeout(()=>cb(n.path==='prov'?[{path:'prov:a',name:'Host A',hasChildren:true},{path:'prov:b',name:'Host B',hasChildren:true}]
+        :n.path==='prov:a'?[{path:'a/x',name:'alpha notes',hasChildren:false},{path:'a/y',name:'findings',hasChildren:false}]
+        :[{path:'b/z',name:'other',hasChildren:false}]),10);}});
+    lazyTree.setRoots([{path:'prov',name:'Provider'}]);
+    lazyHost.querySelector('[data-path="prov"]').click();
+    await until(()=>lazyHost.querySelector('[data-path="prov:a"]'));
+    lazyHost.querySelector('[data-path="prov:a"]').click();
+    await until(()=>lazyHost.querySelector('[data-path="a/y"]'));
+    lazyHost.querySelector('[data-path="prov"]').click();            // collapsed again: the rows are gone from the DOM
+    await until(()=>!lazyHost.querySelector('[data-path="a/y"]'));
+    const callsBefore=lazyCalls;
+    await lazyTree.setFilter('findings');
+    await until(()=>lazyHost.querySelector('[data-path="a/y"]'));
+    check('the filter finds a row loaded lazily two levels down',!!lazyHost.querySelector('[data-path="a/y"]')
+      &&!lazyHost.querySelector('[data-path="a/x"]')&&!lazyHost.querySelector('[data-path="prov:b"]'));
+    check('a lazy filter match is drawn inline without asking onExpand again',lazyCalls===callsBefore);
+    await lazyTree.setFilter('');
+    await until(()=>lazyHost.querySelector('[data-path="a/x"]')&&lazyHost.querySelector('[data-path="prov:b"]'));
+    check('clearing the filter brings the full lazy tree back',!!lazyHost.querySelector('[data-path="a/x"]')&&!!lazyHost.querySelector('[data-path="prov:b"]'));
+    lazyTree.setRoots([{path:'prov',name:'Provider'}]);await lazyTree.setFilter('findings');
+    check('new roots drop what was loaded under the old ones',!lazyHost.querySelector('[data-path="a/y"]'));
+    lazyTree.destroy();lazyHost.remove();
     const staleHost=document.createElement('div');document.body.append(staleHost);
     let releaseRoute;
     const staleId=_AppUITreePolicy.namespace('qa-stale');
@@ -423,6 +473,89 @@ window.APPUI_MINIFY = new URLSearchParams(location.search).get('minify') !== '0'
     bar.destroy();
     check('overflow bar: destroy restores every item', Array.from(obBar.children).filter(c => !c.hasAttribute('data-aob')).every(c => c.style.display !== 'none'));
     window.removeEventListener('error', obOnError); obWrap.remove();
+
+    // DataTable built while HIDDEN (display:none, a background iframe): its unsized flex columns are sized per row by content, so it must
+    // fit them once it is laid out - every row, not only the first, must line up with the header after it is shown.
+    await AppUIAssets.load('dataTable');
+    const dtCss = document.createElement('style');   // the production row/cell rules (shell/styles.css; this page loads no CSS)
+    dtCss.textContent = '#dt-hidden .appui-dt-row{display:flex;min-width:max-content}#dt-hidden .appui-dt-cell{padding:4px 8px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}';
+    document.head.appendChild(dtCss);
+    const dtHost = document.createElement('div');
+    dtHost.id = 'dt-hidden';
+    dtHost.style.cssText = 'width:700px;display:none';
+    document.body.appendChild(dtHost);
+    const dtRows = [{id: 1, a: 'x', b: 'a much longer piece of text than the header '.repeat(3), c: 1},
+                    {id: 2, a: 'yes', b: 'short', c: 22}, {id: 3, a: 'mid size text', b: 'medium text here', c: 333}];
+    const dt = AppUIDataTable.create({container: dtHost, items: dtRows, getId: r => r.id, maxRows: 10,
+      columns: [{id: 'a', label: 'a', sortable: true}, {id: 'b', label: 'b', sortable: true}, {id: 'c', label: 'c', sortable: true}]});
+    await frame(); await frame();
+    dtHost.style.display = '';
+    for (let i = 0; i < 10; i++) await frame();
+    const dtLefts = row => [...row.querySelectorAll('.appui-dt-cell')].map(c => Math.round(c.getBoundingClientRect().left));
+    const dtAll = [...dtHost.querySelectorAll('.appui-dt-row')];
+    const dtHead = dtLefts(dtAll[0]);
+    check('data table: built hidden, every row lines up with the header once shown',
+      dtAll.length === 4 && dtAll.slice(1).every(r => dtLefts(r).every((x, i) => Math.abs(x - dtHead[i]) <= 2)));
+    dt.destroy(); dtHost.remove(); dtCss.remove();
+    // AppUIAddressPreview + AppUIPreviewers: ONE rule set for what an address shows (link stub -> target, folder, binary, text in ranges)
+    await AppUIAssets.load('addressPreview');
+    const realFetch = window.fetch; let previewerFetches = 0;
+    window.fetch = (url, o) => String(url).indexOf('/v1/previewers') >= 0
+      ? (previewerFetches++, Promise.resolve({ok: true, json: () => Promise.resolve({ok: true, previewers: [
+          {app_id: 'x/csv', ext: ['.csv'], url: '/apps/x/csv/preview.htm', label: 'CSV', priority: 0},
+          {app_id: 'x/vid', ext: ['.mp4'], url: '/apps/x/vid/', label: 'Video', priority: -1}]})}))
+      : realFetch(url, o);
+    const FILES = {'vfs://t/a.txt': 'x'.repeat(600), 'vfs://t/b.bin': '\u0000\u0001\u0002' + 'y'.repeat(50), 'vfs://t/c.mp4': '\u0000\u0001',
+      'vfs://t/r.md': '# Title\n\nhello **bold** <img src=x onerror=alert(1)>', 'vfs://t/d.json': '{\"a\":1,\"b\":[1,2]}', 'vfs://t/bad.json': '{nope'};
+    const apiCalls = [];
+    const fakeApi = async (app, op, a) => {
+      apiCalls.push(op + ':' + (a.offset == null ? '' : a.offset));
+      if (op === 'stat') return a.url === 'vfs://t/dir' ? {ok: true, is_dir: true} : {ok: true, is_dir: false, size: (FILES[a.url] || '').length};
+      if (op === 'read_bytes') {
+        const raw = FILES[a.url] || '', part = raw.slice(a.offset || 0, (a.offset || 0) + a.max_bytes);
+        return {ok: true, b64: btoa(part), bytes: part.length, offset: a.offset || 0, size: raw.length};
+      }
+      return {ok: false, error: 'unexpected ' + op};
+    };
+    const apHost = document.createElement('div'); document.body.append(apHost);
+    let folders = 0;
+    const ap = AppUIAddressPreview.create({container: apHost, textStep: 256, api: fakeApi, onFolder: () => folders++});
+    await ap.show('vfs://t/a.txt');
+    check('address preview: text is read in ranges (256 of 600 bytes, a Load-next button)',
+      apHost.querySelector('pre').textContent.length === 256 && [...apHost.querySelectorAll('button')].some(b => /Load the next/.test(b.textContent)));
+    [...apHost.querySelectorAll('button')].find(b => /Load the next/.test(b.textContent)).click();
+    for (let i = 0; i < 20 && apHost.querySelector('pre').textContent.length < 512; i++) await new Promise(r => setTimeout(r, 20));
+    check('address preview: the next range continues at the right offset', apHost.querySelector('pre').textContent.length === 512 && apiCalls.includes('read_bytes:256'));
+    await ap.show('vfs://t/b.bin');
+    check('address preview: a file with control bytes is not dumped as text', /binary file/i.test(apHost.textContent) && !apHost.querySelector('pre'));
+    await ap.show('vfs://t/c.mp4');
+    const vidFrame = apHost.querySelector('iframe');
+    check('address preview: a binary file opens in its ALTERNATIVE (priority < 0) viewer, embedded',
+      vidFrame && vidFrame.getAttribute('src').indexOf('/apps/x/vid/?src=vfs%3A%2F%2Ft%2Fc.mp4&embed=1') === 0);
+    await ap.show('vfs://t/r.md');
+    check('address preview: markdown of a file read whole is rendered (heading, bold, raw html NOT live) with a Raw switch',
+      !!apHost.querySelector('h1') && !!apHost.querySelector('strong') && !apHost.querySelector('img') && [...apHost.querySelectorAll('button')].some(b => b.textContent === 'Raw'));
+    [...apHost.querySelectorAll('button')].find(b => b.textContent === 'Raw').click();
+    check('address preview: Raw shows the markdown source', apHost.querySelector('pre').style.display !== 'none' && /\*\*bold\*\*/.test(apHost.querySelector('pre').textContent));
+    await ap.show('vfs://t/d.json');
+    check('address preview: json is formatted, Raw gives the original text', /\n  \"a\": 1/.test(apHost.querySelector('pre').textContent) &&
+      (([...apHost.querySelectorAll('button')].find(b => b.textContent === 'Raw').click(), apHost.querySelector('pre').textContent) === '{\"a\":1,\"b\":[1,2]}'));
+    await ap.show('vfs://t/bad.json');
+    check('address preview: json that does not parse stays plain text (no switch)', apHost.querySelector('pre').textContent === '{nope' && ![...apHost.querySelectorAll('button')].some(b => b.textContent === 'Raw'));
+    await ap.show('vfs://t/dir');
+    check('address preview: a folder is the host\'s to browse (onFolder)', folders === 1 && /folder/i.test(apHost.textContent));
+    check('address preview: the previewer list is fetched once for the page', previewerFetches === 1);
+    ap.destroy(); apHost.remove(); window.fetch = realFetch;
+    // visExplorer compact: no provider bar, no breadcrumb (a preview inside a page that already shows the path)
+    await AppUIAssets.load('visExplorer');
+    const vxHost2 = document.createElement('div'); document.body.append(vxHost2);
+    const vxApi = async (op, a) => op === 'providers' ? {ok: true, providers: [{name: 'f', root: 'vis://f://'}]}
+      : {ok: true, uri: a.uri, title: 'Leaf', kind: 'file', path: 'x', ancestors: [{uri: 'vis://f://', title: 'F', path: ''}], children: []};
+    const vxc = AppUIVisExplorer.create({container: vxHost2, compact: true, route: false, providers: false, uri: 'vis://f://x', api: vxApi});
+    for (let i = 0; i < 40 && !vxHost2.querySelector('.vx-head'); i++) await new Promise(r => setTimeout(r, 25));
+    check('visExplorer compact: the breadcrumb and the provider bar are not shown, the node is',
+      vxHost2.querySelector('.vx').classList.contains('vx-compact') && getComputedStyle(vxHost2.querySelector('.vx-crumbs')).display === 'none' && !!vxHost2.querySelector('.vx-head'));
+    vxc.destroy(); vxHost2.remove();
     check('bundle execution produced no script errors', !window.__runtimeErrors.length);
     window.__runtimeTiming = {coreMs, allMs: performance.now() - start,treeSelectMs:window.__treeSelectMs,treeFilterMs:window.__treeFilterMs};
   } catch (error) {

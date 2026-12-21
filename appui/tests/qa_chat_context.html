@@ -1,0 +1,106 @@
+<!DOCTYPE html>
+<html lang="en">
+<head><meta charset="UTF-8"><title>appui chat context-dialog QA</title></head>
+<body>
+<!-- Hermetic QA for the chat's context dialog (CHAT_TEAMS #3, framework/appui #37): a fake ai/llm_server SSE stream
+     (delta, context, done) runs through the REAL chat-stream.js (systemLlm transport) into the REAL
+     chat-stream-view.js; the 'context' frame renders the inline Compact / New chat / Continue row, a click POSTs
+     {ask_id, choice} to /chat/answer. fetch is faked; no backend. Driver: pylon-server/tools/test_chat_context_qa.py -->
+<div id="messages" style="width:480px"></div>
+<script src="../src/runtime/stream-events.js" onerror="window.__APP_LOAD_ERR=1"></script>
+<script src="../ui/content/chat-stream.js" onerror="window.__APP_LOAD_ERR=1"></script>
+<script src="../ui/content/chat-stream-view.js" onerror="window.__APP_LOAD_ERR=1"></script>
+<script>
+(function () {
+  // minimal stand-ins for the shared helpers the view calls (the real ones need the whole runtime)
+  window.AppUICore = window.AppUICore || {
+    renderMarkdown: t => '<p>' + String(t || '').replace(/[&<>]/g, c => ({'&': '&amp;', '<': '&lt;', '>': '&gt;'}[c])) + '</p>',
+    escHtml: t => String(t || ''), smartScroll: () => {}, markToolDone: () => {},
+  };
+  window.AppUIChatUI = window.AppUIChatUI || {attachApplyButtons: () => {}, attachCopyButtons: () => {}};
+
+  const posts = [];
+  let answerReply = {ok: true, choice: 'compact', result: {ok: true, context_pct: null}};
+  const realFetch = window.fetch;
+  window.fetch = async (url, init) => {
+    url = String(url);
+    if (url.endsWith('/chat/stream')) {
+      const frames = 'event: delta\ndata: {"text": "The answer"}\n\n'
+        + 'event: context\ndata: {"ask_id": "ask1", "percent": 83, "options": ["compact", "new", "continue"]}\n\n'
+        + 'event: done\ndata: {"content": "The answer", "context_pct": 83.4}\n\n';
+      return new Response(new Blob([frames]).stream(), {headers: {'content-type': 'text/event-stream'}});
+    }
+    if (url.endsWith('/chat/answer')) {
+      posts.push({url, body: JSON.parse(init.body)});
+      return new Response(JSON.stringify(answerReply), {headers: {'content-type': 'application/json'}});
+    }
+    return realFetch(url, init);
+  };
+
+  function ready() {
+    return !!(window.AppUIChatStream && window._AppUIChatStreamView && window.AppUIStreamEvents);
+  }
+
+  // one turn the way chat.js runs it: stream -> view callbacks -> renderFinal; returns the bubble
+  async function turn(opts) {
+    const host = document.getElementById('messages');
+    const bubble = document.createElement('div');
+    bubble.className = 'bubble';
+    bubble.textContent = '\u23f3 ...';
+    host.appendChild(bubble);
+    const timers = new Set();
+    const chatOpts = Object.assign({llmUrl: '/x', confirmUrl: () => '/x/chat/confirm'}, opts || {});
+    const view = _AppUIChatStreamView.create({opts: chatOpts, current: () => true, thinkingEl: bubble,
+      getMessages: () => host, timers, onReply: () => {}});
+    let contextFrame = null;
+    const res = await AppUIChatStream.streamResponse(Object.assign({}, view.callbacks, {
+      llmUrl: '/x', reqBody: {messages: [{role: 'user', content: 'hi'}], backend: 'kiro', pool: 'p1'},
+      transport: AppUIChatStream.transports.systemLlm('/x'),
+      onContext: d => { contextFrame = d; view.renderContext(d, chatOpts); },
+      onDone: () => {}, onError: () => {},
+    }));
+    view.clearPending();
+    view.renderFinal(res.reply);
+    return {bubble, contextFrame};
+  }
+
+  async function run() {
+    const out = {};
+    let newChats = 0;
+    // 1. the row renders under the answer; Compact posts the choice and shows the result
+    const t1 = await turn({onNewChat: () => { newChats++; }});
+    const row = t1.bubble.querySelector('.ai-chat-context');
+    out.frame = t1.contextFrame;
+    out.rowShown = !!row;
+    out.rowText = row ? row.querySelector('.ai-chat-context-head').textContent : '';
+    out.buttons = row ? Array.from(row.querySelectorAll('button')).map(b => b.textContent) : [];
+    out.prose = Array.from(t1.bubble.querySelectorAll('.ai-chat-prose')).map(p => p.textContent);
+    out.rowAfterAnswer = !!row && !!t1.bubble.querySelector('.ai-chat-prose')
+      && (t1.bubble.querySelector('.ai-chat-prose').compareDocumentPosition(row) & Node.DOCUMENT_POSITION_FOLLOWING) !== 0;
+    row.querySelector('button[data-choice="compact"]').click();
+    await new Promise(r => setTimeout(r, 300));
+    out.compactPost = posts[0] || null;
+    out.compactStatus = row.querySelector('.ai-chat-context-status').textContent;
+    out.compactDisabled = Array.from(row.querySelectorAll('button')).every(b => b.disabled);
+    out.compactAnswered = row.getAttribute('data-answered') + '/' + row.getAttribute('data-ok');
+    // 2. New chat posts 'new' and asks the surface for a new chat
+    const t2 = await turn({onNewChat: () => { newChats++; }});
+    t2.bubble.querySelector('.ai-chat-context button[data-choice="new"]').click();
+    await new Promise(r => setTimeout(r, 300));
+    out.newPost = posts[1] || null;
+    out.newChats = newChats;
+    // 3. a failed compact says so
+    answerReply = {ok: false, choice: 'compact', result: {ok: false, error: 'kiro compact: no completion in 180 s'}};
+    const t3 = await turn({answerUrl: '/y/chat/answer'});
+    t3.bubble.querySelector('.ai-chat-context button[data-choice="compact"]').click();
+    await new Promise(r => setTimeout(r, 300));
+    out.failUrl = (posts[2] || {}).url;
+    out.failStatus = t3.bubble.querySelector('.ai-chat-context-status').textContent;
+    return out;
+  }
+
+  window.__qa = {ready: ready, appLoadErr: () => !!window.__APP_LOAD_ERR, run: run};
+})();
+</script>
+</body>
+</html>

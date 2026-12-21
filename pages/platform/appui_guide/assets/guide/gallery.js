@@ -12,7 +12,7 @@ function loadAll(names) {
 
 function card(it, owner) {
   var c = el("div", { class: "g-card", "data-global": it.global });
-  var meta = [it.global, it.folder ? "src/" + it.folder : "src", it.bundle ? "bundle: " + it.bundle : "no bundle (portable/core)"];
+  var meta = [it.global, it.folder || ".", it.bundle ? "bundle: " + it.bundle : "no bundle (portable/core)"];
   if (it.deps && it.deps.length) meta.push("deps: " + it.deps.join(", "));
   c.appendChild(el("h3", null, esc(it.name) + ' <span class="g-bundle">' + esc(meta.join(" · ")) + "</span>"));
   var blurb = el("div", { class: "g-blurb" }, esc(it.description || "(no header description in " + it.file + ")"));
@@ -63,7 +63,7 @@ function renderGallery(host) {
   host.innerHTML = "";
   var wrap = el("div", { class: "g-wrap" });
   sectionHead(wrap, "🧩 Component gallery",
-    "Every AppUI component the framework defines, grouped by its folder under <code>framework/appui/src</code>. Descriptions come from each file's header comment; a live demo appears when the component keeps a <code>&lt;name&gt;.demo.js</code> next to its source (<code>AppUIDemos.register</code>).",
+    "Every AppUI component the framework defines, grouped by its folder under <code>appui</code>. Descriptions come from each file's header comment; a live demo appears when the component keeps a <code>&lt;name&gt;.demo.js</code> next to its source (<code>AppUIDemos.register</code>).",
     "catalog", function () { renderGallery(host); });
   var bar = el("div", { class: "g-row" });
   var filter = el("input", { placeholder: "🔍 filter by name, folder, bundle or text…", class: "g-filter" });
@@ -120,7 +120,7 @@ function renderGallery(host) {
           return c;
         });
       }
-      var label = "📁 src/" + (f.folder || ".");
+      var label = "📁 " + (f.folder || ".");
       var disc = null;
       if (window.AppUIDisclosure) {
         disc = window.AppUIDisclosure.bind({ trigger: head, panel: body, expanded: false });

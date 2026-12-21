@@ -10,16 +10,23 @@ function esc(s) { return String(s == null ? "" : s).replace(/[&<>"]/g, function 
 var log = (window.AppUILogger && AppUILogger.create) ? AppUILogger.create(APP) : console;
 
 function op(name, body) {
-  if (window.AppUIApi && AppUIApi.operation) return AppUIApi.operation(APP, name, body || {});
-  return fetch("/v1/apps/" + APP + "/" + name, {method: "POST", headers: {"Content-Type": "application/json"},
-    body: JSON.stringify(body || {})}).then(function (r) { return r.json(); });
+  var p = (window.AppUIApi && AppUIApi.operation) ? AppUIApi.operation(APP, name, body || {})
+    : fetch("/v1/apps/" + APP + "/" + name, {method: "POST", headers: {"Content-Type": "application/json"},
+        body: JSON.stringify(body || {})}).then(function (r) { return r.json(); });
+  return p.then(function (r) { noteRoute(r); return r; });
 }
 
-var S = {root: null, app: null, runs: [], sel: null, busy: false, imgCache: {}, slideImgs: {}, slideImgsLoading: {}};
+// a frontend (AppForge) may run this app on a backend host (providers/pylon remote_apps): its replies say
+// routed_to - the runs and their files are THERE, so files come through the routed run_file op, never the local mount
+function noteRoute(r) { if (r && typeof r === "object" && r.routed_to) S.routed = String(r.routed_to); }
+function onHost() { return S.routed ? " (on " + S.routed + ")" : ""; }
+
+var S = {root: null, app: null, runs: [], sel: null, busy: false, imgCache: {}, slideImgs: {}, slideImgsLoading: {}, routed: null};
 var reviewBars = [];
 
 function mountReviews(name, r, host) {
   reviewBars.forEach(function (bar) { bar.destroy(); }); reviewBars = [];
+  if (S.anonymous) return;                    // reviewing writes: signed-in users only
   host.querySelectorAll('[data-review]').forEach(function (el) {
     var x = (r.diagrams || [])[Number(el.getAttribute('data-review'))];
     if (!x) return;
@@ -69,7 +76,10 @@ function options() {
 
 // ---------------------------------------------------------------- capabilities
 function showStatus() {
-  op("status", {}).then(function (r) {
+  op("status", {}).then(renderStatus);
+}
+
+function renderStatus(r) {
     if (!r || !r.ok) return;
     var su = r.detectors.surya || {}, lo = r.renderers.libreoffice || {}, sd = r.renderers.sysdoc || {}, office = r.renderers.office || {};
     var suOk = (su.python_exists || su.in_process) && !!su.llama_server;
@@ -82,6 +92,78 @@ function showStatus() {
       '<span><b>libreoffice</b> <span class="' + (lo.available ? "on" : "off") + '">' + (lo.available ? "ready" : "not installed") + '</span></span>';
     var opt = $("#pd-detector").querySelector('option[value="surya"]');
     if (opt) { opt.disabled = !suOk; opt.textContent = "surya (layout model" + (suOk ? ", slow on CPU)" : " - not configured)"); }
+    if (!suOk) {
+      var b = document.createElement("button");
+      b.className = "pd-btn"; b.id = "pd-surya-install"; b.textContent = "Install Surya…";
+      b.title = "Create a Surya venv on the host this app runs on and configure the app to use it";
+      b.addEventListener("click", function () { installSuryaDialog(su); });
+      $("#pd-caps").appendChild(b);
+    }
+}
+
+// ---------------------------------------------------------------- install Surya (dialog -> work_runner job)
+function installSuryaDialog(su) {
+  var run = function () {
+    op("surya_install", {}).then(function (plan) {            // no confirm: the plan only
+      if (!plan || !plan.ok) return note((plan && (plan.error || plan._error)) || "could not plan the install", true);
+      var p = plan.plan || {};
+      var res = "Disk free where the venv goes: " + (p.free_gb == null ? "unknown" : p.free_gb + " GB") +
+        " (needs " + p.min_free_gb + " GB)" + (p.mem_available_gb == null ? "" : "; memory available: " + p.mem_available_gb + " GB") + ".";
+      if (plan.blocked) {
+        AppUIDialog.show({title: "Install Surya", width: "520px", buttons: [{text: "Close", primary: true}],
+          body: "<p>Not started: " + esc(plan.blocked) + "</p><p class='pd-note'>" + esc(res) + "</p>"});
+        return;
+      }
+      AppUIDialog.form({
+        title: "Install Surya",
+        note: "Runs on the host this app runs on, as a background job (several minutes). " +
+          "Creates a venv at " + p.venv_dir + ", installs " + (p.torch_index_url ? "CPU-only torch, then " : "") +
+          p.package + " into it, then saves surya_python in this host's config. " + res +
+          (su && su.llama_server ? "" :
+          " Surya on CPU also needs llama.cpp's llama-server: none was found, give its path if it is installed."),
+        fields: [
+          {name: "llama_server", type: "text", label: "llama-server path (optional)", placeholder: "/usr/local/bin/llama-server"},
+          {name: "index_url", type: "text", label: "pip index url (optional, for mirrored / offline hosts)", placeholder: "https://…/simple"},
+          {name: "torch_index_url", type: "text", label: "torch wheel index (blank: " + (p.torch_index_url || "pip default") + ")", placeholder: p.torch_index_url || ""},
+          {name: "venv_dir", type: "text", label: "venv folder (optional)", placeholder: p.venv_dir}
+        ],
+        onSubmit: function (v) {
+          var args = {confirm: true};
+          ["llama_server", "index_url", "torch_index_url", "venv_dir"].forEach(function (k) { if ((v[k] || "").trim()) args[k] = v[k].trim(); });
+          runInstall(args);
+        }
+      });
+    }).catch(function (e) { note(String(e.message || e), true); });
+  };
+  if (window.AppUIDialog && AppUIDialog.form) run(); else AppUIAssets.load("foundation").then(run);
+}
+
+function runInstall(args) {
+  var wr = function (name, body) { return AppUIApi.operation("platform/work_runner", name, body); };
+  AppUIDialog.job({
+    title: "Install Surya", history: true, pollInterval: 3000,
+    submit: function () {
+      return op("surya_install", args).then(function (r) {
+        if (!r || !r.ok || !r.job_id) throw new Error((r && (r.error || r._error)) || "could not start the install");
+        return r.job_id;
+      });
+    },
+    getJob: function (id) {
+      return wr("get", {job_id: id}).then(function (r) {
+        if (r && r.job) return r.job;
+        // the host lost the job (restarted / wiped) or the runner is gone: stop with a clear state, not "undefined"
+        return {status: "error", error: (r && (r.error || r._error)) ||
+          "the host no longer knows this job (it may have restarted)"};
+      });
+    },
+    cancelJob: function (id) { return wr("cancel", {job_id: id, confirm: true}); },
+    resultText: function (rec) {
+      var r = rec.op_result || {};
+      if (!r.ok) return null;
+      return r.llama_server ? "Surya is installed and configured." :
+        "Surya is installed, but no llama-server was found: set its path and run the install again.";
+    },
+    onComplete: function () { showStatus(); }
   });
 }
 
@@ -153,7 +235,7 @@ function runFolder() {                           // 2) the batch, as one backgro
     ? AppUIApi.runJob(APP, "process_folder", args, {timeout: 6 * 3600, isolate: true,
         label: "pptx_diagrams folder " + (args.url || args.from_path),
         onProgress: function (p) {
-          note("processing folder… " + (p && p.fraction != null ? Math.round(100 * p.fraction) + "% · " : "") +
+          note("processing folder" + onHost() + "… " + (p && p.fraction != null ? Math.round(100 * p.fraction) + "% · " : "") +
                (p && p.detail ? p.detail + " · " : "") + Math.round((Date.now() - t0) / 1000) + " s");
         }})
     : op("process_folder", args);
@@ -214,32 +296,225 @@ function process() {
   var args = Object.assign({}, src, o, {confirm: true, background: false});
   var t0 = Date.now();
   setBusy(true); note("processing… 0 s");
-  var run = (window.AppUIApi && AppUIApi.runJob)
-    ? AppUIApi.runJob(APP, "process", args, {timeout: o.detector === "surya" ? 6 * 3600 : 3600, isolate: true,
+  var run = appJob("process", args, {timeout: o.detector === "surya" ? 6 * 3600 : 3600, isolate: true,
         label: "pptx_diagrams " + (src.url || src.from_path),
         onProgress: function (p) {
           var secs = Math.round((Date.now() - t0) / 1000);
-          note("processing" + (o.detector === "surya" ? " with Surya" : "") + "… " +
+          note("processing" + (o.detector === "surya" ? " with Surya" : "") + onHost() + "… " +
                (p && p.fraction != null ? Math.round(100 * p.fraction) + "% · " : "") + secs + " s");
-        }})
-    : op("process", args);
+        }});
   run.then(function (r) {
     setBusy(false);
     if (!r || !r.ok) return note((r && (r.error || r._error)) || "process failed", true);
     var ws = r.workspace && r.workspace.ok ? " · written to " + r.workspace.folder : "";
     note((r.skipped === true ? 'Unchanged deck: reused outputs. ' : '') + r.transformed + " diagram(s) transformed, " + r.review_required + " for review" + ws);
-    loadRuns(r.run);
+    if (S.anonymous) { loadSharedDecks(); if (r.run) openRun(r.run); } else loadRuns(r.run);
   }).catch(function (e) { setBusy(false); note(String(e.message || e), true); });
+}
+
+// A long op as a job: signed in, AppUIApi.runJob (platform/work_runner); without sign-in the op queues its own job
+// (background) and the page follows it through this app's job_status - work_runner itself needs a sign-in.
+function appJob(name, args, opts) {
+  if (!S.anonymous && window.AppUIApi && AppUIApi.runJob) return AppUIApi.runJob(APP, name, args, opts);
+  if (!S.anonymous) return op(name, args);
+  var t0 = Date.now(), limit = 1000 * ((opts && opts.timeout) || 3600);
+  return op(name, Object.assign({}, args, {background: true})).then(function (r) {
+    if (!r || !r.ok || !r.job_id) return r;
+    return new Promise(function (resolve) {
+      (function poll() {
+        op("job_status", {job_id: r.job_id}).then(function (s) {
+          var j = (s && s.job) || {};
+          if (s && s.ok && ["pending", "claimed", "running"].indexOf(j.status) >= 0 && Date.now() - t0 < limit) {
+            try { if (opts && opts.onProgress) opts.onProgress(j.progress || null, j); } catch (e) { /* page hook */ }
+            return setTimeout(poll, 3000);
+          }
+          if (!s || !s.ok) return resolve(s);
+          resolve(j.op_result && typeof j.op_result === "object" ? j.op_result
+                  : {ok: j.status === "done", error: j.error || "job " + j.status});
+        }, function (e) { resolve({ok: false, error: String((e && e.message) || e)}); });
+      })();
+    });
+  });
+}
+
+// ---------------------------------------------------------------- URL route (deep link, refresh, back / forward)
+// The open view is in the address bar: ?file=<the deck's path or vfs url>&run=<run>&slide=<n>. AppUIRouter with
+// short aliases (as the shared file explorer); a sidebar click pushes a history entry, opening a URL restores the view.
+var ROUTE = {router: null, applying: false, started: false};
+
+function router() {
+  if (ROUTE.router || !window.AppUIRouter || !AppUIRouter.create) return ROUTE.router;
+  try { ["file", "run", "slide"].forEach(function (k) { AppUIRouter.alias(APP, k, k); }); } catch (e) { /* aliases optional */ }
+  try {                                       // old links: the Layers sidebar's tab (one layer here, never routed now)
+    var u = new URL(location.href), drop = [];
+    u.searchParams.forEach(function (v, k) { if (/^layers:.+\.layer$/.test(k)) drop.push(k); });
+    if (drop.length) { drop.forEach(function (k) { u.searchParams.delete(k); }); history.replaceState(history.state, "", u); }
+  } catch (e) { /* best effort */ }
+  ROUTE.router = AppUIRouter.create(APP, function () { applyRoute(); });     // back / forward
+  return ROUTE.router;
+}
+
+function runRow(name) { return S.runs.filter(function (x) { return x.run === name; })[0] || null; }
+
+function routeTo(name, slide) {               // the view on screen -> the URL (one history entry per change)
+  var rt = router();
+  if (!rt) return;
+  var row = runRow(name) || {};
+  var file = row.source || row.input || "";
+  // run= only when it is NOT the deck's newest run (?file= alone opens that one)
+  var newest = S.runs.filter(function (x) { return (x.source || x.input) === file; })[0];
+  var want = {file: file, run: newest && newest.run === name ? "" : name || "", slide: slide ? String(slide) : ""};
+  var same = ["file", "run", "slide"].every(function (k) { return (rt.get(k) || "") === want[k]; });
+  if (same) return;
+  var first = !ROUTE.applying;                 // a view restored FROM the URL only normalizes it (no new history entry)
+  ["file", "run", "slide"].forEach(function (k) {
+    rt.set(k, want[k], {replace: !first, silent: true});      // the first write pushes, the rest join that entry
+    first = false;
+  });
+}
+
+function applyRoute(prefetched) {             // the URL -> the view (page load, back / forward)
+  var rt = router();
+  if (!rt || !S.runs.length) return;
+  var run = rt.get("run") || "", file = rt.get("file") || "", slide = parseInt(rt.get("slide") || "", 10) || 0;
+  var row = run ? runRow(run) : null;
+  if (!row && file) {                         // a deck path without a (known) run: its newest run
+    row = S.runs.filter(function (x) {
+      return x.source === file || x.input === file || (x.source && file && x.source.split("/").pop() === file.split("/").pop());
+    })[0] || null;
+  }
+  if (!row) {
+    if (file) { $("#pd-src").value = file; note("no run of " + file + " here yet - Inspect or Process it"); }
+    return;
+  }
+  ROUTE.applying = true;
+  try { openRun(row.run, slide, prefetched && prefetched.name === row.run ? prefetched.reply : null); }
+  finally { ROUTE.applying = false; }
 }
 
 // ---------------------------------------------------------------- runs
 function loadRuns(select) {
-  return op("runs", {limit: 200}).then(function (r) {
+  return op("runs", {limit: 200}).then(function (r) { applyRuns(r, select); });
+}
+
+function applyRuns(r, select, prefetched) {   // prefetched: {name, reply} of the run page_open already loaded
     S.runs = (r && r.ok && r.runs) || [];
     var host = S.filesHost;
-    if (!S.runs.length) { host.innerHTML = '<div class="empty">No runs yet.<br>Pick a deck and press Process.</div>'; return; }
+    if (!S.runs.length) { if (host) host.innerHTML = '<div class="empty">No runs yet.<br>Pick a deck and press Process.</div>'; return; }
     renderFiles();
-    if (select) openRun(select); else markSelected();
+    if (select) openRun(select);
+    else if (!ROUTE.started) { ROUTE.started = true; applyRoute(prefetched); if (!S.sel) markSelected(); }
+    else markSelected();
+}
+
+// REMOTE_BACKEND_TODO #19: the first paint (status + runs + the URL's run) is ONE page_open op - routed through a
+// frontend each op is a full round trip. An older backend without page_open: the separate ops as before.
+function pageOpen() {
+  var rt = router();
+  var args = {limit: 200, run: rt ? rt.get("run") || "" : "", file: rt ? rt.get("file") || "" : ""};
+  if (window.__PYLON_ANONYMOUS__) { openAnonymous(args); return; }   // signed out (gateway flag): no page_open probe
+  op("page_open", args).then(function (r) {
+    if (r && r.ok === false && isAuthRefusal(r)) { openAnonymous(args); return; }
+    if (!r || !r.ok || !Array.isArray(r.runs)) { showStatus(); loadRuns(); return; }
+    renderStatus(r.status);
+    applyRuns(r, null, r.run_name && r.run ? {name: r.run_name, reply: r.run} : null);
+  }, function (e) {
+    if (isAuthRefusal(e)) openAnonymous(args); else { showStatus(); loadRuns(); }
+  });
+}
+
+// A visitor WITHOUT sign-in (the app's manifest: access anonymous + anonymous_ops): only a run the URL names opens -
+// its name is the capability; the run list, Inspect / Process / review and the capabilities stay for signed-in users.
+function isAuthRefusal(x) {
+  var s = x && (x.status || x.httpStatus || (x.response && x.response.status));
+  return s === 401 || !!(x && x.login) || (x && (x.category === "auth" || x.error_category === "auth")) ||
+    /\b401\b|sign in|sign-in|unauthori[sz]ed/i.test(String((x && (x.error || x._error || x.message)) || ""));
+}
+
+function openAnonymous(args) {
+  S.anonymous = true;
+  S.root.classList.add("pd-anonymous");
+  loadSharedDecks();
+  // without sign-in: the open deck is the source (read only); options, Inspect and Process work for decks of a folder
+  // that allows it (the server checks) - no browsing, no folder runs
+  ["#pd-browse", "#pd-browse-dir", "#pd-folder"].forEach(function (id) { var n = $(id); if (n) n.disabled = true; });
+  var srcBox = $("#pd-src");
+  if (srcBox) { srcBox.readOnly = true; srcBox.value = ""; srcBox.placeholder = "the open deck (a shared folder's deck)"; }
+  S.suryaOk = true;                           // the server answers when Surya is not set up there
+  if (!args.run) {
+    if (args.file) return openSharedDeck(args);
+    anonMessage("Sign in to see the runs.");
+    note("Sign in to browse runs or process a deck - a link with a run (…&run=…) opens that run without signing in.");
+    return;
+  }
+  var file = args.file || "";
+  showSharedRun(args.run, file);
+  // ANONYMOUS_ACCESS_TODO #11: the run, its slide map and the slide's picture in ONE op (shared_open); an older backend
+  // without it: run -> slide_map -> run_files as before
+  op("shared_open", {run: args.run, slide: sharedSlide()}).then(function (r) { openShared(args.run, r); },
+                                                               function () { openShared(args.run, null); });
+}
+
+function sharedSlide() { return parseInt((router() && router().get("slide")) || "", 10) || 0; }
+
+function showSharedRun(run, file) {
+  S.sharedRow = {run: run, source: file, input: file ? file.replace(/\\/g, "/").split("/").pop() : run};
+  if (!S.runs.some(function (x) { return x.run === run; })) S.runs = [S.sharedRow].concat(S.runs);
+  renderFiles();
+  ROUTE.started = true;
+  note("Viewing a shared run without signing in (read-only).");
+}
+
+function openShared(run, r) {                 // r: a shared_open / shared_deck reply (null: the separate ops)
+  var slide = sharedSlide();
+  var open = function (reply, map) {
+    ROUTE.applying = true;
+    try { openRun(run, slide, reply, map); }
+    finally { ROUTE.applying = false; }
+  };
+  if (!r || !r.ok || !r.run) return (r && r.category === "not_found") ? open(r) : open();
+  var name = r.run_name || run;
+  (r.files || []).forEach(function (f) {
+    if (f && f.ok && f.content_b64) S.imgCache[name + "|" + f.path] = "data:" + f.mime + ";base64," + f.content_b64;
+  });
+  open(r.run, r.slide_map && r.slide_map.ok ? r.slide_map : null);
+}
+
+// ANONYMOUS_ACCESS_TODO #1: a deck link without a run (?file=<deck>) - the deck's newest run, when its folder is shared
+// for reading without sign-in (a .access.pylon.json rule there); otherwise the sign-in message
+function anonMessage(html) {                  // a signed-out view's messages go to the detail pane
+  var d = $("#pd-detail");
+  if (d) d.innerHTML = '<div class="empty">' + html + "</div>";
+}
+
+// ANONYMOUS_ACCESS_TODO #1: without sign-in the Files list holds the decks of folders shared for LISTING (a
+// .access.pylon.json rule allowing "list"); the open shared run stays in it even when its folder is not listed
+function loadSharedDecks() {
+  if (S.filesHost) S.filesHost.innerHTML = '<div class="empty">Loading shared decks…</div>';
+  op("shared_decks", {}).then(function (r) {
+    var rows = (r && r.ok && r.runs) || [];
+    var cur = S.sharedRow;
+    if (cur && !rows.some(function (x) { return x.run === cur.run; })) rows = [cur].concat(rows);
+    S.runs = rows;
+    if (!S.filesHost) return;
+    if (!rows.length) { S.filesHost.innerHTML = '<div class="empty">No folder is shared for browsing without sign-in.</div>'; return; }
+    renderFiles();
+  }, function () { if (S.filesHost) S.filesHost.innerHTML = '<div class="empty">Sign in to see the decks.</div>'; });
+}
+
+function openSharedDeck(args) {
+  anonMessage("Loading…");
+  op("shared_deck", {file: args.file, slide: sharedSlide()}).then(function (r) {
+    if (!r || !r.ok || !r.run_name) {
+      anonMessage(r && r.category === "not_found" ? "This deck has no run on the server yet."
+        : "Sign in to see the runs of " + esc(args.file) + ".");
+      note("Sign in to browse runs or process a deck - a link with a run (…&run=…) opens that run without signing in.");
+      return;
+    }
+    showSharedRun(r.run_name, args.file);
+    openShared(r.run_name, r);
+  }, function () {
+    anonMessage("Sign in to see the runs of " + esc(args.file) + ".");
   });
 }
 
@@ -319,7 +594,7 @@ function renderSlides(name, r, current) {
   var fill = function (el, path) {
     var im = el.querySelector("img"), ph = el.querySelector(".ph");
     if (!im) { im = document.createElement("img"); im.alt = "slide " + el.getAttribute("data-slide"); if (ph) ph.replaceWith(im); else el.prepend(im); }
-    if (!im.src) image(name, path, im);
+    if (!im.src) image(name, path, im, 360);       // the sidebar shows ~130 px: a 360 px copy when routed
   };
   var flush = function () {
     timer = null;
@@ -363,18 +638,261 @@ function fileUrl(run, path) {                // a run file served as a real file
     String(path).replace(/\\/g, "/").split("/").map(encodeURIComponent).join("/");
 }
 
-function image(run, path, img) {
-  var key = run + "|" + path;
+function runFile(run, path) {                 // the base64 op: routed to the backend host like every op
+  return op("run_file", {run: run, path: path});
+}
+
+// Routed run files (S.routed): each image is a run_file op through the frontend to the backend host - no browser cache,
+// a few hundred KB of base64 each. Opening a 300-slide deck fired ~220 of them at once and the NEXT selection's run op
+// waited behind them (live on AppForge: 11.8 s instead of 0.3 s). So: an image loads only when it nears the viewport,
+// at most IMGQ.max at a time, and a new view (another deck / run / slide map) drops the old view's queued and in-flight
+// requests (an image of the old view still on the page is loaded again when it scrolls into view).
+var IMGQ = {gen: 0, active: 0, max: 4, batch: 8, queue: [], live: [], pending: [], wired: false, sweepTimer: null,
+  inflight: {}, pumpSoon: false, noBatch: false};
+
+function newView() {
+  IMGQ.gen++;
+  var dropped = IMGQ.queue.concat(IMGQ.live.reduce(function (a, b) { return a.concat(b.jobs); }, []));
+  IMGQ.queue = [];
+  IMGQ.live.forEach(function (b) { if (b.ctrl) b.ctrl.abort(); });
+  IMGQ.live = [];
+  IMGQ.inflight = {};
+  // the slots belong to the NEW view now: an aborted request may never settle, so it must not hold one
+  // (it did: after a click during loading the 4 slots stayed taken and the slide map's image never loaded)
+  IMGQ.active = 0;
+  dropped.forEach(function (job) { if (job.img.isConnected && !job.img.src) { job.img.__pdQueued = false; lazy(job.img); } });
+}
+
+// REMOTE_BACKEND_TODO #22: a run's files never change once written, but routed images (data: URLs from run_files) had no
+// HTTP cache - every visit fetched them again. They are kept in the browser's Cache API by (backend host, run, path)
+// and shown as object URLs; reopening a run already seen makes no request. Best effort: no Cache API (an insecure
+// origin) or an error = the network path. The cache is trimmed to RUNCACHE.max entries (oldest first) at start.
+var RUNCACHE = {name: "pptx_diagrams-run-files-v1", max: 3000, trimmed: false};
+
+function runCacheKey(run, path) {
+  return location.origin + "/__pptx_diagrams_run_cache/" + encodeURIComponent(S.routed || "here") + "/" +
+    encodeURIComponent(run) + "/" + String(path).replace(/\\/g, "/").split("/").map(encodeURIComponent).join("/");
+}
+
+function runCacheOpen() {
+  if (!window.caches || !window.isSecureContext) return Promise.resolve(null);
+  return caches.open(RUNCACHE.name).then(function (c) {
+    if (!RUNCACHE.trimmed) {
+      RUNCACHE.trimmed = true;
+      c.keys().then(function (ks) { ks.slice(0, Math.max(0, ks.length - RUNCACHE.max)).forEach(function (k) { c.delete(k); }); })
+        .catch(function () { /* trimming is optional */ });
+    }
+    return c;
+  }).catch(function () { return null; });
+}
+
+function runCacheGet(run, path) {             // -> an object URL, or null
+  return runCacheOpen().then(function (c) {
+    return c ? c.match(runCacheKey(run, path)) : null;
+  }).then(function (resp) {
+    return resp ? resp.blob().then(function (b) { return URL.createObjectURL(b); }) : null;
+  }).catch(function () { return null; });
+}
+
+function runCachePut(run, path, mime, b64) {
+  runCacheOpen().then(function (c) {
+    if (!c) return;
+    var bin = atob(b64), bytes = new Uint8Array(bin.length);
+    for (var i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+    return c.put(runCacheKey(run, path), new Response(new Blob([bytes], {type: mime}), {headers: {"Content-Type": mime}}));
+  }).catch(function () { /* quota / private mode: the memory cache still serves this visit */ });
+}
+
+function schedulePump() {                     // one pump after a whole sweep queued its images: full batches
+  if (IMGQ.pumpSoon) return;
+  IMGQ.pumpSoon = true;
+  // a short timer, not a microtask: each image first asks the Cache API (async), so the misses of one sweep arrive
+  // over a few ms - pumping at the first one sent batches of one
+  setTimeout(function () { IMGQ.pumpSoon = false; pumpImages(); }, 20);
+}
+
+// REMOTE_BACKEND_TODO #20 / #13: the visible images go up to IMGQ.batch per run_files call (one round trip for 8, not
+// 8), and an image already in flight (the sidebar's thumbnail, then the slide map's) is requested once - the later
+// <img> waits for the same reply.
+function pumpImages() {
+  while (IMGQ.active < IMGQ.max && IMGQ.queue.length) {
+    var jobs = [], run = null, max = 0, rest = [], limit = IMGQ.noBatch ? 1 : IMGQ.batch;
+    IMGQ.queue.forEach(function (job) {
+      if (job.gen !== IMGQ.gen || !job.img.isConnected) return;
+      if (S.imgCache[job.key]) { job.img.src = S.imgCache[job.key]; return; }
+      if (IMGQ.inflight[job.key]) { IMGQ.inflight[job.key].push(job); return; }
+      if (jobs.length < limit && (run === null || (job.run === run && (job.max || 0) === max))) {
+        run = job.run; max = job.max || 0;
+        IMGQ.inflight[job.key] = [job];
+        jobs.push(job);
+      } else rest.push(job);
+    });
+    IMGQ.queue = rest;
+    if (!jobs.length) break;
+    startBatch(jobs);
+  }
+}
+
+function settleKey(key, gen, url) {           // every <img> waiting for this key (same view) gets the image
+  var waiting = IMGQ.inflight[key] || [];
+  delete IMGQ.inflight[key];
+  waiting.forEach(function (job) {
+    if (job.gen !== gen || gen !== IMGQ.gen) return;
+    if (url) job.img.src = url; else job.img.alt = "image unavailable";
+  });
+}
+
+function startBatch(jobs) {
+  IMGQ.active++;
+  var b = {jobs: jobs, gen: IMGQ.gen, ctrl: window.AbortController ? new AbortController() : null};
+  IMGQ.live.push(b);
+  var opts = b.ctrl ? {signal: b.ctrl.signal} : {};
+  var call = function (name, args) {
+    return (window.AppUIApi && AppUIApi.operation) ? AppUIApi.operation(APP, name, args, opts) : op(name, args);
+  };
+  var single = IMGQ.noBatch;                  // run_files even for one image: it takes max_px (run_file does not)
+  var p = single
+    ? call("run_file", {run: jobs[0].run, path: jobs[0].path}).then(function (r) {
+        return r && r.ok ? {ok: true, files: [{path: jobs[0].path, ok: true, mime: r.mime, content_b64: r.content_b64}]} : r;
+      })
+    : call("run_files", Object.assign({run: jobs[0].run, paths: jobs.map(function (j) { return j.path; })},
+                                      jobs[0].max ? {max_px: jobs[0].max} : {}));
+  p.then(function (r) {
+    if (b.gen !== IMGQ.gen) return;
+    if (!r || !r.ok || !Array.isArray(r.files)) {
+      if (!single && r && /unknown op|no such op|has no op|not found/i.test(String(r.error || r._error || ""))) {
+        IMGQ.noBatch = true;                  // an older backend without run_files: one image per call
+        jobs.forEach(function (j) { (IMGQ.inflight[j.key] || []).forEach(function (w) { w.img.__pdQueued = false; lazy(w.img); }); delete IMGQ.inflight[j.key]; });
+        return;
+      }
+      jobs.forEach(function (j) { settleKey(j.key, b.gen, null); });
+      return;
+    }
+    var byPath = {};
+    r.files.forEach(function (f) { byPath[f.path] = f; });
+    jobs.forEach(function (j) {
+      var f = byPath[j.path];
+      if (f && f.ok) {
+        S.imgCache[j.key] = "data:" + f.mime + ";base64," + f.content_b64;
+        runCachePut(j.run, j.cpath || j.path, f.mime, f.content_b64);
+        settleKey(j.key, b.gen, S.imgCache[j.key]);
+      } else if (f && f.deferred) {           // past the reply's byte budget: ask again
+        (IMGQ.inflight[j.key] || []).forEach(function (w) { IMGQ.queue.push(w); });
+        delete IMGQ.inflight[j.key];
+      } else settleKey(j.key, b.gen, null);
+    });
+  }, function () { /* aborted by a new view, or a network error: the images stay empty */
+    if (b.gen === IMGQ.gen) jobs.forEach(function (j) { delete IMGQ.inflight[j.key]; });
+  })
+    .then(function () {
+      if (b.gen === IMGQ.gen) {               // a batch of an earlier view no longer holds a slot (newView reset them)
+        IMGQ.active = Math.max(0, IMGQ.active - 1);
+        IMGQ.live = IMGQ.live.filter(function (x) { return x !== b; });
+      }
+      pumpImages();
+      scheduleSweep();                        // a loaded image moves the layout: others may now be in view
+    });
+}
+
+function lazy(img) {                          // queue the image's request once it is near the viewport (see sweepImages)
+  IMGQ.pending = IMGQ.pending || [];
+  if (IMGQ.pending.indexOf(img) < 0) IMGQ.pending.push(img);
+  if (!IMGQ.wired) {
+    IMGQ.wired = true;
+    window.addEventListener("scroll", scheduleSweep, true);     // capture: the scrolls of every container too
+    window.addEventListener("resize", scheduleSweep);
+    setInterval(function () { if (IMGQ.pending.length) scheduleSweep(); }, 1000);   // layout shifts no event reports
+  }
+  scheduleSweep();
+}
+
+function scheduleSweep() {
+  if (IMGQ.sweepTimer) return;
+  IMGQ.sweepTimer = setTimeout(sweepImages, 60);
+}
+
+// The waiting images near the viewport start loading. Measured on each sweep rather than with an
+// IntersectionObserver: a view rendered while the page was still scrolled for the previous one, then snapped back,
+// left visible images whose observer never fired (live on AppForge, v18).
+function sweepImages() {
+  IMGQ.sweepTimer = null;
+  var vh = window.innerHeight || document.documentElement.clientHeight, margin = 400, keep = [];
+  (IMGQ.pending || []).forEach(function (img) {
+    if (!img.isConnected || img.src) return;                     // gone with its view, or already shown
+    var rects = img.getClientRects();
+    if (!rects.length) { keep.push(img); return; }               // hidden (display:none): wait until it is shown
+    var b = img.getBoundingClientRect();
+    if (b.bottom >= -margin && b.top <= vh + margin) { if (img.__pdLoad) img.__pdLoad(); } else keep.push(img);
+  });
+  IMGQ.pending = keep;
+}
+
+function image(run, path, img, maxPx) {       // maxPx: a list-size copy when routed (REMOTE_BACKEND_TODO #21)
+  var key = run + "|" + path + (maxPx ? "|" + maxPx : "");
+  var cpath = path + (maxPx ? "@" + maxPx : "");
   if (S.imgCache[key]) { img.src = S.imgCache[key]; return; }
-  img.onerror = function () {                 // an older host without the files mount: the base64 op
-    img.onerror = null;
-    op("run_file", {run: run, path: path}).then(function (r) {
+  function viaOp() {
+    runFile(run, path).then(function (r) {
       if (r && r.ok) { S.imgCache[key] = "data:" + r.mime + ";base64," + r.content_b64; img.src = S.imgCache[key]; }
       else img.alt = "image unavailable";
     });
+  }
+  if (S.routed) {                             // the run lives on the backend: this host's files mount has other runs
+    img.__pdLoad = function () {
+      if (S.imgCache[key]) { img.src = S.imgCache[key]; return; }
+      if (img.__pdQueued) return;
+      img.__pdQueued = true;
+      var gen = IMGQ.gen;
+      runCacheGet(run, cpath).then(function (url) {
+        if (url) { S.imgCache[key] = url; img.src = url; return; }        // seen before: no request
+        if (gen !== IMGQ.gen) { img.__pdQueued = false; if (img.isConnected && !img.src) lazy(img); return; }
+        IMGQ.queue.push({run: run, path: path, key: key, cpath: cpath, max: maxPx || 0, img: img, gen: IMGQ.gen});
+        schedulePump();
+      });
+    };
+    lazy(img);
+    return;
+  }
+  img.onerror = function () {                 // an older host without the files mount: the base64 op
+    img.onerror = null;
+    viaOp();
   };
   img.onload = function () { S.imgCache[key] = img.src; };
   img.src = fileUrl(run, path);
+}
+
+function openFull(run, path, img) {           // a run image at full size in a new tab (routed: fetched on demand)
+  if (!S.routed) { if (img && img.src) window.open(img.src, "_blank"); return; }
+  var key = run + "|" + path;
+  var w = window.open("", "_blank");          // opened now (a click), filled when the image is here: no popup block
+  var show = function (url) {                 // a data: URL cannot be opened as a page: as a blob: URL
+    if (/^data:/.test(url)) return fetch(url).then(function (x) { return x.blob(); }).then(function (b) { show(URL.createObjectURL(b)); });
+    if (w) w.location.href = url; else window.open(url, "_blank");
+  };
+  if (S.imgCache[key]) return show(S.imgCache[key]);
+  runCacheGet(run, path).then(function (url) {
+    if (url) { S.imgCache[key] = url; return show(url); }
+    return op("run_files", {run: run, paths: [path]}).then(function (r) {
+      var f = r && r.ok && r.files && r.files[0];
+      if (!f || !f.ok) { if (w) w.close(); return note((r && (r.error || r._error)) || "image unavailable", true); }
+      runCachePut(run, path, f.mime, f.content_b64);
+      S.imgCache[key] = "data:" + f.mime + ";base64," + f.content_b64;
+      var bin = atob(f.content_b64), bytes = new Uint8Array(bin.length);
+      for (var i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+      show(URL.createObjectURL(new Blob([bytes], {type: f.mime})));
+    });
+  });
+}
+
+function runText(run, path) {                 // a run's text file (PlantUML): the files mount, or the op when routed
+  if (!S.routed)
+    return fetch(fileUrl(run, path)).then(function (x) { return x.ok ? x.text() : Promise.reject(new Error("HTTP " + x.status)); });
+  return runFile(run, path).then(function (r) {
+    if (!r || !r.ok) throw new Error((r && (r.error || r._error)) || "file unavailable");
+    var bin = atob(r.content_b64), bytes = new Uint8Array(bin.length);
+    for (var i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+    return new TextDecoder("utf-8").decode(bytes);
+  });
 }
 
 function secs(v) {
@@ -390,16 +908,55 @@ function timingText(t, elapsed) {      // "detect 0.4 s · total 52 s" (saved de
 
 function chip(text, cls) { return '<span class="pd-chip ' + (cls || "") + '">' + esc(text) + "</span>"; }
 
-function openRun(name) {
+function openRun(name, slide, reply, map) {    // slide: open straight into that slide's map (a URL with &slide=)
+  newView();                                  // the old view's image requests are not wanted any more
   S.sel = name; renderFiles();
-  var d = $("#pd-detail"); d.innerHTML = '<div class="empty">Loading…</div>';
-  op("run", {run: name}).then(function (r) {
-    if (!r || !r.ok) { d.innerHTML = '<div class="empty">' + esc((r && (r.error || r._error)) || "failed") + "</div>"; return; }
-    renderRun(name, r);
+  var d = $("#pd-detail"); d.innerHTML = '<div class="empty">Loading…</div>'; d.scrollTop = 0;   // a new run starts at its top
+  var applying = ROUTE.applying;
+  (reply ? Promise.resolve(reply) : op("run", {run: name})).then(function (r) {
+    if (!r || !r.ok) {                        // REMOTE_BACKEND_TODO #12: the error with a Retry of the same request
+      if (S.anonymous && r && r.category === "not_found") {
+        d.innerHTML = '<div class="empty">This run is not on the server any more (a newer run of the deck may have ' +
+          'replaced it).<br>Sign in to see the deck\'s runs.</div>';
+        return;
+      }
+      d.innerHTML = '<div class="empty">' + esc((r && (r.error || r._error)) || "failed") +
+        '<br><button class="pd-btn" id="pd-retry">Retry</button></div>';
+      var b = d.querySelector("#pd-retry");
+      if (b) b.addEventListener("click", function () {
+        var was = ROUTE.applying; ROUTE.applying = applying;
+        try { openRun(name, slide); } finally { ROUTE.applying = was; }
+      });
+      return;
+    }
+    var was = ROUTE.applying;
+    ROUTE.applying = applying;                // a view restored FROM the URL does not write the URL again
+    if (S.anonymous) {                        // the open deck is the source of Inspect / Process (a plain path)
+      var row = runRow(r.run_name || name), src = String((row && row.source) || (r.info || {}).source || "");
+      var bare = src.replace(/^[A-Za-z][\w+.-]*:(?=\/(?!\/))/, "");
+      if (bare && /\.pptx$/i.test(bare) && $("#pd-src")) $("#pd-src").value = bare;
+    } else {
+      // the Source box follows the OPEN run: it kept the last source from localStorage (another deck), so Inspect /
+      // Process on the deck on screen read that other path ("from_path is not a file: C:\ai\838-...")
+      var orow = runRow(r.run_name || name), osrc = String((orow && orow.source) || (r.info || {}).source || "");
+      if (osrc && /\.pptx$/i.test(osrc) && $("#pd-src")) $("#pd-src").value = osrc;
+    }
+    if (r.replaced && r.run_name && r.run_name !== name) {
+      // the link's run is gone (retention / a re-run): the server answered the newest run of the same deck + options
+      var old = name;
+      name = r.run_name;
+      S.runs.forEach(function (x) { if (x.run === old) x.run = name; });
+      S.sel = name; renderFiles();
+      ROUTE.applying = false;                   // write the CURRENT run into the URL
+      note("The link's run was replaced by a newer run of the deck - showing that one" +
+           (S.anonymous ? " (read-only)." : "."));
+    }
+    try { if (slide) openSlideMap(name, r, slide, map && map.slide === slide ? map : null); else renderRun(name, r); } finally { ROUTE.applying = was; }
   });
 }
 
 function renderRun(name, r) {
+  routeTo(name, null);
   var m = r.manifest || {}, c = m.counts || {}, v = r.validation || {}, info = r.info || {};
   var review = v.needs_visual_review || [];
   var html = '<div class="pd-kv">' + chip(m.input_file) + chip("detector: " + m.detector + (info.detections_from ? " (saved detections)" : "")) + chip("mode: " + m.mode) +
@@ -449,7 +1006,7 @@ function renderRun(name, r) {
       '<button class="pd-btn primary" id="pd-aicheck" title="A multimodal model looks at every diagram image: one complete diagram, or blank / cut off / merged?">AI check images</button></div>';
   }
   html += done.length ? '<div class="pd-cards">' + done.map(function (x, i) {
-    return '<div class="pd-card"><div class="hd"><span>Slide ' + esc(x.slide) + " · " + esc(x.diagram_id) + "</span>" +
+    return '<div class="pd-card" data-slide="' + esc(x.slide) + '" data-label="Slide ' + esc(x.slide) + " · " + esc(x.diagram_id) + '"><div class="hd"><span>Slide ' + esc(x.slide) + " · " + esc(x.diagram_id) + "</span>" +
       '<span><a data-map="' + esc(x.slide) + '">slide map</a> · <a data-compare="' + esc(x.slide) + '">before / after</a> · ' +
       '<a data-puml="' + esc(x.slide) + "|" + esc(x.diagram_id) + '" title="Transcribe this diagram to PlantUML (vision model + PlantUML check)">' +
       (x.plantuml ? "PlantUML again" : "to PlantUML") + "</a></span></div>" +
@@ -490,8 +1047,16 @@ function renderRun(name, r) {
   var ai = d.querySelector("#pd-aicheck");
   if (ai) ai.addEventListener("click", function () { aiCheck(name); });
   d.querySelectorAll("img[data-img]").forEach(function (img) {
-    image(name, img.getAttribute("data-img"), img);
-    img.addEventListener("click", function () { if (img.src) window.open(img.src, "_blank"); });
+    var path = img.getAttribute("data-img");
+    image(name, path, img, 960);              // routed: a 960 px copy in the list (REMOTE_BACKEND_TODO #21) ...
+    img.title = "Click: describe it in the Describe panel · double-click: open the full image";
+    img.addEventListener("click", function (e) {            // ... the Describe panel's target; the full image on demand
+      if (e.ctrlKey || e.metaKey) return openFull(name, path, img);
+      var card = img.closest(".pd-card") || img.parentNode, slideNo = Number(card && card.getAttribute("data-slide"));
+      if (slideNo) describeRunSlide(name, r, slideNo, path);
+      else describeTarget({run: name, path: path, label: (card && card.getAttribute("data-label")) || "Diagram image"});
+    });
+    img.addEventListener("dblclick", function () { openFull(name, path, img); });
   });
   d.querySelectorAll("[data-map]").forEach(function (a) {
     a.addEventListener("click", function () {
@@ -500,7 +1065,7 @@ function renderRun(name, r) {
     });
   });
   d.querySelectorAll("a[data-compare]").forEach(function (a) {
-    a.addEventListener("click", function () { showCompare(name, r, a.getAttribute("data-compare")); });
+    a.addEventListener("click", function () { showCompare(name, r, a.getAttribute("data-compare"), true); });
   });
   d.querySelectorAll("a[data-puml]").forEach(function (a) {
     a.addEventListener("click", function () {
@@ -512,7 +1077,7 @@ function renderRun(name, r) {
     det.addEventListener("toggle", function () {
       var pre = det.querySelector("pre");
       if (!det.open || pre.textContent) return;
-      fetch(fileUrl(name, det.getAttribute("data-pumlfile"))).then(function (x) { return x.ok ? x.text() : Promise.reject(new Error("HTTP " + x.status)); })
+      runText(name, det.getAttribute("data-pumlfile"))
         .then(function (t) { pre.textContent = t; }).catch(function (e) { pre.textContent = String(e.message || e); });
     });
   });
@@ -589,18 +1154,22 @@ function shapeSvg(s, attrs) {                 // a rotated shape is its polygon;
   return '<rect x="' + b[0] + '" y="' + b[1] + '" width="' + (b[2] - b[0]) + '" height="' + (b[3] - b[1]) + '" ' + attrs + "/>";
 }
 
-function openSlideMap(name, r, slide) {
+function openSlideMap(name, r, slide, preloaded) {   // preloaded: the slide_map reply shared_open already brought
+  newView();
   var d = $("#pd-detail");
   d.innerHTML = '<div class="empty">Loading slide ' + esc(slide) + "…</div>";
   MAP.sel = null;
-  op("slide_map", {run: name, slide: slide}).then(function (m) {
+  (preloaded ? Promise.resolve(preloaded) : op("slide_map", {run: name, slide: slide})).then(function (m) {
     if (!m || !m.ok) { d.innerHTML = '<div class="empty">' + esc((m && (m.error || m._error)) || "failed") +
-      '</div><button class="pd-btn" id="pd-back">← back</button>'; $("#pd-back").addEventListener("click", function () { renderRun(name, r); }); return; }
+      '</div><button class="pd-btn" id="pd-retry">Retry</button> <button class="pd-btn" id="pd-back">← back</button>';
+      $("#pd-retry").addEventListener("click", function () { openSlideMap(name, r, slide); });
+      $("#pd-back").addEventListener("click", function () { renderRun(name, r); }); return; }
     renderSlideMap(name, r, m);
   }).catch(function (e) { d.innerHTML = '<div class="empty">' + esc(String(e.message || e)) + "</div>"; });
 }
 
 function renderSlideMap(name, r, m) {
+  routeTo(name, m.slide);
   var d = $("#pd-detail"), W = m.size_emu[0], H = m.size_emu[1];
   renderSlides(name, r, m.slide);
   var byZ = {}; m.shapes.forEach(function (s) { byZ[s.z] = s; });
@@ -727,6 +1296,19 @@ function renderSlideMap(name, r, m) {
         MAP.sel = {det: el.getAttribute("data-det"), id: el.getAttribute("data-id")}; draw(); side();
       });
     });
+    // the Describe panel follows the slide: the whole slide + each grouped figure (a region's transformed image) as
+    // separate targets; the picked region's figure is the selected one
+    var figs = [], selPath = null;
+    ((dets[runDet] || {}).regions || []).forEach(function (g) {
+      var dg = runDiagram(g);
+      if (dg && dg.image && !figs.some(function (f) { return f.path === String(dg.image).replace(/\\/g, "/"); }))
+        figs.push({path: String(dg.image).replace(/\\/g, "/"), label: "Figure " + dg.diagram_id, box: g.bbox_emu});
+    });
+    var selRg = MAP.sel && ((dets[MAP.sel.det] || {}).regions || []).filter(function (g) { return g.id === MAP.sel.id; })[0];
+    var selDg = selRg && MAP.sel.det === runDet ? runDiagram(selRg) : null;
+    if (selDg && selDg.image) selPath = String(selDg.image).replace(/\\/g, "/");
+    describeTarget({run: name, slide: m.slide, image: m.image, size: m.size_emu, figures: figs}, selPath);
+    renderTarget({run: name, slide: m.slide});
   }
   draw(); side();
 
@@ -735,15 +1317,14 @@ function renderSlideMap(name, r, m) {
     sb.disabled = true;
     var t0 = Date.now();
     note("Surya is looking at slide " + m.slide + "…");
-    var job = (window.AppUIApi && AppUIApi.runJob)
-      ? AppUIApi.runJob(APP, "surya_slide", {run: name, slides: [m.slide], background: false, confirm: true},
+    var job = appJob("surya_slide", {run: name, slides: [m.slide], background: false, confirm: true},
           {timeout: 2 * 3600, isolate: true, label: "pptx_diagrams Surya slide " + m.slide,
-           onProgress: function () { note("Surya is looking at slide " + m.slide + "… " + Math.round((Date.now() - t0) / 1000) + " s"); }})
-      : op("surya_slide", {run: name, slides: [m.slide], background: false, confirm: true});
+           onProgress: function () { note("Surya is looking at slide " + m.slide + "… " + Math.round((Date.now() - t0) / 1000) + " s"); }});
     job.then(function (x) {
       if (!x || !x.ok) { sb.disabled = false; return note((x && (x.error || x._error)) || "Surya failed", true); }
       note("Surya done for slide " + m.slide + " (run " + x.run + ")");
-      loadRuns(); go(m.slide);
+      if (S.anonymous) loadSharedDecks(); else loadRuns();
+      go(m.slide);
     }).catch(function (e) { sb.disabled = false; note(String(e.message || e), true); });
   });
   function go(n) { openSlideMap(name, r, n); }
@@ -766,6 +1347,7 @@ function overlap(a, b) {        // EMU boxes [x1,y1,x2,y2]: intersection over th
 }
 
 function compareRuns(aName, a, bName) {
+  newView();
   var d = $("#pd-detail"); d.innerHTML = '<div class="empty">Loading the other run…</div>';
   op("run", {run: bName}).then(function (b) {
     if (!b || !b.ok) { d.innerHTML = '<div class="empty">' + esc((b && (b.error || b._error)) || "failed") + "</div>"; return; }
@@ -821,7 +1403,7 @@ function compareRuns(aName, a, bName) {
   });
 }
 
-function showCompare(name, r, slide) {
+function showCompare(name, r, slide, reveal) {   // reveal: scroll it into view (a click), not on the run's first paint
   var p = (r.previews || {})[slide] || {};
   var host = $("#pd-compare");
   var hasT = (r.diagrams || []).some(function (x) { return String(x.slide) === String(slide) && x.status === "transformed"; });
@@ -836,7 +1418,7 @@ function showCompare(name, r, slide) {
       }
       r.previews = r.previews || {};
       r.previews[slide] = {original: x.original, transformed: x.transformed, pairTried: true};
-      showCompare(name, r, slide);
+      showCompare(name, r, slide, reveal);
     }).catch(function (e) { host.innerHTML = '<div class="empty">' + esc(String(e.message || e)) + "</div>"; });
     return;
   }
@@ -849,7 +1431,7 @@ function showCompare(name, r, slide) {
   if (p.original) image(name, p.original, host.querySelector('img[data-p="o"]'));
   if (p.transformed) image(name, p.transformed, host.querySelector('img[data-p="t"]'));
   else if (p.original && !hasT) image(name, p.original, host.querySelector('img[data-p="t"]'));
-  host.scrollIntoView({block: "nearest"});
+  if (reveal) host.scrollIntoView({block: "nearest"});
 }
 
 function renderPlan(r) {
@@ -906,6 +1488,402 @@ function mountContent(el) {
   return el;
 }
 
+// ---------------------------------------------------------------- the Describe panel (right sidebar, for anyone)
+// Image to text by the vision model (pptx_diagrams.explain_image: no tools, only the run's own pictures, answers cached
+// per image + prompt + backend, anonymous calls rate limited on the server). On a slide map the panel offers the WHOLE
+// slide and each grouped FIGURE (a region's transformed image) as separate targets: a figure on its own reads better
+// than the same figure inside a busy slide. "Describe all" does the whole slide, then each figure, one after the
+// other. The instruction (system prompt) and the backend (kiro by default) are set in the panel and kept per browser.
+// the server default (core._DESCRIBE_PROMPT - test_describe_eval keeps them equal): three machine-readable sections
+var DESC_DEFAULT_PROMPT = "Convert this image (a presentation slide or one diagram from it) into machine-readable text, so that a program or another model can understand its full content WITHOUT the image. Copy every text exactly as written. Never invent an element, label or connection that is not visible; mark what you cannot read as [unreadable]. Answer with exactly these three sections, in this order, and nothing else:\n## PlantUML\nOne @startuml ... @enduml block modelling the content: every box / node / participant with its exact label in quotes, every connection with its direction (-->) and its label, containment as package / rectangle / frame, a sequence as participants and messages in order. Slide text that is not part of a diagram goes into a note.\n## ASCII art\nA plain-ASCII drawing in a ``` block (at most 100 columns) that keeps the layout: relative positions, containment, arrows (-->, <--, |, v) and the labels.\n## Description\nAn in-depth, structured description: the title and all text verbatim (bullets as a list); every element with its label, position and the visual cues that carry meaning (colour, crossed out, dashed, highlighted); every relation as 'A -> B: label'; then what the image conveys, in two or three sentences.";
+var DESC_OLD_PROMPTS = ["Describe this image in clear plain text for someone who cannot see it: what it shows, its parts and labels, and how they connect or flow. Only what is visible; no speculation."];   // a saved former default follows the new one
+var DESC_LS = "pptx_diagrams-describe";
+var DESC = {host: null, items: [], sel: 0, busy: false, log: {}, settings: null};
+
+function descSettings() {
+  if (!DESC.settings) {
+    var s = {};
+    try { s = JSON.parse(localStorage.getItem(DESC_LS) || "{}") || {}; } catch (e) { s = {}; }
+    DESC.settings = {prompt: typeof s.prompt === "string" && s.prompt.trim() && DESC_OLD_PROMPTS.indexOf(s.prompt) < 0
+                       ? s.prompt : DESC_DEFAULT_PROMPT,
+                     backend: s.backend === "auto" ? "auto" : "kiro"};
+  }
+  return DESC.settings;
+}
+
+function descSaveSettings() {
+  try { localStorage.setItem(DESC_LS, JSON.stringify(DESC.settings)); } catch (e) { /* optional */ }
+}
+
+function descKey(t) { return t.run + "|" + t.path; }
+
+// t: one image {run, path, label}; or a slide {run, slide, image, figures: [{path, label}]} -> whole slide + figures
+function describeTarget(t, selPath) {
+  var items = !t ? [] : t.figures ? [{run: t.run, path: t.image, label: "Whole slide " + t.slide, whole: true, size: t.size,
+                                      slide: t.slide}]
+    .filter(function (x) { return x.path; })
+    .concat(t.figures.map(function (f) { return {run: t.run, path: f.path, label: f.label, box: f.box, size: t.size}; })) : [t];
+  var same = items.length === DESC.items.length && items.every(function (x, i) { return descKey(x) === descKey(DESC.items[i]); });
+  var sel = selPath ? Math.max(0, items.map(function (x) { return x.path; }).indexOf(selPath)) : (same ? DESC.sel : 0);
+  if (same) { if (sel !== DESC.sel) { DESC.sel = sel; renderDescribe(); } return; }
+  DESC.items = items; DESC.sel = sel; renderDescribe();
+}
+
+function descLatest(item) {                    // the newest plain description (not a question) of an item, or null
+  var l = (item && DESC.log[descKey(item)]) || [];
+  for (var i = l.length - 1; i >= 0; i--) if (!l[i].q && (l[i].a || l[i].err || l[i].a == null)) return l[i];
+  return null;
+}
+
+function descText(e) { return esc(e.a).replace(/\*\*([^*\n]+)\*\*/g, "<strong>$1</strong>"); }
+
+function descBoxHtml(f, size, on) {            // a figure's region outlined on the slide picture (EMU -> %)
+  var b = f && f.box, s = size;
+  if (!b || !s || !s[0] || !s[1]) return "";
+  return '<span class="pd-desc-box' + (on ? " on" : "") + '" title="' + esc(f.label) + '" style="left:' + (100 * b[0] / s[0]) +
+    "%;top:" + (100 * b[1] / s[1]) + "%;width:" + (100 * (b[2] - b[0]) / s[0]) + "%;height:" + (100 * (b[3] - b[1]) / s[1]) + '%"></span>';
+}
+
+function descEntryHtml(e) {                    // one answer: thinking / error / the text (+ backend, cache)
+  if (e.a == null && !e.err) return '<div class="pd-desc-busy">Describing…</div>';
+  if (e.err) return '<div class="pd-desc-err">' + esc(e.err) + "</div>";
+  return '<div class="pd-desc-a">' + descText(e) + '</div><div class="pd-desc-meta">' + esc(e.backend || "") +
+    (e.cached ? " · from cache" : "") + "</div>";
+}
+
+// One image as a card: a head (title + its Describe button), the picture (a slide: its figures outlined) and the text.
+// opts: {main, pick (index to select on the title), small (a list thumbnail), outline (the figure to outline on a slide)}
+function descCardHtml(item, i, opts) {
+  var last = descLatest(item), log = DESC.log[descKey(item)] || [];
+  var title = opts.pick != null ? '<button type="button" class="pd-link" data-pick="' + opts.pick + '">' + esc(item.label) + "</button>"
+                                : '<span class="pd-dcard-t">' + esc(item.label) + "</span>";
+  var boxes = item.whole ? (opts.outline ? descBoxHtml(opts.outline, item.size, true)
+                                         : DESC.items.slice(1).map(function (f) { return descBoxHtml(f, item.size); }).join("")) : "";
+  var body = opts.main ? log.map(function (e) {
+    return '<div class="pd-desc-e">' + (e.q ? '<div class="pd-desc-q">' + esc(e.q) + "</div>" : "") + descEntryHtml(e) + "</div>";
+  }).join("") : (last ? descEntryHtml(last) : "");
+  return '<section class="pd-dcard' + (opts.main ? " main" : "") + (opts.small ? " small" : "") + '">' +
+    '<div class="pd-dcard-h">' + title + '<button type="button" class="pd-btn' + (opts.main ? " primary" : "") +
+    '" data-go="' + i + '"' + (DESC.busy ? " disabled" : "") + ">" + (last && last.a ? "Describe again" : "Describe") + "</button></div>" +
+    '<div class="pd-desc-fig"><img data-i="' + i + '" alt="' + esc(item.label) + '" title="Double-click: the full image">' + boxes + "</div>" +
+    (body ? '<div class="pd-dcard-b"' + (opts.main ? ' id="pd-desc-log" aria-live="polite"' : "") + ">" + body + "</div>"
+          : '<div class="pd-desc-none">Not described yet.</div>') +
+    (opts.main ? '<form class="pd-desc-ask" id="pd-desc-ask"><input id="pd-desc-q" maxlength="300" autocomplete="off" ' +
+      'placeholder="Ask about this image…" aria-label="Question about ' + esc(item.label) + '">' +
+      '<button class="pd-btn" type="submit"' + (DESC.busy ? " disabled" : "") + ">Ask</button></form>" : "") + "</section>";
+}
+
+function renderDescribe() {
+  var h = DESC.host, cfg = descSettings();
+  if (!h) return;
+  if (!DESC.items.length) {
+    h.innerHTML = '<div class="pd-desc"><div class="pd-desc-none">Open a slide, or click a diagram image: the figure and ' +
+      "its whole slide are described here in text - each on its own, to compare.</div></div>";
+    return;
+  }
+  var t = DESC.items[DESC.sel] || DESC.items[0], whole = DESC.items[0].whole ? DESC.items[0] : null;
+  var html = '<div class="pd-desc">';
+  if (DESC.items.length > 1) {
+    html += '<div class="pd-desc-bar"><div class="pd-desc-targets" role="radiogroup" aria-label="What to describe">' +
+      DESC.items.map(function (x, i) {
+        var done = descLatest(x) && descLatest(x).a;
+        return '<button type="button" role="radio" class="pd-seg' + (i === DESC.sel ? " on" : "") + '" aria-checked="' +
+          (i === DESC.sel) + '" data-pick="' + i + '">' + esc(x.whole ? x.label : x.label.replace(/^Figure /, "")) +
+          (done ? ' <span class="pd-seg-ok" aria-label="described">✓</span>' : "") + "</button>";
+      }).join("") + '</div><button type="button" class="pd-btn small" id="pd-desc-all" title="The whole slide, then each figure on its own"' +
+      (DESC.busy ? " disabled" : "") + ">Describe all</button></div>";
+  }
+  if (whole) html += descEvalHtml(whole);
+  html += descCardHtml(t, DESC.sel, {main: true});
+  if (whole && !t.whole) {
+    html += '<div class="pd-desc-sub">In its slide - compare</div>' +
+      descCardHtml(whole, 0, {pick: 0, outline: t});
+  } else if (whole && DESC.items.length > 1) {
+    html += '<div class="pd-desc-sub">Each figure on its own - compare</div>' +
+      DESC.items.slice(1).map(function (f, j) { return descCardHtml(f, j + 1, {pick: j + 1, small: true}); }).join("");
+  }
+  html += '<details class="pd-desc-cfg"' + (DESC.cfgOpen ? " open" : "") + '><summary>Model &amp; prompt</summary>' +
+    '<label>Backend <select id="pd-desc-backend"><option value="kiro">kiro</option><option value="auto">auto (host priority)</option></select></label>' +
+    '<label for="pd-desc-prompt">System prompt (the instruction for every description)</label>' +
+    '<textarea id="pd-desc-prompt" rows="6" maxlength="2000"></textarea>' +
+    '<div class="pd-kv"><button type="button" class="pd-btn" id="pd-desc-reset">Default prompt</button></div></details></div>';
+  h.innerHTML = html;
+  h.querySelectorAll(".pd-desc-fig img[data-i]").forEach(function (img) {
+    var it = DESC.items[Number(img.getAttribute("data-i"))];
+    image(it.run, it.path, img, 640);
+    img.addEventListener("dblclick", function () { openFull(it.run, it.path, img); });
+  });
+  h.querySelectorAll("[data-pick]").forEach(function (b) {
+    b.addEventListener("click", function () { DESC.sel = Number(b.getAttribute("data-pick")); renderDescribe(); });
+  });
+  h.querySelectorAll("[data-go]").forEach(function (b) {
+    b.addEventListener("click", function () { askDescribe(DESC.items[Number(b.getAttribute("data-go"))], ""); });
+  });
+  var all = h.querySelector("#pd-desc-all");
+  if (all) all.addEventListener("click", describeAll);
+  var ev = h.querySelector("#pd-desc-eval");
+  if (ev) ev.addEventListener("click", function () { runDescribeEval(whole); });
+  var q = h.querySelector("#pd-desc-q");
+  if (q) {
+    q.value = DESC.draft || "";
+    q.addEventListener("input", function () { DESC.draft = q.value; });
+    h.querySelector("#pd-desc-ask").addEventListener("submit", function (e) {
+      e.preventDefault();
+      if (q.value.trim()) { var text = q.value.trim(); DESC.draft = ""; askDescribe(t, text); }
+    });
+  }
+  var det = h.querySelector(".pd-desc-cfg");
+  det.addEventListener("toggle", function () { DESC.cfgOpen = det.open; });
+  var be = h.querySelector("#pd-desc-backend"), pr = h.querySelector("#pd-desc-prompt");
+  be.value = cfg.backend; pr.value = cfg.prompt;
+  be.addEventListener("change", function () { cfg.backend = be.value; descSaveSettings(); });
+  pr.addEventListener("change", function () { cfg.prompt = pr.value.trim() || DESC_DEFAULT_PROMPT; descSaveSettings(); });
+  h.querySelector("#pd-desc-reset").addEventListener("click", function () {
+    cfg.prompt = DESC_DEFAULT_PROMPT; pr.value = cfg.prompt; descSaveSettings();
+  });
+  var log = h.querySelector("#pd-desc-log");
+  if (log) log.scrollTop = log.scrollHeight;
+}
+
+// A diagram clicked in the RUN view: the same whole slide + figures targets as on its slide map (that diagram picked).
+// The slide's picture: the run's preview, else the one the sidebar already has, else rendered on demand (slide_images).
+function describeRunSlide(name, r, slide, path) {
+  var figs = (r.diagrams || []).filter(function (x) { return x.slide === slide && x.status === "transformed" && x.image; })
+    .map(function (x) { return {path: String(x.image).replace(/\\/g, "/"), label: "Figure " + x.diagram_id, box: x.bbox_emu}; });
+  var size = (r.manifest || {}).slide_size_emu;
+  var known = ((r.previews || {})[String(slide)] || {}).original || (S.slideImgs[name] || {})[slide];
+  var show = function (img) { describeTarget({run: name, slide: slide, image: img, size: size, figures: figs}, path); };
+  renderTarget({run: name, slide: slide});
+  if (known) return show(known);
+  show(null);                                  // the figures at once; the slide joins when its picture is there
+  op("slide_images", {run: name, pages: [slide]}).then(function (x) {
+    var img = x && x.ok && (x.images || {})[slide];
+    if (img) { (S.slideImgs[name] = S.slideImgs[name] || {})[slide] = img; show(img); }
+  }).catch(function () { /* the figures stay describable */ });
+}
+
+// ---- Compare quality: the whole slide described once vs GROUP-AWARE (the slide's native text + each geometry /
+// Surya region described on its own), scored against the slide's own shapes (pptx_diagrams.describe_eval)
+DESC.evals = {};
+
+function descEvalHtml(whole) {
+  var k = whole.run + "|" + whole.slide, e = DESC.evals[k];
+  var head = '<section class="pd-dcard pd-eval"><div class="pd-dcard-h"><span class="pd-dcard-t">Quality: whole slide vs group-aware</span>' +
+    '<button type="button" class="pd-btn small" id="pd-desc-eval"' + (e && e.busy ? " disabled" : "") + ">" +
+    (e && e.r ? "Run again" : "Compare") + "</button></div>";
+  if (!e) return head + '<div class="pd-desc-none">Describes the whole slide once and each group on its own, then counts ' +
+    "how much of the slide's own text and connections each text carries.</div></section>";
+  if (e.busy) return head + '<div class="pd-desc-busy">Describing and scoring… ' + esc(e.progress || "") + "</div></section>";
+  if (e.err) return head + '<div class="pd-desc-err">' + esc(e.err) + "</div></section>";
+  var r = e.r, names = {whole: "Whole slide (1 picture)", whole_marked: "Whole slide, groups marked", geometry: "Group-aware · geometry", geometry_crop: "Group-aware · geometry crops",
+                        surya: "Group-aware · Surya"};
+  var pct = function (x) { return x && x.total ? Math.round(100 * x.recall) + "%" + ' <span class="pd-desc-meta">' + x.found + "/" + x.total + "</span>" : "-"; };
+  var order = ["whole", "whole_marked", "geometry", "geometry_crop", "surya"].filter(function (v) { return r.variants[v]; });
+  // one row per variant, plus its FIGURES-ONLY score (no native slide text / callouts): the focus effect alone
+  var rows = [];
+  order.forEach(function (v) {
+    var x = r.variants[v];
+    rows.push({v: v, name: names[v], sc: x.score, x: x});
+    if (x.score_vision) rows.push({v: v, name: names[v] + " · figures only", sc: x.score_vision, x: x, sub: true});
+  });
+  var best = function (key) {
+    var m = -1; rows.forEach(function (w) { var y = w.sc[key]; if (y && y.recall != null && y.recall > m) m = y.recall; });
+    return m;
+  };
+  var cell = function (w, key) {
+    var y = w.sc[key], top = y && y.recall != null && y.recall === best(key) && rows.length > 1;
+    return "<td" + (top ? ' class="pd-eval-best"' : "") + ">" + pct(y) + "</td>";
+  };
+  return head + '<table class="pd-eval-t"><thead><tr><th scope="col"></th><th scope="col" title="the slide\'s labelled shapes found in the text">Labels</th>' +
+    '<th scope="col" title="labels inside the groups found">In groups</th><th scope="col" title="connectors whose two ends are named on one line">Relations</th>' +
+    '<th scope="col" title="PlantUML blocks that pass the PlantUML check">PlantUML</th>' +
+    '<th scope="col" title="quoted PlantUML names that are on the slide (the rest is invented)">Not invented</th>' +
+    '<th scope="col" title="PlantUML blocks that keep ONE group (not several figures mixed in one diagram)">Separate</th></tr></thead><tbody>' +
+    rows.map(function (w) {
+      var x = w.x;
+      return '<tr' + (w.sub ? ' class="pd-eval-sub"' : "") + '><th scope="row">' + esc(w.name) + (w.sub ? "" : '<div class="pd-desc-meta">' + x.calls + " picture(s)" +
+        (x.groups ? " · " + x.groups + " group(s)" : "") + (x.errors && x.errors.length ? " · " + x.errors.length + " failed" : "") + "</div>") + "</th>" +
+        cell(w, "labels") + cell(w, "group_labels") + cell(w, "relations") +
+        "<td>" + w.sc.plantuml_valid + "/" + w.sc.plantuml_blocks + "</td>" + cell(w, "plantuml_names") + cell(w, "separation") + "</tr>";
+    }).join("") + "</tbody></table>" +
+    '<div class="pd-desc-meta">' + r.truth.labels + " labelled shapes, " + r.truth.relations + " connections on the slide · " +
+    esc(r.backend) + " · " + r.elapsed_s + " s" + (r.prompt_default ? "" : " · custom prompt") + "</div>" +
+    order.map(function (v) {
+      var x = r.variants[v];
+      return '<details class="pd-eval-txt"><summary>' + esc(names[v]) + " - the text" +
+        (x.score.missed_labels.length ? " (missed: " + esc(x.score.missed_labels.slice(0, 6).join(", ")) + ")" : "") +
+        ((x.score.invented || []).length ? " (invented: " + esc(x.score.invented.slice(0, 6).join(", ")) + ")" : "") +
+        "</summary><pre>" + esc(x.text) + "</pre></details>";
+    }).join("") + "</section>";
+}
+
+function runDescribeEval(whole) {
+  var k = whole.run + "|" + whole.slide, cfg = descSettings();
+  if (DESC.evals[k] && DESC.evals[k].busy) return;
+  var e = DESC.evals[k] = {busy: true}, t0 = Date.now();
+  renderDescribe();
+  var args = {run: whole.run, slide: whole.slide, backend: cfg.backend};
+  if (cfg.prompt && cfg.prompt !== DESC_DEFAULT_PROMPT) args.prompt = cfg.prompt;
+  appJob("describe_eval", args, {timeout: 3600, isolate: true, label: "pptx_diagrams describe eval slide " + whole.slide,
+    onProgress: function () { e.progress = Math.round((Date.now() - t0) / 1000) + " s"; renderDescribe(); }})
+    .then(function (r) { if (r && r.ok && r.variants) e.r = r; else e.err = (r && (r.error || r._error)) || "no result"; },
+          function (err) { e.err = String((err && err.message) || err); })
+    .then(function () { e.busy = false; renderDescribe(); });
+}
+
+function askDescribe(t, q) {                   // -> a promise settled when the answer is in
+  if (!t || DESC.busy) return Promise.resolve();
+  var cfg = descSettings(), e = {q: q, a: null}, k = descKey(t);
+  (DESC.log[k] = DESC.log[k] || []).push(e);
+  DESC.busy = true; renderDescribe();
+  var args = {run: t.run, path: t.path, question: q, backend: cfg.backend};
+  if (cfg.prompt && cfg.prompt !== DESC_DEFAULT_PROMPT) args.prompt = cfg.prompt;
+  return op("explain_image", args).then(function (r) {
+    if (r && r.ok) { e.a = r.text; e.backend = r.backend; e.cached = r.cached; }
+    else e.err = (r && (r.error || r._error)) || "no answer";
+  }, function (err) { e.err = String((err && err.message) || err); })
+    .then(function () { DESC.busy = false; renderDescribe(); });
+}
+
+function describeAll() {                       // the whole slide, then each figure on its own, one after the other
+  var items = DESC.items.slice(), i = 0;
+  (function next() {
+    if (i >= items.length || DESC.items[0] !== items[0]) return;   // done, or another slide opened meanwhile
+    var t = items[i++];
+    if ((DESC.log[descKey(t)] || []).some(function (e) { return !e.q && e.a; })) return next();
+    askDescribe(t, "").then(next);
+  })();
+}
+
+// ---------------------------------------------------------------- the Rendering tab (right sidebar)
+// The open slide rendered by sysdoc (the default here), LibreOffice (documents/libreoffice) and real PowerPoint
+// (documents/msoffice on the Windows machine, reading the deck over VFS) side by side - where a renderer goes wrong.
+var RENDER = {host: null, run: null, slide: 0, results: {}, busy: {}, heat: {}, reports: {}};
+
+// the issue tracker page next to this one (same origin and base path: /<base>/apps/platform/issue_report/?id=ISS-n)
+function issueLink(ref) {
+  var base = location.pathname.replace(/apps\/documents\/pptx_diagrams\/.*$/, "");
+  return base + "apps/platform/issue_report/?id=" + encodeURIComponent(ref || "");
+}
+
+// this page's link to the slide in the Rendering tab (stored with a report so the issue opens the case)
+function renderingLink() {
+  try {
+    var u = new URL(location.href);
+    u.searchParams.set("slide", String(RENDER.slide)); u.searchParams.set("tab", "rendering");
+    return u.toString();
+  } catch (e) { return ""; }
+}
+
+function reportRendering() {
+  var run = RENDER.run, slide = RENDER.slide, k = run + "|" + slide, n = RENDER.host && RENDER.host.querySelector("#pd-rc-note");
+  RENDER.reports[k] = {busy: true}; renderRendering();
+  op("report_render", {run: run, slide: slide, note: n ? n.value.trim() : "", page_url: renderingLink(), confirm: true})
+    .then(function (r) { RENDER.reports[k] = r && r.ok ? r : {error: (r && (r.error || r._error)) || "report failed"}; },
+      function (e) { RENDER.reports[k] = {error: String((e && e.message) || e)}; })
+    .then(function () {
+      var r = RENDER.reports[k];
+      if (r.ok) note((r.existing ? "Already reported as " : "Reported as ") + r.ref + " - open it in Issue Report to work on it.");
+      if (RENDER.run === run && RENDER.slide === slide) renderRendering();
+    });
+}
+
+// the open right-sidebar tab is in the URL (&tab=rendering), so a link opens the slide in the Rendering tab
+function setTabParam(tab) {
+  try {
+    var u = new URL(location.href);
+    if (tab) u.searchParams.set("tab", tab); else u.searchParams.delete("tab");
+    if (u.toString() !== location.href) history.replaceState(history.state, "", u.toString());
+  } catch (e) { /* optional */ }
+}
+var RENDER_NAMES = {sysdoc: "sysdoc (this app's default)", libreoffice: "LibreOffice", office: "Microsoft PowerPoint (COM)"};
+
+function renderTarget(t) {
+  if (RENDER.run === t.run && RENDER.slide === t.slide) return;
+  RENDER.run = t.run; RENDER.slide = t.slide;
+  renderRendering();
+  if (RENDER.host && RENDER.host.offsetParent !== null) runRenderCompare();   // the tab is open: render at once
+}
+
+function renderRendering() {
+  var h = RENDER.host;
+  if (!h) return;
+  if (!RENDER.run) { h.innerHTML = '<div class="pd-desc"><div class="pd-desc-none">Open a slide: it is rendered here by sysdoc, ' +
+    "LibreOffice and Microsoft PowerPoint, to compare.</div></div>"; return; }
+  var k = RENDER.run + "|" + RENDER.slide, r = RENDER.results[k], busy = RENDER.busy[k];
+  var html = '<div class="pd-desc"><div class="pd-desc-bar"><span class="pd-dcard-t">Slide ' + esc(RENDER.slide) +
+    " - three renderers</span>" + '<button type="button" class="pd-btn small" id="pd-rc-go"' + (busy ? " disabled" : "") + ">" +
+    (busy ? "Rendering…" : r ? "Render again" : "Render") + "</button></div>";
+  if (!r && !busy) html += '<div class="pd-desc-none">Renders this slide with each renderer (cached per deck; PowerPoint ' +
+    "runs on the Windows machine).</div>";
+  if (r && !r.ok) html += '<div class="pd-desc-err">' + esc(r.error || r._error || "failed") + "</div>";
+  // each renderer's difference to PowerPoint (render_compare's diff): the closest one named, a flagged one marked
+  var dif = (r && r.diff) || {}, sc = dif.scores || {};
+  if (dif.closest) html += '<div class="pd-desc-meta pd-rc-sum">Closest to PowerPoint: <b>' + esc(RENDER_NAMES[dif.closest] || dif.closest) +
+    "</b>" + (Object.keys(sc).some(function (n) { return sc[n].off; }) ? " · red = a renderer that differs in structure" : "") + "</div>";
+  else if (r && r.ok && !dif.ref) html += '<div class="pd-desc-meta pd-rc-sum">No PowerPoint picture - no difference scores.</div>';
+  // report the case (sysdoc vs PowerPoint) to platform/issue_report: the pictures, scores and this slide's link
+  var rs = RENDER.reports[k], canReport = r && r.ok && r.renders && (r.renders.sysdoc || {}).ok && (r.renders.office || {}).ok && !S.anonymous;
+  if (canReport) html += '<div class="pd-rc-rep">' + (rs && rs.ok ? '<span class="pd-desc-meta">' + (rs.existing ? "Already reported: " : "Reported: ") +
+      '<a href="' + esc(issueLink(rs.ref)) + '" target="_blank" rel="noopener">' + esc(rs.ref) + "</a>" + (rs.host && rs.host !== "here" ? " (on " + esc(rs.host) + ")" : "") + "</span>"
+    : '<input type="text" id="pd-rc-note" class="pd-rc-note" placeholder="What is wrong (optional)" aria-label="What is wrong (optional)">' +
+      '<button type="button" class="pd-btn small" id="pd-rc-report"' + (rs && rs.busy ? " disabled" : "") +
+      ' title="File this slide as a rendering issue (sysdoc vs PowerPoint) with the pictures attached">' + (rs && rs.busy ? "Reporting…" : "Report issue") + "</button>" +
+      (rs && rs.error ? '<span class="pd-desc-err">' + esc(rs.error) + "</span>" : "")) + "</div>";
+  ["sysdoc", "libreoffice", "office"].forEach(function (n) {
+    var x = r && r.renders && r.renders[n], s = sc[n], heatOn = RENDER.heat[n] && s && s.heat_b64;
+    var badge = s && s.area != null ? '<span class="pd-rc-score' + (s.off ? " off" : " ok") + '" title="Share of the slide that differs ' +
+      "from PowerPoint in structure (boxes, fills, text blocks; font differences ignored) - mean pixel difference " +
+      (s.mean * 100).toFixed(1) + '%">' + (s.off ? "differs " : "close ") + (s.area * 100).toFixed(1) + "%</span>"
+      : n === dif.ref ? '<span class="pd-rc-score ok" title="The other renderers are scored against this picture">reference</span>' : "";
+    var tools = s && s.heat_b64 ? '<button type="button" class="pd-btn small" data-heat="' + n + '" aria-pressed="' + (heatOn ? "true" : "false") +
+      '" title="Show where it differs from PowerPoint">' + (heatOn ? "Picture" : "Differences") + "</button>" : "";
+    var sel = $("#pd-renderer"), inUse = sel && sel.value === n;
+    if (x && x.ok && sel) tools += '<button type="button" class="pd-btn small" data-use="' + n + '"' +
+      (inUse ? ' disabled title="The renderer used for processing"' : ' title="Process the next runs with this renderer"') + ">" +
+      (inUse ? "In use" : "Use") + "</button>";
+    html += '<section class="pd-dcard"><div class="pd-dcard-h"><span class="pd-dcard-t">' + esc(RENDER_NAMES[n]) +
+      (dif.closest === n ? " ★" : "") + "</span>" + badge +
+      '<span class="pd-desc-meta">' + (x && x.ok ? (x.cached ? "cached" : (x.ms / 1000).toFixed(1) + " s") : "") + "</span>" + tools + "</div>" +
+      (!x ? '<div class="pd-desc-busy">' + (busy ? "rendering…" : "") + "</div>"
+        : x.ok ? '<div class="pd-desc-fig"><img data-r="' + n + '" alt="slide ' + esc(RENDER.slide) + " rendered by " + esc(RENDER_NAMES[n]) +
+                 (heatOn ? ", differences to PowerPoint in red" : "") + '" title="Double-click: full size" src="data:image/png;base64,' +
+                 (heatOn ? s.heat_b64 : x.png_b64) + '"></div>'
+        : '<div class="pd-desc-err">' + esc(x.error || x._error || "failed") + "</div>") + "</section>";
+  });
+  h.innerHTML = html + "</div>";
+  h.querySelector("#pd-rc-go").addEventListener("click", function () { runRenderCompare(true); });
+  var rep = h.querySelector("#pd-rc-report");
+  if (rep) rep.addEventListener("click", function () { reportRendering(); });
+  h.querySelectorAll("button[data-heat]").forEach(function (b) {
+    b.addEventListener("click", function () { var n = b.getAttribute("data-heat"); RENDER.heat[n] = !RENDER.heat[n]; renderRendering(); });
+  });
+  h.querySelectorAll("button[data-use]").forEach(function (b) {
+    b.addEventListener("click", function () {
+      var sel = $("#pd-renderer"), n = b.getAttribute("data-use");
+      if (!sel) return;
+      sel.value = n; sel.dispatchEvent(new Event("change", {bubbles: true}));
+      note("Renderer for the next processing: " + (RENDER_NAMES[n] || n) + " - process the deck again to use it.");
+      renderRendering();
+    });
+  });
+  h.querySelectorAll("img[data-r]").forEach(function (img) {
+    img.addEventListener("dblclick", function () {
+      var w = window.open("", "_blank");
+      fetch(img.src).then(function (x) { return x.blob(); }).then(function (b) { if (w) w.location.href = URL.createObjectURL(b); });
+    });
+  });
+}
+
+function runRenderCompare(force) {
+  var run = RENDER.run, slide = RENDER.slide, k = run + "|" + slide;
+  if (!run || RENDER.busy[k] || (RENDER.results[k] && !force)) return;
+  RENDER.busy[k] = true; renderRendering();
+  op("render_compare", {run: run, slide: slide}).then(function (r) { RENDER.results[k] = r || {ok: false, error: "no reply"}; },
+    function (e) { RENDER.results[k] = {ok: false, error: String((e && e.message) || e)}; })
+    .then(function () { RENDER.busy[k] = false; if (RENDER.run === run && RENDER.slide === slide) renderRendering(); });
+}
+
 window.AppUIReady.then(function () {
   S.app = AppUI.createApp({
     id: "documents-pptx-diagrams",
@@ -914,6 +1892,7 @@ window.AppUIReady.then(function () {
     leftSidebar: {width: 300, tabs: [{id: "nav", label: "Decks", type: "sections", config: {
       storageKey: "pptx_diagrams-left", hashRouting: false,
       sections: [
+        // the deck list: signed in, every run; without sign-in, the decks of folders shared for listing (shared_decks)
         {id: "files", label: "Files", render: function (panel) {
           S.filesHost = panel; panel.classList.add("pd-files");
           panel.innerHTML = '<div class="empty">Loading…</div>'; if (S.runs.length) renderFiles();
@@ -924,27 +1903,60 @@ window.AppUIReady.then(function () {
           if (S.slideView) renderSlides(S.slideView.name, S.slideView.r, S.curSlide);
         }}]}}]},
     content: { render: function (el) { S.root = mountContent(el); } },
+    // the Describe panel: the selected image in text (and questions about it), for anyone who can open the run
+    rightSidebar: {width: 340, title: "Describe", tabs: [{id: "describe", label: "Describe", active: true,
+      render: function (h) {
+        // the panel's OWN element: the shell may move the page's sidebar content into a tab (a manifest sidebar
+        // joins the right side), so writing into the region itself wiped that tab host - and Describe vanished
+        var box = document.createElement("div");
+        box.className = "pd-desc-host";
+        h.appendChild(box);
+        DESC.host = box; renderDescribe();
+      }},
+      {id: "rendering", label: "Rendering", render: function (h) {
+        var box = document.createElement("div");
+        box.className = "pd-desc-host";
+        h.appendChild(box);
+        RENDER.host = box; renderRendering();
+        if (RENDER.run) setTimeout(function () { if (box.offsetParent !== null) runRenderCompare(); }, 0);
+      }}]},
     statusbar: {},
   });
   function wire() {
     if (!S.root || !S.filesHost) { setTimeout(wire, 20); return; }
-    // the shared Layers sidebar (manifest sidebars_shown): a picked VFS deck / folder becomes the source
+    // the right sidebar's tab <-> &tab= in the URL: a link with tab=rendering opens the Rendering tab
+    try {
+      if (new URLSearchParams(location.search).get("tab") === "rendering") (function open(n) {
+        // the full shell: sidebars.activate(position, id) (activateSidebarTab on the AppUI app object); the
+        // portable shim: activateRightTab(id)
+        var a = S.app || {};
+        var ok = a.sidebars && a.sidebars.activate ? a.sidebars.activate("right", "rendering")
+          : a.activateSidebarTab ? a.activateSidebarTab("right", "rendering")
+          : a.activateRightTab ? a.activateRightTab("rendering") : false;
+        if (!ok && n < 20) setTimeout(function () { open(n + 1); }, 100);
+      })(0);
+    } catch (e) { /* optional */ }
+    var right = document.getElementById("app-right");
+    if (right) right.addEventListener("click", function (ev) {
+      var t = ev.target && ev.target.closest && ev.target.closest('[role="tab"]');
+      if (!t) return;
+      var label = (t.textContent || "").trim();
+      if (label === "Rendering") setTabParam("rendering"); else if (label === "Describe") setTabParam("");
+    });
+    // the shared Layers sidebar (manifest sidebars_shown, mounted by the AppUI shell): a picked VFS deck / folder
+    // becomes the source. The page used to mount it again itself - two sidebars, each writing its layer to the URL.
     if (window.AppUIHostHooks) AppUIHostHooks.register("pptx_diagrams.layers", {onSelect: function (sel) {
       if (!sel || sel.action !== "use" || sel.layer !== "vfs") return;
       $("#pd-src").value = sel.uri;
       if (/\.pptx$/i.test(sel.uri)) inspect(); else processFolder();
     }});
-    AppUIAssets.load("feedback").then(function () {
-      if (window.AppUIPanelApp && AppUIPanelApp.mountDeclaredSidebars) return AppUIPanelApp.mountDeclaredSidebars({appId: APP});
-    }).catch(function (e) { (log.warn || console.warn).call(log, "layers sidebar not mounted", e); });
     $("#pd-browse").addEventListener("click", browse);
     $("#pd-browse-dir").addEventListener("click", browseFolder);
     $("#pd-folder").addEventListener("click", processFolder);
     $("#pd-inspect").addEventListener("click", inspect);
     $("#pd-process").addEventListener("click", process);
     $("#pd-src").addEventListener("keydown", function (e) { if (e.key === "Enter") inspect(); });
-    showStatus();
-    loadRuns();
+    pageOpen();
   }
   wire();
 }).catch(function (e) {

@@ -32,6 +32,7 @@ var _open = {};          // job id -> true while its detail panel is expanded
 var _receipts = {};
 var _detail = {};        // job id -> last fetched full job (get)
 var _lastJobs = [];
+var _historyLimit = 50;
 
 function fmtTs(t) { return t ? new Date(t * 1000).toLocaleString() : ""; }
 function fmtDur(s) {
@@ -109,7 +110,7 @@ function detailHtml(j) {
     kv("submitted", fmtTs(j.submitted_ts)) + kv("started", fmtTs(j.started_ts)) + kv("finished", fmtTs(j.done_ts)) +
     kv("elapsed", el != null ? fmtDur(el) : "") + kv("timeout", j.timeout ? fmtDur(j.timeout) : "") +
     kv("exit", j.exit) + kv("timed out", j.timed_out ? "yes" : "") + kv("reclaimed", j.reclaim_count ? (j.reclaim_count + "×") : "") +
-    kv("cwd", j.cwd) + kv("error", j.error);
+    kv("cwd", j.cwd) + kv("error", j.error) + kv("restart recovery", j.dead_lettered||j.review_required ? "Needs review before resubmission" : "");
   if (p) h += kv("progress", (p.fraction != null ? Math.round(p.fraction * 100) + "% " : "") + (p.done != null && p.total && !p.detail ? "(" + p.done + "/" + p.total + ") " : "") + (p.detail || "") + (p.eta_s ? " · eta " + fmtDur(p.eta_s) : ""));
   h += '</div>';
   if (j.kind === "run") h += pre("command", j.cmd) + pre("script", j.script);
@@ -132,14 +133,29 @@ async function loadDetail(id) {
 }
 
 async function refresh(root) {
-  var r = await api("list", { which: "all", limit: 50 });
+  var responses=await Promise.all([api("list",{which:"all",limit:_historyLimit}),api("status",{}).catch(function(){return {ok:false};})]);
+  var r=responses[0], overview=responses[1]||{};
   var box = root.querySelector("#wr-jobs");
   if (!r.ok) { box.innerHTML = '<div class="empty">' + esc(r._error||"error") + '</div>'; return; }
   var all = r.jobs || [];
+  var recoveryIds={};
+  for(var recovered of overview.dead_lettered||[]){
+    recoveryIds[recovered.id]=true;
+    if(!all.some(function(job){return job.id===recovered.id;})){
+      var detail=_detail[recovered.id]||await loadDetail(recovered.id).catch(function(){return null;});
+      all.push(Object.assign({kind:"op",status:"error",dead_lettered:true},recovered,detail||{}));
+    }
+  }
+  function needsReview(job){return !!(job.dead_lettered||job.review_required||recoveryIds[job.id]);}
+  var deepId = new URLSearchParams(location.search).get("job_id");
+  if (deepId && _detail[deepId] && !all.some(function (x) { return x.id === deepId; })) {
+    all = [_detail[deepId]].concat(all);
+  }
   _lastJobs = all;
   var isActive = function (j) { return j.status === "pending" || j.status === "running" || j.status === "claimed"; };
   var active = all.filter(isActive);
-  var recent = all.filter(function (j) { return !isActive(j); }).sort(function (a, b) {
+  var recovery=all.filter(needsReview);
+  var recent = all.filter(function (j) { return !isActive(j)&&!needsReview(j); }).sort(function (a, b) {
     return (b.done_ts || b.submitted_ts || 0) - (a.done_ts || a.submitted_ts || 0); });
   // refresh the full record of every expanded job (running ones change; finished ones once)
   var ids = Object.keys(_open).filter(function (id) { return _open[id]; });
@@ -153,12 +169,27 @@ async function refresh(root) {
     if (j && _detail[id]) _detail[id] = Object.assign({}, _detail[id], { progress: j.progress, status: j.status });
   });
   var scroll = box.scrollTop;
-  var html = '<div class="wr-h">Active (' + active.length + ')</div>';
+  var html='';
+  if(recovery.length){
+    html+='<section class="wr-recovery" aria-label="Restart recovery"><div class="wr-h">Needs review after restart ('+recovery.length+')</div><p>These jobs were interrupted or stopped by restart safeguards. They remain in history rather than the active queue. Inspect their details and any endpoint receipt before resubmitting; they are not replayed automatically.</p>'+recovery.map(jobRow).join('')+'</section>';
+  }
+  html += '<div class="wr-h">Active (' + active.length + ')</div>';
   html += active.length ? active.map(jobRow).join('') : '<div class="empty">No active jobs.</div>';
   html += '<div class="wr-h">Recent (' + recent.length + ')</div>';
   html += recent.length ? recent.map(jobRow).join('') : '<div class="empty">No history.</div>';
+  html+='<p class="muted">Showing up to '+_historyLimit+' recent jobs; the server retains the latest '+(overview.history||200)+' terminal jobs. Pending jobs are persisted separately.</p>';
+  if(_historyLimit<200)html+='<button id="wr-history-more" type="button">Show retained history</button>';
   box.innerHTML = html;
+  var more=box.querySelector('#wr-history-more');if(more)more.onclick=function(){_historyLimit=200;void refresh(root);};
   box.scrollTop = scroll;
+  if (deepId && !window._wrDeepScrolled) {
+    var elRow = box.querySelector('.wr-job[data-jid="' + deepId.replace(/"/g, '\\"') + '"]');
+    if (elRow) {
+      window._wrDeepScrolled = true;
+      elRow.style.outline = "2px solid var(--accent, #2563eb)";
+      elRow.scrollIntoView({ behavior: "smooth", block: "center" });
+    }
+  }
 }
 
 async function toggleJob(root, id) {
@@ -370,6 +401,19 @@ window.AppUIReady.then(function () {
     _root.querySelector("#wr-workflow-create").onclick=function(){createWorkflow(_root);};
     refreshWorkflows(_root);
     refreshSchedules(_root);
+    var deepJobId = new URLSearchParams(location.search).get("job_id");
+    if (deepJobId) {
+      _open[deepJobId] = true;
+      loadDetail(deepJobId).then(function () {
+        return refresh(_root);
+      }).then(function () {
+        var elRow = _root.querySelector('.wr-job[data-jid="' + deepJobId.replace(/"/g, '\\"') + '"]');
+        if (elRow) {
+          elRow.style.outline = "2px solid var(--accent, #2563eb)";
+          elRow.scrollIntoView({ behavior: "smooth", block: "center" });
+        }
+      });
+    }
     setAuto(true); poller.refresh();
     _app.setStatus("Background job queue (local / remote via remote_runner).");
   }

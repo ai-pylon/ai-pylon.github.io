@@ -224,7 +224,8 @@ def _windows_kill_on_close_job():
     if not job:
         return None
     info = EXTENDED()
-    info.BasicLimitInformation.LimitFlags = 0x2000  # JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE
+    # KILL_ON_JOB_CLOSE | BREAKAWAY_OK: only workers that ask (CREATE_BREAKAWAY_FROM_JOB) outlive the daemon
+    info.BasicLimitInformation.LimitFlags = 0x2000 | 0x0800
     if not k32.SetInformationJobObject(wintypes.HANDLE(job), 9, ctypes.byref(info), ctypes.sizeof(info)):
         k32.CloseHandle(wintypes.HANDLE(job))
         return None

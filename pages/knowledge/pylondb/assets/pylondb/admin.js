@@ -147,9 +147,11 @@
         msg.textContent = 'Submitting summarize job for "' + a + '"…';
         if (global.AppUIApi && typeof global.AppUIApi.runJob === 'function') {
           try {
-            var jr = await global.AppUIApi.runJob('/v1/apps/' + P.APP_ID + '/vis_summarize',
-              { alias: a, budget: 40, as_job: true, confirm: true },
-              { onProgress: function (st) { msg.textContent = 'Job status: ' + (st && st.status || 'running'); } });
+            // runJob(appId, op, body, options): the op runs AS the work_runner job (so no as_job in its own args)
+            var jr = await global.AppUIApi.runJob(P.APP_ID, 'vis_summarize',
+              { alias: a, budget: 40, confirm: true },
+              { timeout: 3600, label: 'pylondb summarize ' + a,
+                onProgress: function (p) { msg.textContent = 'Job status: running' + (p && p.detail ? ' - ' + p.detail : ''); } });
             msg.textContent = jr && jr.ok ? 'Summarize complete.' : (jr && jr.error || 'Summarize finished.');
             P.toast('Summarize finished for ' + a);
             return;

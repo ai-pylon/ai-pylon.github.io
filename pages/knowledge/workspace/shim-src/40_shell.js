@@ -25,6 +25,10 @@
       if (typeof config.onTabMove === 'function') _onTabMove = config.onTabMove;
       if (left) buildSidebar(left, config.leftSidebar, 'left');
       if (right) buildSidebar(right, config.rightSidebar, 'right');
+      // Phone / narrow window: sidebars become drawers (35_compact.js).
+      var _compact = _mountCompact(document.getElementById('app-main'), left, right,
+        {left: function () { return shell.toggleLeftSidebar(); }, right: function () { return shell.toggleRightSidebar(); }});
+      var _compactRefresh = function () { if (_compact) _compact.refresh(); };
 
       if (content && config.content && typeof config.content.render === 'function') {
         content.replaceChildren();
@@ -37,9 +41,11 @@
         },
         showStatusLog: function () { _statusShowLog(); },
         toggleLeftSidebar: function () {
+          if (_compact && _compact.active()) return _compact.toggle('left');
           if (left) left.classList.toggle('ai-app-hidden');
         },
         toggleRightSidebar: function () {
+          if (_compact && _compact.active()) return _compact.toggle('right');
           if (right) right.classList.toggle('ai-app-hidden');
         },
         activateLeftTab: function (tabId) {
@@ -63,6 +69,8 @@
           buildSidebar(right, config.rightSidebar, 'right');
           right.classList.remove('ai-app-hidden');
           if (right._activateTab) right._activateTab(tab.id);
+          _compactRefresh();
+          if (_compact && _compact.active()) _compact.open('right');
           return true;
         },
         // Remove a right-sidebar tab by id (the × on closable tabs). Sidebar-only.
@@ -80,6 +88,8 @@
           buildSidebar(left, config.leftSidebar, 'left');
           left.classList.remove('ai-app-hidden');
           if (left._activateTab) left._activateTab(tab.id);
+          _compactRefresh();
+          if (_compact && _compact.active()) _compact.open('left');
           return true;
         },
         removeLeftTab: function (tabId) {
@@ -93,6 +103,7 @@
           lists = lists || {};
           if (left && lists.left) { config.leftSidebar = config.leftSidebar || {}; config.leftSidebar.tabs = lists.left; buildSidebar(left, config.leftSidebar, 'left'); left.classList.remove('ai-app-hidden'); }
           if (right && lists.right) { config.rightSidebar = config.rightSidebar || {}; config.rightSidebar.tabs = lists.right; buildSidebar(right, config.rightSidebar, 'right'); if (lists.right.length) right.classList.remove('ai-app-hidden'); }
+          _compactRefresh();
           if (lists.activate) { var sideCtl = (lists.activateSide === 'left') ? left : right; if (sideCtl && sideCtl._activateTab) sideCtl._activateTab(lists.activate); }
           return true;
         },

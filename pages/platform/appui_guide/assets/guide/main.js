@@ -12,8 +12,15 @@ function renderDocs(host) {
   return docsFeature.mount('renderDocs', host);
 }
 
+var patternsFeature;
+function renderPatterns(host) {
+  if (!patternsFeature) patternsFeature = AppUILazyFeature.create({src:new URL('./patterns.js', import.meta.url).href});
+  return patternsFeature.mount('renderPatterns', host);
+}
+
 // ===================================================== MOUNT ===============
 var SECTIONS = [
+  { id: "patterns", label: "Layouts & patterns", render: renderPatterns },
   { id: "components", label: "🧩 Components", render: renderGallery },
   { id: "catalog", label: "📋 Catalog", render: renderCatalog },
   { id: "apps", label: "📱 Apps", render: renderApps },

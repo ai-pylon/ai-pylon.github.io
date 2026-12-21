@@ -342,7 +342,7 @@
       var onPlatform = !!window.WS_PLATFORM || /\/pages\//.test(window.location.pathname);
       function _loadShim(done) {
         var sh = document.createElement('script');
-        sh.src = 'appui-shim.js?v=23';
+        sh.src = 'appui-shim.js?v=27';
         sh.onload = function () { if (done) done(); };
         sh.onerror = function () { if (done) done(); };
         document.head.appendChild(sh);
@@ -435,7 +435,7 @@
     // window.WS_PERF.appjs_ms (also logged once). No behavior change.
     try { performance.mark && performance.mark("ws-appjs-start"); } catch (e) {}
   </script>
-  <script src="app.js?v=1338"></script>
+  <script src="app.js?v=1356"></script>
   <script>
     try {
       performance.mark && performance.mark("ws-appjs-end");

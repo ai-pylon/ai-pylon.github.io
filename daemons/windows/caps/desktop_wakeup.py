@@ -105,7 +105,7 @@ def _detect_modern_standby():
     try:
         import subprocess
         out = subprocess.run(["powercfg", "/a"], capture_output=True, text=True,
-                             timeout=8).stdout.lower()
+                             timeout=8, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0)).stdout.lower()
         return "s0 low power idle" in out
     except Exception:  # noqa: BLE001
         return False
@@ -257,9 +257,25 @@ class _Wakeup:
             _LOG.warning('Keep-awake activity failed', extra={'fields': {
                 'error': self._input_last_error, 'retry_seconds': 5}})
 
+    def _extend_on_activity(self):
+        """The timer runs from the user's LAST REAL input, not from when it was started: while someone uses the PC
+        (keyboard / mouse, never our own synthetic nudge) the deadline moves to last input + duration. Before this the
+        hour counted from the (auto-)resume, so it expired in the middle of active use - and if the user then only
+        read / listened for a few minutes the display went off and the PC entered Modern Standby (seen 2026-12-15:
+        expired 10:50, 15:33 with the user idle 2-15 min; standby followed 5-10 min later)."""
+        if not (self.active and self._deadline is not None and self.duration_seconds and self._session_interactive):
+            return
+        try:
+            idle = float(self._user_idle_seconds())
+            if 0 <= idle < self.duration_seconds:
+                self._deadline = max(self._deadline, time.monotonic() - idle + self.duration_seconds)
+        except (OSError, TypeError, ValueError):
+            pass                                     # no idle reading this tick: keep the deadline as it is
+
     def _step(self):
         """Only the keep-awake worker calls this: power requests are per-thread."""
         with self._lock:
+            self._extend_on_activity()
             if self.active and self._deadline is not None and time.monotonic() >= self._deadline:
                 self.active = False
                 self._expired = True
@@ -338,7 +354,7 @@ class _Wakeup:
         try:
             out = subprocess.run(
                 ["powercfg", "/query", "SCHEME_CURRENT", "SUB_VIDEO", "VIDEOIDLE"],
-                capture_output=True, text=True, timeout=8).stdout
+                capture_output=True, text=True, timeout=8, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0)).stdout
         except Exception:  # noqa: BLE001
             return (None, None)
         ac = dc = None
@@ -368,13 +384,13 @@ class _Wakeup:
                 # powercfg /change takes MINUTES; our stored values are seconds.
                 mode = "/setacvalueindex" if flag.endswith("-ac") else "/setdcvalueindex"
                 result = subprocess.run(["powercfg", mode, "SCHEME_CURRENT", "SUB_VIDEO", "VIDEOIDLE", str(int(secs))],
-                                        capture_output=True, text=True, timeout=8)
+                                        capture_output=True, text=True, timeout=8, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
                 ok = result.returncode == 0 and ok
             except Exception:  # noqa: BLE001
                 ok = False
         if ok:
             result = subprocess.run(["powercfg", "/setactive", "SCHEME_CURRENT"],
-                                    capture_output=True, text=True, timeout=8)
+                                    capture_output=True, text=True, timeout=8, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
             ok = result.returncode == 0
         return ok
 

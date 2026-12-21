@@ -1,12 +1,12 @@
 {
   "schema_version": 1,
-  "count": 128,
-  "page_count": 113,
+  "count": 108,
+  "page_count": 93,
   "apps": [
     {
-      "id": "ai/kiro_doctor",
+      "id": "ai/kiro/doctor",
       "group": "ai",
-      "name": "kiro_doctor",
+      "name": "doctor",
       "title": "Kiro Doctor",
       "category": "ai/kiro",
       "description": "Diagnose + repair kiro-cli session-resume failures. A stale {session_id}.lock left by a crashed/killed kiro-cli process blocks --resume-id with 'Access is denied (os error 5)' / 'Session is active in another process'. This app scans the CLI session store (~/.kiro/sessions/cli, relocatable via KIRO_HOME), classifies each lock STALE (owner PID dead) vs ACTIVE, and clears the stale ones (backing each up to <lock>.bak). Pure stdlib, no daemon. Read ops are read_only; fix is safety=confirm and never removes an ACTIVE lock unless force=true. Ported from ai-pylon v1.",
@@ -16,16 +16,16 @@
       "workspace": {
         "role": "infra"
       },
-      "api": "/v1/apps/ai/kiro_doctor",
+      "api": "/v1/apps/ai/kiro/doctor",
       "has_api": true,
-      "page": "/pages/ai/kiro_doctor/",
+      "page": "/pages/ai/kiro/doctor/",
       "has_page": true,
       "needs_apps": []
     },
     {
-      "id": "ai/kiro_indicator",
+      "id": "ai/kiro/indicator",
       "group": "ai",
-      "name": "kiro_indicator",
+      "name": "indicator",
       "title": "Kiro Activity Indicator",
       "category": "ai/kiro",
       "description": "Detects whether kiro-cli is actively responding (the >500B-growth-within-10s heuristic over ~/.kiro/sessions/cli/*.jsonl, relocatable via KIRO_HOME) and signals a tray LEVEL via system/notify (ongoing while active, ok while idle). The portable, env-agnostic half of the v1 kiro_indicator; the Win32 overlay HUD is deferred to a future cap:desktop.overlay daemon. Call `tick` on a schedule (or after a file_watch change event) to drive the tray.",
@@ -35,7 +35,7 @@
       "workspace": {
         "role": "infra"
       },
-      "api": "/v1/apps/ai/kiro_indicator",
+      "api": "/v1/apps/ai/kiro/indicator",
       "has_api": true,
       "page": null,
       "has_page": false,
@@ -45,9 +45,9 @@
       ]
     },
     {
-      "id": "ai/kiro_usage",
+      "id": "ai/kiro/usage",
       "group": "ai",
-      "name": "kiro_usage",
+      "name": "usage",
       "title": "Kiro Usage",
       "category": "ai/kiro",
       "description": "kiro-cli credit/usage metering + local session analysis (migrated from the v1 kiro_cli_helper — a FinOps/observability tool, NOT an LLM backend; no overlap with ai/llm_server). `usage` reports remaining credits/limits for the active profile via the private CodeWhisperer GetUsageLimits API (read from the local kiro-cli token, never returned); `sessions` summarizes per-session credit totals from the local ~/.kiro/sessions stores (v2+v3). Both read local machine state + degrade cleanly when kiro-cli isn't installed. All read_only.",
@@ -57,7 +57,7 @@
       "workspace": {
         "role": "infra"
       },
-      "api": "/v1/apps/ai/kiro_usage",
+      "api": "/v1/apps/ai/kiro/usage",
       "has_api": true,
       "page": null,
       "has_page": false,
@@ -69,7 +69,7 @@
       "name": "llm_server",
       "title": "LLM Chat",
       "category": "ai",
-      "description": "The platform's LLM chat app with pluggable backends: 'kiro' (kiro-cli ACP local agent) and the ones app packs contribute (e.g. an OpenAI-compatible API with device-code SSO). Portable core; backends are plugins. With use_tools=true, chat wires the hierarchical platform/tool_catalog so the model DISCOVERS tools (browse/search/recommend → detail) and then executes them via apphost (require_facet=tool) — the deliberate alternative to a flat MCP tool dump.",
+      "description": "The platform's LLM chat app with pluggable backends: 'kiro' (kiro-cli ACP local agent) and the ones app packs contribute (e.g. an OpenAI-compatible API with device-code SSO). Portable core; backends are plugins. With use_tools=true, chat wires the hierarchical tools/tool_catalog so the model DISCOVERS tools (browse/search/recommend → detail) and then executes them via apphost (require_facet=tool) — the deliberate alternative to a flat MCP tool dump.",
       "tags": [
         "assistant"
       ],
@@ -82,7 +82,7 @@
       "has_page": true,
       "needs_apps": [
         "platform/auth_http",
-        "platform/tool_catalog",
+        "tools/tool_catalog",
         "knowledge/vis",
         "system/notify",
         "platform/page_automation",
@@ -132,7 +132,7 @@
       "id": "ai/vrs",
       "group": "ai",
       "name": "vrs",
-      "title": "Retrieval Services (VRS)",
+      "title": "VRS — Virtual Retrieval Service",
       "category": "provider",
       "description": "VRS - the Virtual Retrieval Service layer: services that answer questions GROUNDED in a document collection that stays in the service (Gemini Notebook notebooks today, Glean later). Aggregates every app's manifest 'vrs_provider' block and offers one normalized API + LLM tools: providers, collections (each addressed vrs://<provider>://<collection>), ask (answer + citations + follow-ups), ask_many (same question to several collections in parallel), search (passages, for providers that support it). The old address vrs://<provider>/<collection> is still accepted. Contract: apps/ai/vrs/VRS.md.",
       "tags": [
@@ -484,7 +484,7 @@
       "needs_apps": []
     },
     {
-      "id": "file/drive_index",
+      "id": "google/drive_index",
       "group": "file",
       "name": "drive_index",
       "title": "Drive Index",
@@ -492,16 +492,16 @@
       "description": "Owner-only sharded My Drive file metadata. Music2 pilot.",
       "tags": [],
       "workspace": {},
-      "api": "/v1/apps/file/drive_index",
+      "api": "/v1/apps/google/drive_index",
       "has_api": true,
-      "page": "/pages/file/drive_index/",
+      "page": "/pages/google/drive_index/",
       "has_page": true,
       "needs_apps": [
-        "file/gdrive"
+        "google/drive"
       ]
     },
     {
-      "id": "file/drive_manager",
+      "id": "google/drive_gallery",
       "group": "file",
       "name": "drive_manager",
       "title": "Drive Manager",
@@ -513,14 +513,14 @@
       "workspace": {
         "role": "provider"
       },
-      "api": "/v1/apps/file/drive_manager",
+      "api": "/v1/apps/google/drive_gallery",
       "has_api": true,
-      "page": "/pages/file/drive_manager/",
+      "page": "/pages/google/drive_gallery/",
       "has_page": true,
       "needs_apps": []
     },
     {
-      "id": "file/drive_share",
+      "id": "google/drive_share",
       "group": "file",
       "name": "drive_share",
       "title": "Drive Share",
@@ -532,9 +532,9 @@
       "workspace": {
         "role": "infra"
       },
-      "api": "/v1/apps/file/drive_share",
+      "api": "/v1/apps/google/drive_share",
       "has_api": true,
-      "page": "/pages/file/drive_share/",
+      "page": "/pages/google/drive_share/",
       "has_page": true,
       "needs_apps": []
     },
@@ -592,7 +592,7 @@
       ]
     },
     {
-      "id": "file/gdrive",
+      "id": "google/drive",
       "group": "file",
       "name": "gdrive",
       "title": "Google Drive",
@@ -604,14 +604,14 @@
       "workspace": {
         "role": "fetcher"
       },
-      "api": "/v1/apps/file/gdrive",
+      "api": "/v1/apps/google/drive",
       "has_api": true,
-      "page": "/pages/file/gdrive/",
+      "page": "/pages/google/drive/",
       "has_page": true,
       "needs_apps": [
         "platform/credential",
         "platform/work_runner",
-        "file/drive_manager"
+        "google/drive_gallery"
       ]
     },
     {
@@ -662,7 +662,7 @@
       "id": "file/vfs",
       "group": "file",
       "name": "vfs",
-      "title": "VFS (Virtual File System)",
+      "title": "VFS — Virtual File System",
       "category": "provider",
       "description": "Location-transparent file access across backends via one self-describing URL: vfs://{endpoint}/{path}. endpoint carries its transport — file:///… or the self host (reach 'fs', this machine's real disk, in-process) or ssh://host (reach 'ssh', remote SFTP via the platform/auth_ssh app). One uniform op contract (list/tree/read/write/stat/mkdir/delete/rename) regardless of where the bytes live. Portable: no win32, no paramiko in this app — the SSH half is delegated app-to-app to platform/auth_ssh; the local half is stdlib os. Ported (minimal core) from remote_ws's VFS.",
       "tags": [
@@ -678,7 +678,7 @@
       "needs_apps": [
         "platform/auth_http",
         "platform/auth_ssh",
-        "file/gdrive"
+        "google/drive"
       ]
     },
     {
@@ -1008,7 +1008,7 @@
       "page": "/pages/knowledge/vis/",
       "has_page": true,
       "needs_apps": [
-        "platform/tool_catalog",
+        "tools/tool_catalog",
         "knowledge/knowledge_base",
         "platform/layers"
       ]
@@ -1091,9 +1091,9 @@
       ]
     },
     {
-      "id": "media/video",
-      "group": "media",
-      "name": "video",
+      "id": "office/meeting_video",
+      "group": "office",
+      "name": "meeting_video",
       "title": "Video",
       "category": "media",
       "description": "Video player with a synced transcript: play a downloaded meeting recording (SharePoint / Stream / Teams, via platform/downloader) or any workspace video, follow and search its transcript (the .vtt subtitles saved beside it), export SRT, and ask the AI about it - action items, decisions, a summary of a selected range. The v2 port of v1 ai-pylon pages/media/video.",
@@ -1105,9 +1105,9 @@
       "workspace": {
         "role": "provider"
       },
-      "api": "/v1/apps/media/video",
+      "api": "/v1/apps/office/meeting_video",
       "has_api": true,
-      "page": "/pages/media/video/",
+      "page": "/pages/office/meeting_video/",
       "has_page": true,
       "needs_apps": [
         "file/vfs",
@@ -1140,417 +1140,6 @@
       "needs_apps": [
         "platform/auth_http"
       ]
-    },
-    {
-      "id": "office/teams",
-      "group": "office",
-      "name": "teams",
-      "title": "Teams",
-      "category": "office",
-      "description": "Fetch Microsoft Teams data (conversations + messages). Portable app: auth comes from the platform/credential app (a browser-bound `teams` MSAL credential → credential.fetch injects the ic3.teams bearer via the signed-in browser). Fetch-only; no CDP/win32 here.",
-      "tags": [
-        "m365"
-      ],
-      "workspace": {
-        "role": "provider"
-      },
-      "api": "/v1/apps/office/teams",
-      "has_api": true,
-      "page": "/pages/office/teams/",
-      "has_page": true,
-      "needs_apps": [
-        "platform/auth_http",
-        "file/vfs"
-      ]
-    },
-    {
-      "id": "personal/book",
-      "group": "personal",
-      "name": "book",
-      "title": "Book & Ebook Catalog",
-      "category": "personal/knowledge",
-      "description": "Book and ebook catalog with ISBN/ASIN identity, edition-verified Amazon HTML parsing, and reading notes.",
-      "tags": [
-        "store"
-      ],
-      "workspace": {
-        "role": "provider"
-      },
-      "api": "/v1/apps/personal/book",
-      "has_api": true,
-      "page": "/pages/personal/book/",
-      "has_page": true,
-      "needs_apps": [
-        "platform/downloader"
-      ]
-    },
-    {
-      "id": "personal/documents",
-      "group": "personal",
-      "name": "documents",
-      "title": "Documents",
-      "category": "personal",
-      "description": "Upload personal documents (docx, pdf, xlsx, pptx, images, ...) into a dedicated Google Drive folder (default: My Drive/Documents, config drive_root) with AI help: text extraction via documents/sysdoc_converter and documents/ocr (images, scanned PDFs), auto-routing to a subfolder, a suggested file name, a summary, key points and tags. Uploads go through file/gdrive and are recorded in a searchable history (summary + tags), so an assistant can answer 'where did I file X'. Browser uploads are staged by a raw-body PUT route, then analyzed and uploaded.",
-      "tags": [
-        "storage",
-        "docs"
-      ],
-      "workspace": {
-        "role": "handler",
-        "comment": "acts ON a workspace file: the 'Send to Drive Documents' action files it (AI-routed) into Google Drive."
-      },
-      "api": "/v1/apps/personal/documents",
-      "has_api": true,
-      "page": "/pages/personal/documents/",
-      "has_page": true,
-      "needs_apps": [
-        "file/gdrive",
-        "documents/sysdoc_converter",
-        "documents/ocr",
-        "ai/llm_server",
-        "file/vfs"
-      ]
-    },
-    {
-      "id": "personal/fish",
-      "group": "personal",
-      "name": "fish",
-      "title": "Fish Market",
-      "category": "personal",
-      "description": "Compare seafood portions, prices and reviews from saved market research.",
-      "tags": [],
-      "workspace": {
-        "role": "provider"
-      },
-      "api": "/v1/apps/personal/fish",
-      "has_api": true,
-      "page": "/pages/personal/fish/",
-      "has_page": true,
-      "needs_apps": []
-    },
-    {
-      "id": "personal/gemini_notebook",
-      "group": "personal",
-      "name": "gemini_notebook",
-      "title": "Gemini Notebook",
-      "category": "personal/cloud",
-      "description": "Gemini Notebook (formerly Google NotebookLM) from pylon: list/create notebooks, add sources (web/YouTube urls, text, Google Drive docs, workspace files, 3GPP specs from knowledge/3gpp_spec), ask questions answered from those sources with citations, generate + download Studio artifacts (audio/video overviews, reports, quizzes, mind maps, slides) into the workspace, notes and web research. Backed by the open-source gemini-notebook-mcp-cli library (dependencies/gemini-notebook-mcp-cli, Python >= 3.11) running in this app's own venv as a bridge process; uses Google's internal web APIs with the user's own Google login (cookies), so it can break when Google changes them.",
-      "tags": [
-        "assistant",
-        "3gpp",
-        "docs",
-        "workspace"
-      ],
-      "workspace": {
-        "role": "fetcher",
-        "comment": "Brings Studio artifacts from Gemini Notebook INTO the active workspace (download: vfs write + .index.pylon.json provenance + files event); uploads workspace files / 3GPP specs as notebook sources."
-      },
-      "api": "/v1/apps/personal/gemini_notebook",
-      "has_api": true,
-      "page": "/pages/personal/gemini_notebook/",
-      "has_page": true,
-      "needs_apps": [
-        "knowledge/3gpp_spec",
-        "file/vfs",
-        "platform/work_runner",
-        "platform/credential",
-        "platform/auth_http",
-        "file/onedrive",
-        "file/gdrive"
-      ]
-    },
-    {
-      "id": "personal/gkeep",
-      "group": "personal",
-      "name": "gkeep",
-      "title": "Google Keep",
-      "category": "personal",
-      "description": "Collect the signed-in user's Google Keep notes and expose them as a searchable store + a VIS provider (notes grouped by label). Google Keep has no official API, so auth is Google's cookie-based SAPISIDHASH scheme: cookies are captured from the signed-in managed Edge via cap:system.browser.cookie (this app never drives the browser itself), then notes are fetched over plain HTTP from the private notes endpoint and stored in the app's own PylonDB realm (data/apps/personal/gkeep/keep.pylondb). Notes become browsable at vis://gkeep/<label>/<note> and their text is available for LLM/RAG. Reads are read_only; refresh/evict are confirm-gated writes into the realm.",
-      "tags": [],
-      "workspace": {
-        "role": "provider",
-        "comment": "VIS_PROVIDERS_TODO #6-#10: gkeep exposes its notes (grouped by label) to the workspace as the VIS provider 'gkeep'."
-      },
-      "api": "/v1/apps/personal/gkeep",
-      "has_api": true,
-      "page": "/pages/personal/gkeep/",
-      "has_page": true,
-      "needs_apps": [
-        "platform/work_runner",
-        "ai/llm_server",
-        "system/cdp",
-        "platform/page_automation",
-        "platform/credential",
-        "system/notify",
-        "personal/google_vm",
-        "personal/web_archive",
-        "platform/auth_http"
-      ]
-    },
-    {
-      "id": "personal/google_vm",
-      "group": "personal",
-      "name": "google_vm",
-      "title": "Google VM",
-      "category": "personal/cloud",
-      "description": "Manage Google Compute Engine instances through the official API.",
-      "tags": [
-        "google-vm"
-      ],
-      "workspace": {
-        "role": "infra"
-      },
-      "api": "/v1/apps/personal/google_vm",
-      "has_api": true,
-      "page": "/pages/personal/google_vm/",
-      "has_page": true,
-      "needs_apps": [
-        "platform/auth_http",
-        "platform/credential",
-        "platform/auth_ssh",
-        "system/terminal"
-      ]
-    },
-    {
-      "id": "personal/map",
-      "group": "personal",
-      "name": "map",
-      "title": "Saved Places & Map",
-      "category": "personal/knowledge",
-      "description": "Personal saved places, visited photo-location histories, reusable coordinate/address/place cache, and offline Haversine nearby search.",
-      "tags": [
-        "store"
-      ],
-      "workspace": {
-        "role": "provider"
-      },
-      "api": "/v1/apps/personal/map",
-      "has_api": true,
-      "page": "/pages/personal/map/",
-      "has_page": true,
-      "needs_apps": [
-        "platform/credential",
-        "personal/photo"
-      ]
-    },
-    {
-      "id": "personal/movie",
-      "group": "personal",
-      "name": "movie",
-      "title": "Movie Catalog",
-      "category": "personal/media",
-      "description": "Movie metadata catalog with TMDB matching, local media and guarded rename plans.",
-      "tags": [
-        "media"
-      ],
-      "workspace": {
-        "role": "provider"
-      },
-      "api": "/v1/apps/personal/movie",
-      "has_api": true,
-      "page": "/pages/personal/movie/",
-      "has_page": true,
-      "needs_apps": [
-        "platform/downloader",
-        "platform/auth_http",
-        "platform/work_runner",
-        "file/video"
-      ]
-    },
-    {
-      "id": "personal/music_player",
-      "group": "personal",
-      "name": "music_player",
-      "title": "Music Player",
-      "category": "personal/music",
-      "description": "Browse and play your Google Drive music library through VFS, with a folder tree and playback queue.",
-      "tags": [
-        "media"
-      ],
-      "workspace": {
-        "role": "provider"
-      },
-      "api": "/v1/apps/personal/music_player",
-      "has_api": true,
-      "page": "/pages/personal/music_player/",
-      "has_page": true,
-      "needs_apps": [
-        "file/vfs",
-        "platform/credential",
-        "file/gdrive",
-        "platform/work_runner",
-        "platform/downloader"
-      ]
-    },
-    {
-      "id": "personal/photo",
-      "group": "personal",
-      "name": "photo",
-      "title": "Photo Archive",
-      "category": "personal/media",
-      "description": "Personal photo archive with SHA-256 deduplication, EXIF/GPS extraction, thumbnails, logical folders, incoming intake planning, and private media streaming.",
-      "tags": [
-        "store"
-      ],
-      "workspace": {
-        "role": "provider"
-      },
-      "api": "/v1/apps/personal/photo",
-      "has_api": true,
-      "page": "/pages/personal/photo/",
-      "has_page": true,
-      "needs_apps": []
-    },
-    {
-      "id": "personal/shopping",
-      "group": "personal",
-      "name": "shopping",
-      "title": "Shopping Archive",
-      "category": "personal/knowledge",
-      "description": "Saved shopping products, Coupang option identities, structured JSON-LD parsing, and price observation history.",
-      "tags": [
-        "store"
-      ],
-      "workspace": {
-        "role": "provider"
-      },
-      "api": "/v1/apps/personal/shopping",
-      "has_api": true,
-      "page": "/pages/personal/shopping/",
-      "has_page": true,
-      "needs_apps": []
-    },
-    {
-      "id": "personal/travel_video",
-      "group": "personal",
-      "name": "travel_video",
-      "title": "Travel Video Studio",
-      "category": "personal/media",
-      "description": "Data-driven travel video storyboard projects, privacy-safe GPX track analysis (stays, speed candidates, endpoint trimming), and TTS/scene timeline builder.",
-      "tags": [
-        "media"
-      ],
-      "workspace": {
-        "role": "provider"
-      },
-      "api": "/v1/apps/personal/travel_video",
-      "has_api": true,
-      "page": "/pages/personal/travel_video/",
-      "has_page": true,
-      "needs_apps": []
-    },
-    {
-      "id": "personal/web-naverblog",
-      "group": "personal",
-      "name": "web-naverblog",
-      "title": "Naver Blog",
-      "category": "personal",
-      "description": "Save public Naver Blog posts with ordered article text, local images and public comments; browse and search through VIS.",
-      "tags": [],
-      "workspace": {
-        "role": "provider"
-      },
-      "api": "/v1/apps/personal/web-naverblog",
-      "has_api": true,
-      "page": "/pages/personal/web-naverblog/",
-      "has_page": true,
-      "needs_apps": [
-        "system/cdp",
-        "platform/work_runner"
-      ]
-    },
-    {
-      "id": "personal/web-navermap",
-      "group": "personal",
-      "name": "web-navermap",
-      "title": "Naver Places",
-      "category": "personal",
-      "description": "Naver map library: collections, discovery, full review capture and analysis, photos, visits, related blogs, multi-provider directions and route exports.",
-      "tags": [],
-      "workspace": {
-        "role": "provider"
-      },
-      "api": "/v1/apps/personal/web-navermap",
-      "has_api": true,
-      "page": "/pages/personal/web-navermap/",
-      "has_page": true,
-      "needs_apps": [
-        "system/cdp",
-        "platform/work_runner",
-        "personal/web-naverblog",
-        "file/vfs",
-        "platform/credential",
-        "platform/auth_http",
-        "ai/llm_server"
-      ]
-    },
-    {
-      "id": "personal/web-youtube",
-      "group": "personal",
-      "name": "web-youtube",
-      "title": "YouTube Library",
-      "category": "personal",
-      "description": "Capture YouTube information on Google VM and expose fetched local copies through VIS.",
-      "tags": [
-        "google-vm"
-      ],
-      "workspace": {
-        "role": "provider"
-      },
-      "api": "/v1/apps/personal/web-youtube",
-      "has_api": true,
-      "page": "/pages/personal/web-youtube/",
-      "has_page": true,
-      "needs_apps": [
-        "personal/google_vm",
-        "platform/work_runner",
-        "personal/web_archive",
-        "platform/downloader"
-      ]
-    },
-    {
-      "id": "personal/web_archive",
-      "group": "personal",
-      "name": "web_archive",
-      "title": "Web Archive & Keep Queue",
-      "category": "personal/knowledge",
-      "description": "Unified app-owned article and YouTube archive; downloader plugins fetch/parse content, archive stores and displays it.",
-      "tags": [
-        "store"
-      ],
-      "workspace": {
-        "role": "provider"
-      },
-      "api": "/v1/apps/personal/web_archive",
-      "has_api": true,
-      "page": "/pages/personal/web_archive/",
-      "has_page": true,
-      "needs_apps": [
-        "personal/gkeep",
-        "personal/web-youtube",
-        "platform/work_runner",
-        "platform/auth_http",
-        "platform/downloader"
-      ]
-    },
-    {
-      "id": "personal/youtube",
-      "group": "personal",
-      "name": "youtube",
-      "title": "YouTube Archive",
-      "category": "personal/media",
-      "description": "YouTube video metadata archive with regression-guarded dynamic comment and caption track merging.",
-      "tags": [
-        "media"
-      ],
-      "workspace": {
-        "role": "provider"
-      },
-      "api": "/v1/apps/personal/youtube",
-      "has_api": true,
-      "page": "/pages/personal/youtube/",
-      "has_page": true,
-      "needs_apps": []
     },
     {
       "id": "platform/accounts",
@@ -1591,7 +1180,7 @@
       "needs_apps": [
         "knowledge/vis",
         "platform/appui_guide",
-        "platform/tool_catalog"
+        "tools/tool_catalog"
       ]
     },
     {
@@ -1719,27 +1308,6 @@
       "needs_apps": []
     },
     {
-      "id": "platform/code_sync",
-      "group": "platform",
-      "name": "code_sync",
-      "title": "Code Sync",
-      "category": "platform",
-      "description": "Coordinate GitHub version history and Google Drive editable source exchange; stage incoming changes without changing active code.",
-      "tags": [],
-      "workspace": {
-        "role": "infra"
-      },
-      "api": "/v1/apps/platform/code_sync",
-      "has_api": true,
-      "page": "/pages/platform/code_sync/",
-      "has_page": true,
-      "needs_apps": [
-        "platform/deploy",
-        "file/vfs",
-        "platform/work_runner"
-      ]
-    },
-    {
       "id": "platform/credential",
       "group": "platform",
       "name": "credential",
@@ -1783,7 +1351,7 @@
       "name": "deploy",
       "title": "Deploy",
       "category": "platform/operations",
-      "description": "Brings pylon-server up on an endpoint. AppForge: a signed snapshot of only the aiweb foundation (main.py, pyproject.toml, framework/aiweb) is pushed to GitLab, AppForge builds and deploys it, then the framework, browser dependencies and apps are uploaded over HTTP and hot-plugged. Google VM: personal/google_vm starts the VM, the foundation is installed over SSH as a user service, then the same upload; the Linux daemon can take over as the bootstrap. Local (Windows): the daemon at login. The apps sent are the committed ones plus those the launchpad's deployment rules allow for the target.",
+      "description": "Brings pylon-server up on an endpoint. AppForge: a signed snapshot of only the aiweb foundation (main.py, pyproject.toml, framework/aiweb) is pushed to GitLab, AppForge builds and deploys it, then the framework, browser dependencies and apps are uploaded over HTTP and hot-plugged. Google VM: google/vm starts the VM, the foundation is installed over SSH as a user service, then the same upload; the Linux daemon can take over as the bootstrap. Local (Windows): the daemon at login. The apps sent are the committed ones plus those the launchpad's deployment rules allow for the target.",
       "tags": [
         "work-admin"
       ],
@@ -1797,12 +1365,12 @@
       "needs_apps": [
         "platform/auth_http",
         "platform/auth_ssh",
-        "personal/google_vm",
+        "google/vm",
         "system/resources",
         "file/vfs",
         "platform/credential",
         "platform/work_runner",
-        "platform/tool_guides"
+        "tools/tool_guides"
       ]
     },
     {
@@ -1828,7 +1396,7 @@
         "platform/work_runner",
         "system/notify",
         "file/vfs",
-        "personal/web-youtube",
+        "google/youtube",
         "system/cdp",
         "platform/gpt_worker",
         "platform/run_log",
@@ -1857,7 +1425,7 @@
       ]
     },
     {
-      "id": "platform/googleauth",
+      "id": "google/auth",
       "group": "platform",
       "name": "googleauth",
       "title": "Google Auth",
@@ -1867,15 +1435,15 @@
       "workspace": {
         "role": "infra"
       },
-      "api": "/v1/apps/platform/googleauth",
+      "api": "/v1/apps/google/auth",
       "has_api": true,
-      "page": "/pages/platform/googleauth/",
+      "page": "/pages/google/auth/",
       "has_page": true,
       "needs_apps": [
         "platform/auth_http",
         "platform/credential",
-        "file/gdrive",
-        "file/drive_manager"
+        "google/drive",
+        "google/drive_gallery"
       ]
     },
     {
@@ -1900,8 +1468,8 @@
         "platform/downloader",
         "platform/web_parser",
         "file/vfs",
-        "file/gdrive",
-        "personal/music_player"
+        "google/drive",
+        "personal/library/music_player"
       ]
     },
     {
@@ -1920,8 +1488,8 @@
       "page": "/pages/platform/home/",
       "has_page": true,
       "needs_apps": [
-        "platform/tool_guides",
-        "platform/tool_todo"
+        "tools/tool_guides",
+        "tools/tool_todo"
       ]
     },
     {
@@ -1953,7 +1521,7 @@
       "name": "knowhow_manager",
       "title": "Know-how",
       "category": "knowledge/stores",
-      "description": "Curated know-how that agents look up instead of re-deriving it, for ANY domain (RAN analysis, platform, ops, tooling): what something means, how to compute or do it, caveats and gotchas, how to interpret a result, plus reusable recipes (SQL, tool calls, library charts and the tables they need), tool ids and see-also links. Every entry names its sources and agents write drafts; a person reviews. Every entry is a block in the FINDINGS.md of the component that owns it, next to its TODO.md (apps/<g>/<n>/, framework/, the repo root - in git), with a recorded revision per write; the repo's skills (.kiro/skills) are read-only entries skills/<name>; concurrent agents are safe (compare-and-swap on expected_rev). Browse and search it as vis://knowhow ('throughput' finds the entries about throughput); it also answers as vrs://knowhow.",
+      "description": "Curated know-how that agents look up instead of re-deriving it, for ANY domain (RAN analysis, platform, ops, tooling): what something means, how to compute or do it, caveats and gotchas, how to interpret a result, plus reusable recipes (SQL, tool calls, library charts and the tables they need), tool ids and see-also links. Every entry names its sources and agents write drafts; a person reviews. Every entry is a block in the FINDINGS.md of the component that owns it, next to its TODO.md (apps/<g>/<n>/, framework/, the repo root - in git), with a recorded revision per write; the repo's skills (.kiro/skills) are read-only entries skills/<name>; concurrent agents are safe (compare-and-swap on expected_rev). Browse and search it as vis://knowhow_manager ('throughput' finds the entries about throughput); it also answers as vrs://knowhow.",
       "tags": [
         "store"
       ],
@@ -1984,7 +1552,7 @@
       "page": "/pages/platform/layers/",
       "has_page": true,
       "needs_apps": [
-        "providers/router",
+        "platform/provider_router",
         "file/vfs",
         "knowledge/vis",
         "ai/vrs",
@@ -2018,7 +1586,7 @@
       "name": "mcp_server",
       "title": "MCP Bridge",
       "category": "platform/tools",
-      "description": "Model Context Protocol server — the OUTWARD bridge that exposes every platform tool to EXTERNAL MCP clients (Claude Desktop, other agents) over standards-compliant JSON-RPC (initialize/tools/list/tools/call/ping). Unlike platform/tool_catalog (the internal anti-MCP browse surface), this speaks real MCP. tools/list is enumerated LIVE from platform/tool_catalog so a new app's tools appear automatically; tools/call routes to apphost.invoke(require_facet='tool'). Served as an op (rpc) AND as a Streamable-HTTP mount at /apps/platform/mcp_server/mcp. WRITE (safety=confirm) tools require confirm=true in the call arguments unless MCP_ALLOW_WRITES=1.",
+      "description": "Model Context Protocol server — the OUTWARD bridge that exposes every platform tool to EXTERNAL MCP clients (Claude Desktop, other agents) over standards-compliant JSON-RPC (initialize/tools/list/tools/call/ping). Unlike tools/tool_catalog (the internal anti-MCP browse surface), this speaks real MCP. tools/list is enumerated LIVE from tools/tool_catalog so a new app's tools appear automatically; tools/call routes to apphost.invoke(require_facet='tool'). Served as an op (rpc) AND as a Streamable-HTTP mount at /apps/platform/mcp_server/mcp. WRITE (safety=confirm) tools require confirm=true in the call arguments unless MCP_ALLOW_WRITES=1.",
       "tags": [
         "tools"
       ],
@@ -2030,7 +1598,7 @@
       "page": "/pages/platform/mcp_server/",
       "has_page": true,
       "needs_apps": [
-        "platform/tool_catalog",
+        "tools/tool_catalog",
         "platform/work_runner"
       ]
     },
@@ -2053,7 +1621,7 @@
       "page": "/pages/platform/ops/",
       "has_page": true,
       "needs_apps": [
-        "platform/tool_todo",
+        "tools/tool_todo",
         "platform/work_runner"
       ]
     },
@@ -2183,16 +1751,16 @@
         "platform/credential",
         "platform/deploy",
         "platform/ops",
-        "platform/tool_todo"
+        "tools/tool_todo"
       ]
     },
     {
-      "id": "platform/tool_cask",
+      "id": "tools/tool_cask",
       "group": "platform",
       "name": "tool_cask",
       "title": "Tool Cask",
       "category": "platform/tools",
-      "description": "The CASK marketplace (skills + agents) as a platform tool source: search, install into a host's .kiro, uninstall, submit/publish a skill folder, download + browse artifacts, and a VIS tree (vis://cask). Every cask command runs with the cask CLI ON the SSH host (platform/auth_ssh) where the Cloudflare Access session lives. Also: login (one-click, or fully automatic via the managed Edge), an unattended CASK_API_KEY, publish of the sysdoc-converter bundle, and sync. Absorbed the Workspace's mcp_cask. The marketplace host, install script and default host come from an app pack (platform/tool_cask:site) or env TOOL_CASK_*.",
+      "description": "The CASK marketplace (skills + agents) as a platform tool source: search, install into a host's .kiro, uninstall, submit/publish a skill folder, download + browse artifacts, and a VIS tree (vis://tool_cask). Every cask command runs with the cask CLI ON the SSH host (platform/auth_ssh) where the Cloudflare Access session lives. Also: login (one-click, or fully automatic via the managed Edge), an unattended CASK_API_KEY, publish of the sysdoc-converter bundle, and sync. Absorbed the Workspace's mcp_cask. The marketplace host, install script and default host come from an app pack (tools/tool_cask:site) or env TOOL_CASK_*.",
       "tags": [
         "tools",
         "kiro"
@@ -2200,9 +1768,9 @@
       "workspace": {
         "role": "provider"
       },
-      "api": "/v1/apps/platform/tool_cask",
+      "api": "/v1/apps/tools/tool_cask",
       "has_api": true,
-      "page": "/pages/platform/tool_cask/",
+      "page": "/pages/tools/tool_cask/",
       "has_page": true,
       "needs_apps": [
         "platform/auth_ssh",
@@ -2211,7 +1779,7 @@
       ]
     },
     {
-      "id": "platform/tool_catalog",
+      "id": "tools/tool_catalog",
       "group": "platform",
       "name": "tool_catalog",
       "title": "Tool Catalog",
@@ -2225,16 +1793,16 @@
         "role": "provider",
         "comment": "VIS #41: the tool catalog is the reference VIS provider 'tool_catalog' (groups -> apps -> tools via vis_children/vis_node/vis_search)."
       },
-      "api": "/v1/apps/platform/tool_catalog",
+      "api": "/v1/apps/tools/tool_catalog",
       "has_api": true,
-      "page": "/pages/platform/tool_catalog/",
+      "page": "/pages/tools/tool_catalog/",
       "has_page": true,
       "needs_apps": [
         "ai/llm_server"
       ]
     },
     {
-      "id": "platform/tool_guides",
+      "id": "tools/tool_guides",
       "group": "platform",
       "name": "tool_guides",
       "title": "Tool Guides",
@@ -2248,9 +1816,9 @@
         "role": "infra",
         "comment": "platform plumbing for the AI assistants; its guide tree is also the VIS provider 'tool_guides'."
       },
-      "api": "/v1/apps/platform/tool_guides",
+      "api": "/v1/apps/tools/tool_guides",
       "has_api": true,
-      "page": "/pages/platform/tool_guides/",
+      "page": "/pages/tools/tool_guides/",
       "has_page": true,
       "needs_apps": [
         "platform/credential",
@@ -2260,12 +1828,12 @@
       ]
     },
     {
-      "id": "platform/tool_kiro",
+      "id": "tools/tool_kiro",
       "group": "platform",
       "name": "tool_kiro",
       "title": "Tool Kiro",
       "category": "platform/tools",
-      "description": "Recognises the .kiro folders - home (~/.kiro), this repo, the active workspace folder and any extra or remote root (file/vfs) - and puts what they declare to work across the platform: MCP servers (settings/mcp.json, agents' mcpServers) become catalog tools mcp/<server>.<tool> once enabled, usable by assistants, the chain builder, Try-It and workflows; skills (skills/*/SKILL.md) become guides in platform/tool_guides; agents (agents/*.json) become chat personas (prompt + resources + tool scope); steering is listed. Browsable as vis://kiro. Nothing is contacted until a server is enabled. Also the platform's MCP registries (e.g. a company allowlist an app pack contributes): its servers are enabled the same way (stdio ones run on the configured SSH host), with per-server env values.",
+      "description": "Recognises the .kiro folders - home (~/.kiro), this repo, the active workspace folder and any extra or remote root (file/vfs) - and puts what they declare to work across the platform: MCP servers (settings/mcp.json, agents' mcpServers) become catalog tools mcp/<server>.<tool> once enabled, usable by assistants, the chain builder, Try-It and workflows; skills (skills/*/SKILL.md) become guides in tools/tool_guides; agents (agents/*.json) become chat personas (prompt + resources + tool scope); steering is listed. Browsable as vis://tool_kiro. Nothing is contacted until a server is enabled. Also the platform's MCP registries (e.g. a company allowlist an app pack contributes): its servers are enabled the same way (stdio ones run on the configured SSH host), with per-server env values.",
       "tags": [
         "tools",
         "kiro"
@@ -2274,16 +1842,16 @@
         "role": "provider",
         "comment": "exposes the user's .kiro (MCP/skills/agents/steering) to the workspace, its chat and every assistant"
       },
-      "api": "/v1/apps/platform/tool_kiro",
+      "api": "/v1/apps/tools/tool_kiro",
       "has_api": true,
-      "page": "/pages/platform/tool_kiro/",
+      "page": "/pages/tools/tool_kiro/",
       "has_page": true,
       "needs_apps": [
         "file/vfs"
       ]
     },
     {
-      "id": "platform/tool_profiler",
+      "id": "tools/tool_profiler",
       "group": "platform",
       "name": "tool_profiler",
       "title": "Tool Profiler",
@@ -2296,19 +1864,19 @@
       "workspace": {
         "role": "infra"
       },
-      "api": "/v1/apps/platform/tool_profiler",
+      "api": "/v1/apps/tools/tool_profiler",
       "has_api": true,
-      "page": "/pages/platform/tool_profiler/",
+      "page": "/pages/tools/tool_profiler/",
       "has_page": true,
       "needs_apps": []
     },
     {
-      "id": "platform/tool_runner",
+      "id": "tools/tool_runner",
       "group": "platform",
       "name": "tool_runner",
       "title": "Tool Runner",
       "category": "platform/tools",
-      "description": "Workflows over app tools - the v2 port of v1 tools_runner: a flow engine (tool / condition / switch / loop / parallel / transform / sub-workflow / map-reduce / approval / agent / llm / http steps), the visual workflow editor, cron + event + file-watch + webhook triggers, run history with replay, step replay and retry-from-step, agents and pipelines, the offline queue, a planner and Power Automate import. Tool metrics live in platform/tool_profiler; Try-It and the API reference in platform/tool_catalog.",
+      "description": "Workflows over app tools - the v2 port of v1 tools_runner: a flow engine (tool / condition / switch / loop / parallel / transform / sub-workflow / map-reduce / approval / agent / llm / http steps), the visual workflow editor, cron + event + file-watch + webhook triggers, run history with replay, step replay and retry-from-step, agents and pipelines, the offline queue, a planner and Power Automate import. Tool metrics live in tools/tool_profiler; Try-It and the API reference in tools/tool_catalog.",
       "tags": [
         "tools",
         "workflow"
@@ -2316,18 +1884,18 @@
       "workspace": {
         "role": "infra"
       },
-      "api": "/v1/apps/platform/tool_runner",
+      "api": "/v1/apps/tools/tool_runner",
       "has_api": true,
-      "page": "/pages/platform/tool_runner/",
+      "page": "/pages/tools/tool_runner/",
       "has_page": true,
       "needs_apps": [
-        "platform/tool_catalog",
+        "tools/tool_catalog",
         "system/notify",
         "ai/llm_server"
       ]
     },
     {
-      "id": "platform/tool_todo",
+      "id": "tools/tool_todo",
       "group": "platform",
       "name": "tool_todo",
       "title": "TODO",
@@ -2339,9 +1907,9 @@
       "workspace": {
         "role": "infra"
       },
-      "api": "/v1/apps/platform/tool_todo",
+      "api": "/v1/apps/tools/tool_todo",
       "has_api": true,
-      "page": "/pages/platform/tool_todo/",
+      "page": "/pages/tools/tool_todo/",
       "has_page": true,
       "needs_apps": [
         "ai/llm_server",
@@ -2378,7 +1946,7 @@
       "has_page": true,
       "needs_apps": [
         "platform/work_runner",
-        "file/drive_index",
+        "google/drive_index",
         "platform/run_log"
       ]
     },
@@ -2407,9 +1975,9 @@
       ]
     },
     {
-      "id": "providers/router",
-      "group": "providers",
-      "name": "router",
+      "id": "platform/provider_router",
+      "group": "platform",
+      "name": "provider_router",
       "title": "Provider router",
       "category": "provider",
       "description": "The address grammar and endpoint registry of the provider layers: vfs:// (files), vis:// (information), vrs:// (retrieval), canonically <layer>://<endpoint>://<path>. Providers declare their endpoints in their manifests (vfs_provider.endpoints, vis_provider.name, vrs_provider.name); this app resolves an address to its owner, gives the canonical spelling (old forms still resolve) and lists the endpoints and naming conflicts. The pure logic is framework/layer_uri.py, owned here.",
@@ -2419,9 +1987,9 @@
       "workspace": {
         "role": "infra"
       },
-      "api": "/v1/apps/providers/router",
+      "api": "/v1/apps/platform/provider_router",
       "has_api": true,
-      "page": "/pages/providers/router/",
+      "page": "/pages/platform/provider_router/",
       "has_page": true,
       "needs_apps": [
         "knowledge/vis",
@@ -2454,7 +2022,7 @@
       "needs_apps": []
     },
     {
-      "id": "sync/drive_sync",
+      "id": "google/drive_sync",
       "group": "sync",
       "name": "drive_sync",
       "title": "Drive Sync",
@@ -2464,9 +2032,9 @@
       "workspace": {
         "role": "infra"
       },
-      "api": "/v1/apps/sync/drive_sync",
+      "api": "/v1/apps/google/drive_sync",
       "has_api": true,
-      "page": "/pages/sync/drive_sync/",
+      "page": "/pages/google/drive_sync/",
       "has_page": true,
       "needs_apps": [
         "platform/deploy",
@@ -2513,7 +2081,7 @@
       "page": "/pages/sync/git_sync/",
       "has_page": true,
       "needs_apps": [
-        "system/node_sync"
+        "sync/file_sync"
       ]
     },
     {
@@ -2587,27 +2155,6 @@
       "page": null,
       "has_page": false,
       "needs_apps": []
-    },
-    {
-      "id": "system/node_sync",
-      "group": "system",
-      "name": "node_sync",
-      "title": "Node Sync (HTTP)",
-      "category": "system",
-      "description": "HTTP-based peer-to-peer code and data synchronization between Pylon nodes (local <-> VM) with SHA-256 diff, selective push/pull, secret exclusion, and automatic pre-overwrite backups. Requires no SSH client.",
-      "tags": [
-        "sync"
-      ],
-      "workspace": {
-        "role": "infra"
-      },
-      "api": "/v1/apps/system/node_sync",
-      "has_api": true,
-      "page": "/pages/system/node_sync/",
-      "has_page": true,
-      "needs_apps": [
-        "platform/auth_http"
-      ]
     },
     {
       "id": "system/notify",

@@ -13,6 +13,16 @@
     // synthetic "… N more" DIR row whose path is <rel> + _MORE_SEP + <next offset>.
     // Expanding it lists that page (entries keep their REAL <rel>/<name> paths).
     var _MORE_SEP = "\u0000more@";
+    // a LINK STUB entry (the server's pylon 'link' marker for <name>.<layer>.pylon) -> its target as a vfs url, or "" (not a
+    // stub / a vis or vrs target / an ssh link, which has its own reroute)
+    function _linkTargetOf(e) {
+      var pl = e && e.pylon;
+      if (!pl || (e.pylon_kind || pl.kind) !== "link" || !pl.target || e.refKind === "ssh") return "";
+      var LS = window.AppUILinkStub;
+      if (!LS) return "";
+      var r = LS.route({ layer: ((LS.parseName(pl.stub || "") || {}).layer) || "", target: pl.target, address: pl.target });
+      return (r && r.vfsUrl) ? String(r.vfsUrl).replace(/\/+$/, "") : "";
+    }
     function _splitMorePath(rel) {
       var i = String(rel || "").indexOf(_MORE_SEP);
       if (i < 0) return { rel: rel, offset: 0 };
@@ -35,7 +45,27 @@
       // Remote SSH host → endpoint-qualified: vfs://ssh://{host}/{abs}.
       var pfx = "vfs://ssh://" + (state.host || "remote") + (root === "/" ? "/" : root + "/");
       var cacheUser = String(state.user || "");
-      function _absOf(rel) { return pfx + String(rel || "").replace(/^\/+/, ""); }
+      // a stub's target is relative to the host the stub lives on (file/vfs entry_link): file:///p or /p on THIS remote
+      // workspace is vfs://ssh://<host>/p; an explicit vfs://ssh:// / pylon:// target is used as routed
+      function _stubTargetOf(e) {
+        var t = _linkTargetOf(e);
+        if (!t) return "";
+        var m = /^vfs:\/\/(?:file:\/\/)?(\/[^\/].*)$/i.exec(t);
+        return m ? "vfs://ssh://" + (state.host || "remote") + m[1] : t;
+      }
+      // link STUBS in the remote tree (the server's pylon 'link' entries): tree path -> target vfs url; a path AT or UNDER
+      // a stub lists / reads its target (longest prefix), as selfWsBackend's ssh-link reroute does
+      var _linkTargets = {}, _linkIsStub = {};
+      function _linkFor(rel) {
+        rel = String(rel || "").replace(/^\/+|\/+$/g, "");
+        var best = "";
+        for (var mp in _linkTargets) {
+          if (Object.prototype.hasOwnProperty.call(_linkTargets, mp) && (rel === mp || rel.indexOf(mp + "/") === 0) && mp.length > best.length) best = mp;
+        }
+        if (!best) return "";
+        return rel === best ? _linkTargets[best] : _linkTargets[best].replace(/\/+$/, "") + "/" + rel.slice(best.length + 1);
+      }
+      function _absOf(rel) { return _linkFor(rel) || (pfx + String(rel || "").replace(/^\/+/, "")); }
       var be = {
         __id: "vfs:remote:" + root,
         caps: { rename: !!writable, mkdir: !!writable, upload: !!writable, multiUser: true },
@@ -54,6 +84,9 @@
             return _appendMoreRow({ entries: (j.entries || []).map(function (e) {
               var _isDir = (e.kind === "dir");
               var _isMount = !!(e.link || e.mount);
+              var _ePath = rel ? rel + "/" + e.name : e.name;
+              var _stubT = _stubTargetOf(e);
+              if (_stubT) { _linkTargets[_ePath] = _stubT; _linkIsStub[_ePath] = true; _isDir = true; }
               return _carryListingMarkers(e, { name: e.name, type: _isDir ? "dir" : "file",
                        path: rel ? rel + "/" + e.name : e.name, size: e.size,
                        // Unified mount identity straight from the backend overlay
@@ -65,7 +98,9 @@
                        // the emoji. (Was icon:e.badge, which hid the folder icon.)
                        iconBadge: _isMount ? (e.badge || "🔗") : undefined,
                        iconBadgeClass: _isMount ? ("mount-" + (e.refKind || "ref")) : undefined,
-                       data: (_isMount ? { link: true, mount: !!e.mount,
+                       data: (_stubT ? { link: true, stub: true, mount: false, refKind: "vfs", origin: "vfs",
+                                         target: _stubT, stubFile: (e.pylon && e.pylon.stub) || null }
+                              : _isMount ? { link: true, mount: !!e.mount,
                                          badge: e.badge, cached: !!e.cached,
                                          target: e.target, ref: e.ref,
                                          refKind: e.refKind, origin: e.origin } : undefined) }); }) }, j, rel, _off);
@@ -76,7 +111,15 @@
                 headers: { "Content-Type": "application/json" },
                 body: JSON.stringify(_off ? { url: _url, offset: _off, compact: true } : { url: _url, compact: true }) })
               .then(function (r) { return r.ok ? r.json() : { ok: false }; })
-              .then(function (j) { return (j && j.ok) ? _map(j) : { entries: [], unavailable: true }; })
+              .then(function (j) {
+                if ((!j || !j.ok) && _linkIsStub[rel] && j && /not a directory/i.test(String(j.error || ""))) {
+                  // a stub to a FILE: its one child is the file itself (an exact reroute of child -> target)
+                  var _fname = String(_url).replace(/\/+$/, "").split("/").pop() || "target";
+                  _linkTargets[rel + "/" + _fname] = _url;
+                  return { entries: [{ name: _fname, type: "file", path: rel + "/" + _fname }] };
+                }
+                return (j && j.ok) ? _map(j) : { entries: [], unavailable: true };
+              })
               .catch(function () { return { entries: [], unavailable: true }; });
 
           }
@@ -125,6 +168,8 @@
       // (absPath = the vis:// uri) — not read as a file. Every VIS node the tree
       // shows (the link itself and each child) is remembered by its tree path.
       var _visTargets = {};   // workspace-rel tree path -> vis://provider/path
+      // link STUBS rerouted through _sshTargets (their target may be a FILE: listing it then shows that one file)
+      var _stubTargets = {};
       function _visListRel(rel) {
         var uri = _visTargets[rel];
         if (typeof _visPost !== "function") return Promise.resolve({ entries: [], unavailable: true });
@@ -194,6 +239,13 @@
                   body: JSON.stringify(_off ? { url: _st, offset: _off, compact: true } : { url: _st, compact: true }) })
                 .then(function (r) { return r.ok ? r.json() : { ok: false }; })
                 .then(function (j) {
+                  if ((!j || !j.ok) && _stubTargets[rel] && j && /not a directory/i.test(String(j.error || ""))) {
+                    // a stub to a FILE: its one child is the file itself (an exact reroute of child -> target)
+                    var _fname = String(_st).replace(/\/+$/, "").split("/").pop() || "target";
+                    var _cp = rel + "/" + _fname;
+                    _sshTargets[_cp] = _st;
+                    return { entries: [{ name: _fname, type: "file", path: _cp, hasChildren: false }] };
+                  }
                   if (!j || !j.ok) return { entries: [], unavailable: true };
                   return _appendMoreRow({ entries: (j.entries || []).map(function (e) {
                     var _so = { name: e.name, type: e.kind === "dir" ? "dir" : "file",
@@ -223,6 +275,27 @@
                           path: rel ? rel + _childSep + e.name : e.name, size: e.size,
                           cloud: !!e.cloud, cloud_state: e.cloud_state || null, alt_url: e.alt_url || null };
                 _carryListingMarkers(e, o);
+                // a LINK STUB (<name>.<layer>.pylon) the server shows as a folder-like link (pylon kind 'link'): expanding
+                // it must list its TARGET, not <ws>/<rel>/<name> (which does not exist - the tree showed an empty folder).
+                // Same reroute as an ssh link; a vis target browses as the VIS subtree.
+                try {
+                  var _lt = _linkTargetOf(e), _pl = e.pylon;
+                  if (_lt || (_pl && (e.pylon_kind || _pl.kind) === "link" && /^vis:\/\//i.test(String(_pl.target || "")) && e.refKind !== "ssh")) {
+                    _lt = _lt || String(_pl.target).replace(/\/+$/, "");
+                    o.data = Object.assign(o.data || {}, { link: true, stub: true, refKind: /^vis:/i.test(_lt) ? "vis" : "vfs",
+                                                           origin: /^vis:/i.test(_lt) ? "vis" : "vfs", target: _pl.target,
+                                                           stubFile: _pl.stub || null, title: _pl.title || null });
+                    o.iconBadge = "\uD83D\uDD17";
+                    if (/^vis:\/\//i.test(_lt)) {
+                      _visTargets[o.path] = _lt;
+                      o.type = "dir"; o.hasChildren = true; o.data.vis = true; o.data.visUri = _lt;
+                    } else {
+                      _sshTargets[o.path] = _lt;
+                      _stubTargets[o.path] = true;
+                      o.type = "dir"; o.hasChildren = true;
+                    }
+                  }
+                } catch (exLk) {}
                 // a file an app opens (not an archive: those keep the client-side zip tree) expands inline
                 try {
                   var _isArch = (typeof _isArchiveName === "function") && _isArchiveName(e.name);

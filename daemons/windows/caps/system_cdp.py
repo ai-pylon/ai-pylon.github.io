@@ -45,7 +45,7 @@ def status(args, ctx):
             managed = bool(p) and debug_url.rstrip("/").endswith(":" + p)
     except Exception:  # noqa: BLE001
         pass
-    bad = cdp.ensure_available()
+    bad = cdp.ensure_available(launch=False)
     if bad:
         return {"ok": True, "available": False, "debug_url": debug_url,
                 "managed": managed, "profile_dir": profile_dir,
@@ -1128,7 +1128,8 @@ def device_login(args, ctx):
         # start classifying before the form existed.
         _wsel = defaults.get("wait_for_selector")
         if _wsel:
-            for _ in range(20):
+            # IMPROVE #20: the bound is a case default (20 s), so a test's fake page need not wait it out
+            for _ in range(max(1, int(defaults.get("wait_for_selector_s") or 20))):
                 if _selector_present(_wsel):
                     break
                 _t.sleep(1)
@@ -1540,6 +1541,47 @@ def get_cookies(args, ctx):
             return {"ok": False, "error": "no debuggable page tab available",
                     "error_category": "unavailable"}
         return cdp.get_cookies_for(tgt, urls)
+    except Exception as exc:  # noqa: BLE001
+        return {"ok": False, "error": str(exc), "error_category": "application"}
+
+
+def clear_cookies(args, ctx):
+    """Delete the managed browser's cookies of the given sites - a sign-in chain's stale session (Cloudflare Access
+    CF_* + Entra ESTS*), the step a user does by hand with 'clear cookies' when Entra keeps answering 53003 for an
+    old session. args: {domains: [host, ...]} (required; each with a dot, no wildcards; a cookie goes when its domain
+    is the host or a subdomain of it). Returns {ok, deleted, cookies: ['<domain> <name>', ...]} - names, never values.
+    The profile's own Edge sign-in (its account) is untouched, so the next SSO is silent."""
+    bad = cdp.ensure_available()
+    if bad:
+        return bad
+    doms = args.get("domains")
+    if isinstance(doms, str):
+        doms = [doms]
+    doms = [str(d).strip().lower().lstrip(".") for d in (doms or []) if str(d).strip()]
+    if not doms or any("." not in d or "*" in d or "/" in d or len(d) < 4 for d in doms):
+        return {"ok": False, "error": "domains required: explicit host names like login.microsoftonline.com",
+                "error_category": "application"}
+    try:
+        tgt = (cdp.page_tabs() or [None])[0]
+        if not tgt or "webSocketDebuggerUrl" not in tgt:
+            return {"ok": False, "error": "no debuggable page tab available", "error_category": "unavailable"}
+        ws = cdp.connect_ws(tgt["webSocketDebuggerUrl"], timeout=15)
+        try:
+            res = cdp.ws_send_recv(ws, "Network.getAllCookies", {}, timeout=15)
+            gone = []
+            for c in res.get("cookies") or []:
+                cd = str(c.get("domain") or "").lower().lstrip(".")
+                if not any(cd == d or cd.endswith("." + d) for d in doms):
+                    continue
+                cdp.ws_send_recv(ws, "Network.deleteCookies", {"name": c.get("name"), "domain": c.get("domain"),
+                                                               "path": c.get("path") or "/"}, timeout=15)
+                gone.append("%s %s" % (c.get("domain"), c.get("name")))
+            return {"ok": True, "deleted": len(gone), "cookies": gone}
+        finally:
+            try:
+                ws.close()
+            except Exception:  # noqa: BLE001
+                pass
     except Exception as exc:  # noqa: BLE001
         return {"ok": False, "error": str(exc), "error_category": "application"}
 
@@ -2122,7 +2164,7 @@ METHODS = {"snapshot": snapshot, "close": close, "tabs": tabs, "navigate": navig
            "signin_open": signin_open, "signin_shot": signin_shot,
            "signin_input": signin_input, "signin_status": signin_status,
            "signin_stop": signin_stop,
-           "capture_network": capture_network, "get_cookies": get_cookies,
+           "capture_network": capture_network, "get_cookies": get_cookies, "clear_cookies": clear_cookies,
            "stop": stop_browser}
 CAPABILITY = "cap:system.cdp"
 VARIANT = "sso"           # Windows Edge carries the signed-in corporate session

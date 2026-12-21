@@ -65,7 +65,7 @@ function mountContent(el) {
   el.classList.add("git-content");
   el.innerHTML =
     '<div class="git-bar">' +
-      '<input id="repo" placeholder="repository path (e.g. C:\\path\\to\\repo)" value="C:\\pylon-server">' +
+      '<input id="repo" placeholder="repository path (e.g. C:\\path\\to\\repo)" value="C:\\ai-pylon\\pylon-server">' +
       '<input id="host" class="small" placeholder="host (ssh)">' +
       '<button id="go">Open</button>' +
     '</div>' +

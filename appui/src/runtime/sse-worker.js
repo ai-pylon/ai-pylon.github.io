@@ -77,8 +77,11 @@ self.onconnect = (e) => {
       }
     }
   };
-  // Auto-connect if channels already active
-  if (channels.size > 0) {
+  // Auto-connect only when channels are active but there is NO shared connection (the worker was idle). A new port
+  // must never REOPEN a live connection: that broadcast 'connected' to every port, every already-connected bus
+  // dispatched _system/reconnected, and pages re-fetched their state (Workspace: ~2 /v1/ws/bootstrap per second while
+  // some tab kept creating buses). The port's own 'subscribe' reconnects when it really adds a channel / endpoint.
+  if (channels.size > 0 && !eventSource) {
     connect();
   }
 };

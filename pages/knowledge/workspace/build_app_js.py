@@ -164,7 +164,7 @@ def _concat_text(source=SRC, artifact=APP):
         # Portable pages receive the SAME renderer as hosted AppUI pages. Keep
         # its implementation in the library, not copied into shim-src.
         renderer = os.path.abspath(os.path.join(
-            HERE, "..", "..", "..", "appui", "src",   # pylon-client/appui (this page is pylon-client/pages/<g>/<n>)
+            HERE, "..", "..", "..", "appui", "ui",   # pylon-client/appui (this page is pylon-client/pages/<g>/<n>)
             "components", "rag-results.js"))
         text += "\n" + _read(renderer)
         styles = os.path.abspath(os.path.join(
@@ -175,6 +175,9 @@ def _concat_text(source=SRC, artifact=APP):
         text += "\n" + _read(layout)
         lazy_feature = os.path.join(os.path.dirname(styles), "lazy-feature.js")
         text += "\n" + _read(lazy_feature)
+        # Narrow-screen sidebar drawers + the status-bar sidebar toggles (used by shim-src/35_compact.js).
+        drawers = os.path.abspath(os.path.join(os.path.dirname(renderer), "..", "shell", "sidebar-drawers.js"))
+        text += "\n" + _read(drawers)
     return text
 
 

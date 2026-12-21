@@ -47,16 +47,21 @@ class TrayScopeTest(unittest.TestCase):
             wmic = '\n'.join([
                 'Node,CommandLine,ProcessId',
                 r'PC,C:\py\python.exe C:\ai-pylon2\daemons\windows\caps\_tray_host.py http://127.0.0.1:8900,111',
-                r'PC,C:\py\python.exe C:\pylon-server\daemons\windows\caps\_tray_host.py http://127.0.0.1:8910,222',
+                r'PC,C:\py\python.exe C:\ai-pylon\pylon-client\daemons\windows\caps\_tray_host.py http://127.0.0.1:8910,222',
                 r'PC,C:\py\python.exe C:\other\_tray_host.py http://127.0.0.1:89100,333',
-                r'PC,C:\py\python.exe C:\pylon-server\daemons\windows\caps\_tray_host.py http://127.0.0.1:8910,%d' % os.getpid(),
+                r'PC,C:\py\python.exe C:\ai-pylon\pylon-client\daemons\windows\caps\_tray_host.py http://127.0.0.1:8910,%d' % os.getpid(),
             ])
             killed = []
 
-            class R:
-                stdout = wmic
+            class P:                                  # the host sweeps with psutil now (#25 of NEXT2: this test still
+                def __init__(self, line):            # patched the old wmic call and saw the REAL tray of this PC)
+                    cmd, pid = line.split(',', 1)[1].rsplit(',', 1)
+                    self.info = {'pid': int(pid), 'name': 'python.exe', 'cmdline': cmd.split(' ')}
+            procs = [P(l) for l in wmic.splitlines()[1:]]
+            import psutil
             with patch.object(mod, '_terminate', side_effect=killed.append), \
-                    patch('subprocess.run', return_value=R()):
+                    patch.object(psutil, 'process_iter', return_value=procs), \
+                    patch.object(mod, '_PID_FILE', os.path.join(d, 'no-such.pid')):
                 mod._kill_other_tray_hosts('http://127.0.0.1:8910')
             self.assertEqual(killed, [222])            # never 111 (ai-pylon2), 333, or ourselves
 

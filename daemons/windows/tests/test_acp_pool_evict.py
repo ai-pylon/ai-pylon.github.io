@@ -35,29 +35,41 @@ class FakeDriver:
         return True
 
 
-A._Driver = FakeDriver
-p = A._Pool(2)
-a = p.pinned("a")
-p.touch_pinned("a")
-time.sleep(0.01)
-b = p.pinned("b")
-p.touch_pinned("b")
-c = p.pinned("c")                                  # full: evicts the least recently used idle one (a)
-ck("a full pool evicts the LRU idle pinned driver", a.stopped and not b.stopped and set(p.pinned_ids()) == {"b", "c"},
-   p.pinned_ids())
-ck("the slot count is unchanged", p._created == 2, p._created)
-# c is still mid-prompt (no touch yet), b idle -> d evicts b, then e finds every driver busy
-d = p.pinned("d")
-ck("the busy driver is kept, the idle one goes", b.stopped and not c.stopped, p.pinned_ids())
-try:
-    p.pinned("e", timeout=0.1)
-    ck("all busy -> a clean capacity error", False)
-except RuntimeError as exc:
-    ck("all busy -> a clean capacity error", "busy" in str(exc), exc)
-p.touch_pinned("c")
-p.touch_pinned("d")
-A._POOL = p
-r = A.on_unload()
-ck("on_unload stops every pool driver", c.stopped and d.stopped and A._POOL is None and r["stopped_pool"] == 2, r)
-print("\nALL PASS" if not fails else "\n%d FAIL" % len(fails))
-sys.exit(1 if fails else 0)
+def main():
+    """The original checks (APPFORGE_MULTIUSER_NEXT #27: run from main(), not at import, so pytest collects the
+    folder instead of stopping at this module's sys.exit)."""
+    del fails[:]
+    A._Driver = FakeDriver
+    p = A._Pool(2)
+    a = p.pinned("a")
+    p.touch_pinned("a")
+    time.sleep(0.01)
+    b = p.pinned("b")
+    p.touch_pinned("b")
+    c = p.pinned("c")                                  # full: evicts the least recently used idle one (a)
+    ck("a full pool evicts the LRU idle pinned driver", a.stopped and not b.stopped and set(p.pinned_ids()) == {"b", "c"},
+       p.pinned_ids())
+    ck("the slot count is unchanged", p._created == 2, p._created)
+    # c is still mid-prompt (no touch yet), b idle -> d evicts b, then e finds every driver busy
+    d = p.pinned("d")
+    ck("the busy driver is kept, the idle one goes", b.stopped and not c.stopped, p.pinned_ids())
+    try:
+        p.pinned("e", timeout=0.1)
+        ck("all busy -> a clean capacity error", False)
+    except RuntimeError as exc:
+        ck("all busy -> a clean capacity error", "busy" in str(exc), exc)
+    p.touch_pinned("c")
+    p.touch_pinned("d")
+    A._POOL = p
+    r = A.on_unload()
+    ck("on_unload stops every pool driver", c.stopped and d.stopped and A._POOL is None and r["stopped_pool"] == 2, r)
+    print("\nALL PASS" if not fails else "\n%d FAIL" % len(fails))
+    return len(fails)
+
+
+def test_acp_pool_evict():
+    assert main() == 0, fails
+
+
+if __name__ == "__main__":
+    sys.exit(1 if main() else 0)

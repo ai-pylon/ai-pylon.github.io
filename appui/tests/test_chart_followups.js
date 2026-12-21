@@ -7,7 +7,7 @@ const vm = require('node:vm');
 function load(files, extra = {}) {
   const sandbox = {console, setTimeout, clearTimeout, ...extra}; sandbox.window = sandbox;
   const ctx = vm.createContext(sandbox);
-  for (const file of files) vm.runInContext(fs.readFileSync(path.join(__dirname, '../src', file), 'utf8'), ctx);
+  for (const file of files) vm.runInContext(fs.readFileSync(path.join(__dirname, '..', file), 'utf8'), ctx);
   return ctx;
 }
 class Element {
@@ -34,7 +34,7 @@ class Element {
 
 test('inline children reappear after collapse and remain collapsed across roots and remount', () => {
   const storage = new Map();
-  const ctx = load(['components/tree-rendering.js', 'components/tree-mutations.js', 'components/tree-keyboard.js', 'components/tree.js'], {
+  const ctx = load(['ui/components/tree/tree-virtual.js', 'ui/components/tree/tree-rendering.js', 'ui/components/tree/tree-mutations.js', 'ui/components/tree/tree-keyboard.js', 'ui/components/tree/tree.js'], {
     document: {createElement: () => new Element(), createDocumentFragment: () => new Element(true), getElementById: () => ({}), head: new Element()},
     requestAnimationFrame: fn => setTimeout(fn, 0), cancelAnimationFrame: clearTimeout,
     AppUIStorage: {getJSON: (k, d) => storage.has(k) ? JSON.parse(storage.get(k)) : d, setJSON: (k, v) => storage.set(k, JSON.stringify(v))}
@@ -61,7 +61,7 @@ test('inline children reappear after collapse and remain collapsed across roots 
 
 test('declared sidebar resolves late registration and replacement on each call', async () => {
   let config;
-  const ctx = load(['foundation/host-hooks.js', 'content/panel-declared.js'], {
+  const ctx = load(['src/foundation/host-hooks.js', 'ui/content/panel-declared.js'], {
     AppUIApi: {requestResponse: async () => ({data: {apps: [{app_id: 'test/app', sidebars_shown: [
       {type: 'ai-sidebar', profile: 'test.profile', host_hooks: 'late'}]}]}})},
     AppUIChatPanel: {mountProfile: async (_host, _profile, opts) => {config = opts; return {};}}
@@ -77,7 +77,7 @@ test('declared sidebar resolves late registration and replacement on each call',
 });
 
 test('large line traces select scattergl and multi-y axes preserve labels and normalization', () => {
-  const ctx = load(['components/chart.js']);
+  const ctx = load(['ui/components/chart.js']);
   const x = new Array(50001).fill(0), y = new Array(50001).fill(2);
   const result = ctx.AppUIChart.build({layer: [
     {mark: 'line', seriesLabel: 'DL', encoding: {x: {field: 'x'}, y: {field: 'y'}}},
@@ -95,11 +95,11 @@ test('large line traces select scattergl and multi-y axes preserve labels and no
 test('worker parses compact replies, transfers buffers and preserves null time values', async () => {
   const bytes = Buffer.alloc(16); bytes.writeDoubleLE(1767682134000, 0);
   let posted;
-  const ctx = load(['components/chart.js'], {Buffer, ArrayBuffer, Float64Array, Uint8Array, DataView, atob,
+  const ctx = load(['ui/components/chart.js'], {Buffer, ArrayBuffer, Float64Array, Uint8Array, DataView, atob,
     importScripts() {}, fetch: async () => ({json: async () => ({columns: {t: {dtype: 'f64le', length: 2, data: bytes.toString('base64'), nulls: Buffer.from([2]).toString('base64')}}})}),
     postMessage: (msg, transfers) => {posted = {msg, transfers};}});
   ctx.self = ctx;
-  vm.runInContext(fs.readFileSync(path.join(__dirname, '../src/components/chart-worker.js'), 'utf8'), ctx);
+  vm.runInContext(fs.readFileSync(path.join(__dirname, '../ui/components/chart-worker.js'), 'utf8'), ctx);
   await ctx.onmessage({data: {id: 1, kind: 'request', url: '/fixture', args: {}}});
   const values = posted.msg.value.columns.t;
   assert.equal(values[0], 1767682134000);

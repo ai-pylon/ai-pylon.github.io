@@ -1,6 +1,23 @@
 // Credential table rendering, token health and visibility-aware refresh.
 (function (global) {
   "use strict";
+  function groupCredentials(creds, products) {
+    var byName = {}, grouped = {}, result = [];
+    (products || []).forEach(function (p) {
+      if (!Array.isArray(p.ensures) || p.ensures.length < 2) return;
+      p.ensures.forEach(function (name) { byName[name] = p; });
+    });
+    (creds || []).forEach(function (c) {
+      var p = byName[c.name];
+      if (!p || (c.product && c.product !== p.name)) { result.push(c); return; }
+      if (!grouped[p.name]) {
+        grouped[p.name] = { productGroup: p.name, label: p.label || p.name, members: [] };
+        result.push(grouped[p.name]);
+      }
+      grouped[p.name].members.push(c);
+    });
+    return result;
+  }
   function create(deps) {
     var STATE = deps.state, api = deps.api, apiH = deps.apiH, esc = deps.esc;
     var delCred = deps.delCred, editCred = deps.editCred;
@@ -46,12 +63,12 @@ function renderTable(root) {
     box.innerHTML = '<div class="empty">No credentials yet. Add one below.</div>';
     return;
   }
-  var rows = STATE.creds.map(function (c) {
+  function row(c) {
     var h = healthFor(c.name);
     return '<tr>' +
       '<td><div class="cred-name">' + esc(c.name) + '</div>' +
           '<div class="cred-url">' + esc(c.url || "") + '</div></td>' +
-      '<td>' + esc(c.type || "") + (c.product ? " · " + esc(c.product) : "") + '</td>' +
+      '<td>' + esc(c.type || "") + (c.audience ? ' ? ' + esc(c.audience) : '') + (c.product ? " · " + esc(c.product) : "") + '</td>' +
       '<td><span class="cred-hint">' + esc(c.token_hint || (c.has_token ? "set" : "—")) + '</span></td>' +
       '<td data-health="' + esc(c.name) + '"><span class="dot ' + h.dot + '"></span><span class="health-text">' + esc(h.text) + '</span>' +
         (h.msal || "") + '</td>' +
@@ -59,9 +76,16 @@ function renderTable(root) {
         '<button data-test="' + esc(c.name) + '">test</button>' +
         '<button data-rfr="' + esc(c.name) + '">refresh</button>' +
         '<button data-edit="' + esc(c.name) + '">edit</button>' +
+        '<button data-ren="' + esc(c.name) + '">rename</button>' +
         '<button class="danger" data-del="' + esc(c.name) + '">delete</button>' +
       '</td></tr>';
-  }).join("");
+  }
+  var rows = groupCredentials(STATE.creds, STATE.products).map(function (entry) {
+    if (!entry.productGroup) return row(entry);
+    return '<tr><td colspan="5"><details data-product="' + esc(entry.productGroup) + '"><summary>' +
+      esc(entry.label) + ' (' + entry.members.length + ' audiences)</summary>' +
+      '<table class="cred-table"><tbody>' + entry.members.map(row).join('') + '</tbody></table></details></td></tr>';
+  }).join('');
   box.innerHTML =
     '<table class="cred-table"><thead><tr>' +
       '<th>Credential</th><th>Type</th><th>Token</th><th>Health</th><th></th>' +
@@ -72,6 +96,9 @@ function renderTable(root) {
   });
   box.querySelectorAll("[data-edit]").forEach(function (b) {
     b.addEventListener("click", function () { editCred(root, b.getAttribute("data-edit")); });
+  });
+  box.querySelectorAll("[data-ren]").forEach(function (b) {
+    b.addEventListener("click", function () { if (deps.renameCred) deps.renameCred(root, b.getAttribute("data-ren")); });
   });
   box.querySelectorAll("[data-rfr]").forEach(function (b) {
     b.addEventListener("click", function () { refreshCred(root.__app, root, b.getAttribute("data-rfr")); });
@@ -108,6 +135,13 @@ async function refresh(app, root) {
   // live-probing) auth_http.status call. A stale/failing status must never hide
   // the credential rows (that was the "no entries shown" bug). Load health
   // separately and re-render when it arrives.
+  renderTable(root);
+  if (!STATE.products) {
+    try {
+      var products = await apiH('products', {kind: 'token'});
+      STATE.products = (products.data && products.data.products) || [];
+    } catch (_) { STATE.products = []; }
+  }
   renderTable(root);
   app.setStatus(STATE.creds.length + " credential(s).");
   try {
@@ -149,5 +183,5 @@ function startAutoRefresh(app, root) {
     return { renderTable: renderTable, refresh: refresh, startAutoRefresh: startAutoRefresh,
       destroy: function () { if (poller) poller.destroy(); poller = null; } };
   }
-  global.CredentialTable = { create: create };
+  global.CredentialTable = { create: create, groupCredentials: groupCredentials };
 })(window);

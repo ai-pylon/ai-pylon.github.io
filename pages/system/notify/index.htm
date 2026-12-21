@@ -9,6 +9,9 @@
     .notify-toolbar{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-bottom:12px}.notify-toolbar h1{flex:1;margin:0;font-size:1.2rem}
     .notify-center .card{background:var(--bg-elevated,var(--bg));border:1px solid var(--border-light);border-left:4px solid var(--accent);border-radius:8px;padding:12px;margin-bottom:10px;display:flex;flex-direction:column;gap:8px}
     .notify-center .card.lv-bad{border-left-color:var(--danger,var(--accent))}.notify-center .card.lv-pending{border-left-color:var(--warning,var(--accent))}
+    .notify-center .card.is-action{box-shadow:0 0 0 1px var(--accent);background:var(--bg-elevated,var(--bg))}
+    .notify-center a.btn{display:inline-flex;align-items:center;gap:4px;text-decoration:none;padding:5px 10px;border-radius:6px;font-size:12px;font-weight:600;background:var(--accent,#0969da);color:var(--text-inverse,#fff);border:none;cursor:pointer}
+    .notify-center a.btn:hover{opacity:.9}
     .notify-center .top,.notify-center .acts{display:flex;gap:8px;align-items:center;flex-wrap:wrap}.notify-center .title{flex:1;font-weight:600;overflow-wrap:anywhere}
     .notify-center .msg{white-space:pre-wrap;overflow-wrap:anywhere;line-height:1.5}.notify-center .code{font-family:monospace;letter-spacing:1px;font-size:1.1rem}
     .notify-center .pill{font-size:12px;color:var(--text-muted)}.notify-center .ts{color:var(--text-muted);font-size:12px}.notify-center .done{opacity:.65}.notify-center .done .title{text-decoration:line-through}
@@ -21,6 +24,6 @@
   <div id="app-main" class="ai-app-main"><aside id="app-left" class="ai-app-left"></aside><main id="app-content" class="ai-app-content content-layout"><div id="app-content-top" class="content-top"></div><div id="app-content-body" class="content-body"></div><div id="app-content-bottom" class="content-bottom"></div></main><aside id="app-right" class="ai-app-right"></aside></div>
   <footer id="app-statusbar" class="ai-app-status"></footer>
   <script>window.APPUI_BUNDLES=window.APPUI_BUNDLES||{};['foundation','shell','dialog','toolbar','runtimeServices'].forEach(b=>window.APPUI_BUNDLES[b]='/appui/bundle/'+b+'.js');window.AppUIReady=AppUIAssets.load('foundation','shell','dialog','toolbar','runtimeServices');</script>
-  <script src="assets/index-inline-1.js?v=3&amp;pa=1"></script>
+  <script src="assets/index-inline-1.js?v=4&amp;pa=1"></script>
 </body>
 </html>

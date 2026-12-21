@@ -10,7 +10,7 @@
   (function () {
     var onPlatform = /\/pages\//.test(window.location.pathname);
     var fb = document.createElement('script');
-    fb.src = onPlatform ? '/appui/src/components/feedback.js?v=1.1.0' : 'appui-feedback.js?v=1';
+    fb.src = onPlatform ? '/appui/ui/components/feedback.js?v=1.1.0' : 'appui-feedback.js?v=1';
     document.head.appendChild(fb);
   })();
 </script>

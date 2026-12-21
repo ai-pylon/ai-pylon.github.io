@@ -139,7 +139,104 @@
       if (S.sel !== id) return;
       if (!r.ok) { box.innerHTML = '<span class="bad">' + esc(err(r)) + "</span>"; return; }
       S.sel = r.issue.id;                  // a deep link may name the issue by ISS-n / number: from here on use its uuid
+      S.issue = r.issue;
+      try {                                // the URL names the open issue (a link to share / reopen it)
+        var u = new URL(location.href); u.searchParams.delete("report"); u.searchParams.set("id", r.issue.ref);
+        history.replaceState(null, "", u.toString());
+      } catch (e) { /* optional */ }
       drawDetail(r.issue, r.comments || []);
+      loadChatContext(r.issue);
+    });
+  }
+  // The AI chat sidebar's context: the selected issue with the TARGET app's guide (issue_report.chat_context) - the
+  // assistant works on the issue in that app's context. Read by the chat on every turn (host hook below).
+  function loadChatContext(i) {
+    S.chat = {ref: i.ref, text: "Selected issue " + i.ref + ": " + i.title + " (loading its context…)"};
+    api("chat_context", {id: i.id}).then(function (r) {
+      if (!S.issue || S.issue.id !== i.id) return;
+      S.chat = {ref: i.ref, app: r.app, text: r.ok ? r.system : "Selected issue " + i.ref + ": " + i.title};
+      var t = q("#ir-chat-app");
+      if (t) t.textContent = r.ok && r.app ? "AI chat knows " + i.ref + " and the guide of " + r.app + (r.guide_chars ? "" : " (not on this host)") : "";
+    });
+  }
+  function mountAssistant() {
+    if (window.AppUIHostHooks && window.AppUIHostHooks.register) {
+      window.AppUIHostHooks.register("issue_report.assistant", {
+        context: function () { return S.chat ? S.chat.text : "No issue selected - select one in the list to work on it."; }
+      });
+    }
+    if (window.AppUIAssets && window.AppUIAssets.load) {
+      window.AppUIAssets.load("feedback", "aiSidebar").then(function () {
+        if (window.AppUIPanelApp && window.AppUIPanelApp.mountDeclaredSidebars)
+          return window.AppUIPanelApp.mountDeclaredSidebars({appId: "platform/issue_report"});
+      }).catch(function () {});
+    }
+  }
+  // the issue's AI sessions (handle): their state; a finished one's report is put on the thread by handle_status.
+  // A finished FIX session with a diff that is not landed yet offers Land: the dry-run plan first, then a Work Runner
+  // job (TODO #19); its result comes back as comments and the change stream repaints the page
+  function loadSessions(i) {
+    api("handle_status", {id: i.id}).then(function (r) {
+      var box = q("#ir-ai");
+      if (!box || S.sel !== i.id || !r.ok || !r.count) return;
+      box.innerHTML = "AI sessions: " + r.sessions.map(function (s) {
+        var landable = s.mode === "fix" && s.reported && !s.landed && s.diff && (s.diff.files || []).length;
+        return esc(s.mode) + " " + esc(s.reported ? (s.state || "done") : (s.state || "running")) + " <code>" + esc(s.job_id) + "</code>" +
+          (s.diff && s.diff.path ? " diff <code>" + esc(s.diff.path) + "</code>" : "") +
+          (s.landed ? " landed <code>" + esc(String(s.landed).slice(0, 12)) + "</code>" : "") +
+          (landable ? ' <button class="ir-land" data-job="' + esc(s.job_id) + '" title="Commit the session\'s files after its tests pass, resolve the issue, reload the changed apps">Land…</button>' : "");
+      }).join(" · ");
+      Array.prototype.forEach.call(box.querySelectorAll(".ir-land"), function (b) {
+        b.onclick = function () { landSession(i, b.getAttribute("data-job")); };
+      });
+      // still running: ask again (a finished session's report lands on the thread and the change stream repaints it)
+      if (r.sessions.some(function (s) { return !s.reported; })) setTimeout(function () { if (S.sel === i.id) loadSessions(i); }, 15000);
+    });
+  }
+  function landSession(i, job) {
+    var msg = q("#ir-dmsg");
+    msg.textContent = "reading the land plan…";
+    api("land", {id: i.id, job_id: job}).then(function (p) {
+      if (!p.ok) { msg.textContent = err(p); return; }
+      var plan = "Land " + i.ref + " (session " + job + ")?\n\nCommit: " + (p.commit_message || "") +
+        "\nFiles (" + (p.files || []).length + "):\n  " + (p.files || []).join("\n  ") +
+        "\nTests: " + ((p.tests || []).join(", ") || "none") +
+        "\nReload: " + ((p.reload || []).join(", ") || "nothing") +
+        (p.restart_needed ? "\nFramework restart: queued (framework code changed)" : "") +
+        (p.daemons_changed ? "\nDaemon code changed: restart the daemon yourself" : "");
+      if (!window.confirm(plan)) { msg.textContent = ""; return; }
+      msg.textContent = "landing…";
+      api("land", {id: i.id, job_id: job, background: true, confirm: true}).then(function (r) {
+        msg.textContent = r.ok ? "land queued (Work Runner job " + r.work_job + ") - the result comes back as comments" : err(r);
+        if (r.ok) setTimeout(function () { if (S.sel === i.id) loadSessions(i); }, 20000);
+      });
+    });
+  }
+  // the issue's attachments: pictures as thumbnails (click: full size), other files / links by name
+  function drawAttachments(i) {
+    var box = q("#ir-att"), list = (i.attachments || []).filter(function (a) { return a && a.name; });
+    if (!box || !list.length) return;
+    box.innerHTML = list.map(function (a, n) {
+      return '<figure class="ir-att-f" data-n="' + n + '">' + (/^image\//.test(a.mime || "") ? '<div class="hint">loading…</div>'
+        : a.url ? '<a href="' + esc(a.url) + '" target="_blank" rel="noopener">' + esc(a.name) + "</a>" : esc(a.name)) +
+        '<figcaption>' + esc(a.name) + (a.note ? " - " + esc(a.note) : "") + "</figcaption></figure>";
+    }).join("");
+    list.forEach(function (a, n) {
+      if (!/^image\//.test(a.mime || "")) return;
+      api("attachment", {id: i.id, name: a.name}).then(function (r) {
+        var f = box.querySelector('figure[data-n="' + n + '"]');
+        if (!f || S.sel !== i.id) return;
+        if (!r.ok || !r.data_b64) { f.firstChild.textContent = err(r); return; }
+        var img = document.createElement("img");
+        img.src = "data:" + (r.mime || "image/png") + ";base64," + r.data_b64;
+        img.alt = a.name + (a.note ? " - " + a.note : "");
+        img.title = "Click: full size";
+        img.onclick = function () {
+          var w = window.open("", "_blank");
+          fetch(img.src).then(function (x) { return x.blob(); }).then(function (b) { if (w) w.location.href = URL.createObjectURL(b); });
+        };
+        f.replaceChild(img, f.firstChild);
+      });
     });
   }
   function drawDetail(i, cm) {
@@ -160,6 +257,10 @@
       (i.fix ? '<div class="ir-fix"><b>fix:</b> ' + esc(i.fix) + '</div>' : "") +
       (i.resolution ? '<div class="ir-fix"><b>resolution:</b> ' + esc(i.resolution) + '</div>' : "") +
       '<pre class="ir-pre">' + esc(i.detail || "(no detail)") + '</pre>' +
+      ((i.context || {}).link && /^(https?:\/\/|\/)/.test(i.context.link) ? '<div class="ir-fix"><a href="' + esc(i.context.link) +
+        '" target="_blank" rel="noopener">Open the case in its app</a> <span class="hint">' + esc(i.context.app || "") + "</span></div>" : "") +
+      ((i.attachments || []).length ? '<div class="ir-att" id="ir-att"></div>' : "") +
+      '<div class="hint" id="ir-chat-app"></div>' +
       '<div class="ir-thread">' + (cm.length ? cm.map(function (c) {
         return '<div class="ir-c ir-c-' + esc(c.kind) + '"><span class="when">' + esc(when(c.created)) + '</span> <b>' + esc(c.author || "") + '</b> ' + esc(c.text) + '</div>'; }).join("") : '<span class="hint">no comments</span>') + '</div>' +
       '<div class="row"><input id="ir-c-text" placeholder="add a comment" style="flex:1"><button id="ir-c-add">Comment</button></div>' +
@@ -168,8 +269,23 @@
         '<input id="ir-as" placeholder="assignee" value="' + esc(i.assignee || "") + '" style="width:120px"><button id="ir-upd">Update</button></div>' +
       '<div class="row"><input id="ir-res" placeholder="resolution / why" style="flex:1"><input id="ir-fixi" placeholder="fix: what changed" style="flex:1">' +
         '<button id="ir-resolve">Resolve</button><button id="ir-wont" title="not a defect / will not fix">Won\'t fix</button><button id="ir-reopen">Re-open</button></div>' +
-      '<div class="row"><button id="ir-prompt">Copy fix prompt</button><span id="ir-dmsg" class="hint"></span></div>';
+      '<div class="row"><button id="ir-prompt">Copy fix prompt</button>' +
+        '<button id="ir-ai-plan" title="An AI session in the target app\'s context analyses the issue (read-only); its report comes back as a comment">Plan with AI</button>' +
+        '<button id="ir-ai-fix" title="An AI session implements and verifies a fix in an isolated worktree (never commits); you review the diff">Fix with AI</button>' +
+        '<span id="ir-dmsg" class="hint"></span></div><div id="ir-ai" class="hint"></div>';
     if (i.fingerprint) loadSamples(i);
+    drawAttachments(i);
+    loadSessions(i);
+    function startAI(mode) {
+      if (!window.confirm((mode === "fix" ? "Start an AI FIX session" : "Start an AI PLAN session") + " for " + i.ref + "?")) return;
+      q("#ir-dmsg").textContent = "starting…";
+      api("handle", {id: i.id, mode: mode, confirm: true}).then(function (r) {
+        q("#ir-dmsg").textContent = r.ok ? "AI " + mode + " started (job " + r.job_id + ")" + (r.warning ? " - " + r.warning : "") : err(r);
+        if (r.ok) done(Promise.resolve(r));
+      });
+    }
+    q("#ir-ai-plan").onclick = function () { startAI("plan"); };
+    q("#ir-ai-fix").onclick = function () { startAI("fix"); };
     function done(p) { return p.then(function (r) { if (!r.ok) { q("#ir-dmsg").textContent = err(r); return r; } return reload().then(function () { select(i.id); return r; }); }); }
     q("#ir-x").onclick = function () { S.sel = null; box.style.display = "none"; };
     q("#ir-c-add").onclick = function () { var t = q("#ir-c-text").value.trim(); if (t) done(api("comment", {id: i.id, text: t})); };
@@ -303,7 +419,9 @@
       '.ir #ir-table{height:40vh;min-height:220px}.ir #ir-detail,.ir #ir-track{display:none;position:relative}.ir #ir-detail .x{position:absolute;right:6px;top:4px}' +
       '.ir .ir-title-big{font-weight:600;margin:4px 0}.ir .ir-pre{white-space:pre-wrap;max-height:200px;overflow:auto;background:rgba(0,0,0,.18);padding:6px;border-radius:4px;font-size:12px}' +
       '.ir .ir-thread{max-height:180px;overflow:auto;margin:6px 0}.ir .ir-c{padding:2px 0;border-bottom:1px solid rgba(255,255,255,.06)}.ir .ir-c .when{color:var(--text-muted,#9aa0a6);margin-right:6px}' +
-      '.ir .ir-c-status,.ir .ir-c-log{color:var(--text-muted,#9aa0a6)}.ir .ir-fix{margin:3px 0}.ir .ir-samples{margin:4px 0}.ir-plan{width:100%;font-size:12px;margin-top:6px}.ir-plan td{padding:2px 8px 2px 0}</style>' +
+      '.ir .ir-c-status,.ir .ir-c-log{color:var(--text-muted,#9aa0a6)}.ir .ir-fix{margin:3px 0}.ir .ir-samples{margin:4px 0}.ir-plan{width:100%;font-size:12px;margin-top:6px}.ir-plan td{padding:2px 8px 2px 0}' +
+      '.ir .ir-att{display:flex;gap:8px;flex-wrap:wrap;margin:6px 0}.ir .ir-att-f{margin:0;max-width:300px;border:1px solid var(--border,#3f4147);border-radius:4px;padding:4px}' +
+      '.ir .ir-att-f img{max-width:100%;display:block;cursor:zoom-in;background:#fff}.ir .ir-att-f figcaption{font-size:11px;color:var(--text-muted,#9aa0a6);margin-top:2px;word-break:break-all}</style>' +
       '<div class="ir">' +
         '<div class="card" id="ir-stats">…</div>' +
         '<div class="row"><input id="ir-text" placeholder="search (title, detail, source, ISS-12, fingerprint)" style="flex:1;min-width:220px">' +
@@ -356,6 +474,7 @@
       var preset = {}; ["status", "severity", "kind", "label", "text", "sort"].forEach(function (k) { if (sp.get(k)) preset[k] = sp.get(k); });
       if (Object.keys(preset).length) { S.f = Object.assign(S.f, preset); q("#ir-text").value = S.f.text; q("#ir-fstatus").value = S.f.status || "open"; }
       reload().then(function () { if (want) select(want); });
+      mountAssistant();
     })();
   });
 })();

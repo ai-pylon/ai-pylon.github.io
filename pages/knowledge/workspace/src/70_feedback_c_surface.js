@@ -23,7 +23,8 @@
       // workspace.kiro_status {warm:true} (one op): fire-and-forget, idempotent; skipped for the vendor LLM backend.
       try {
         var _be = (typeof activeBackend === "function") ? activeBackend() : "";
-        if (_be !== (_altBackend() || {}).id && typeof jpost === "function") {
+        if (_be !== (_altBackend() || {}).id && typeof jpost === "function" && Date.now() - (state._kiroWarmAt || 0) >= 10000) {
+          state._kiroWarmAt = Date.now();
           fetch("/v1/apps/knowledge/workspace/workspace.kiro_status", { method: "POST", credentials: "same-origin",
             headers: { "Content-Type": "application/json" }, body: JSON.stringify({ warm: true }) }).catch(function () {});
         }

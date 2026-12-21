@@ -1,11 +1,11 @@
 # Public VM downloader
 
-The downloader runs on the VM independently of the Windows framework and accepts anonymous requests at **http://104.154.100.135:8080**. It saves files under `/home/frontjang/Downloads/ai-pylon2/<job-id>/<filename>`.
+The downloader runs on the VM independently of the Windows framework and accepts anonymous requests at **http://<vm-ip>:8080**. It saves files under `~/Downloads/ai-pylon2/<job-id>/<filename>`.
 
 ## GET: submit a URL
 
 ```sh
-curl --get 'http://104.154.100.135:8080/download' \
+curl --get 'http://<vm-ip>:8080/download' \
   --data-urlencode 'url=https://example.com/file.zip' \
   --data-urlencode 'filename=file.zip'
 ```
@@ -13,7 +13,7 @@ curl --get 'http://104.154.100.135:8080/download' \
 ## POST: custom source headers
 
 ```sh
-curl 'http://104.154.100.135:8080/download' \
+curl 'http://<vm-ip>:8080/download' \
   -H 'Content-Type: application/json' \
   --data '{"url":"https://example.com/file.zip","headers":{"User-Agent":"MyDownloader","Authorization":"Bearer SOURCE_TOKEN"},"filename":"file.zip"}'
 ```
@@ -25,7 +25,7 @@ Both calls return **202 Accepted** with `{"ok":true,"job":{"id":"...","status":"
 ## Check completion
 
 ```sh
-curl 'http://104.154.100.135:8080/jobs/JOB_ID'
+curl 'http://<vm-ip>:8080/jobs/JOB_ID'
 ```
 
 The job changes from `queued` to `running`, then `done` or `error`. The result contains `bytes`, `total_bytes` when known, `path`, `filename`, and `sha256`. Failure and interrupted jobs include an `error`. Status links use unguessable job IDs; there is no public directory listing or file-serving route.
@@ -68,12 +68,12 @@ systemctl --user disable --now ai-pylon2-download
 
 The service starts at VM boot as `frontjang` under systemd. Google Cloud firewall rule `ai-pylon-download-1a3029555b6b` permits TCP 8080 only on the VM carrying its matching target tag. The Linux daemon, SSH return tunnel and Windows framework remain separate from the public HTTP service.
 
-For another VM, deployment tooling installs the service with the Linux daemon. `personal/google_vm.download.publish` (confirm-gated) creates the scoped firewall rule and preserves existing VM tags. Its dry run shows the planned rule and public URL.
+For another VM, deployment tooling installs the service with the Linux daemon. `google/vm.download.publish` (confirm-gated) creates the scoped firewall rule and preserves existing VM tags. Its dry run shows the planned rule and public URL.
 
 ## Through ai-pylon2
 
 The app also offers `download.submit` and `download.status` as HTTP/in-process/AI operations using `cap:linux.download`, and a local GET/POST gateway:
 
-`http://127.0.0.1:8900/apps/personal/google_vm/download/?url=...`
+`http://127.0.0.1:8900/apps/google/vm/download/?url=...`
 
 The op form requires `confirm:true` when submitting. The direct public VM endpoint requires no sign-in or confirmation field.

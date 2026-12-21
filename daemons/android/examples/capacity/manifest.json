@@ -1,0 +1,9 @@
+{
+  "id": "tools/capacity",
+  "version": 3,
+  "operations": {
+    "estimate": {
+      "safety": "read_only"
+    }
+  }
+}

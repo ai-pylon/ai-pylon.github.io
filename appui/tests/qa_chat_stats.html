@@ -7,7 +7,7 @@
      Loads ONLY content/chat-stream-view.js (the _AppUIChatStreamView object
      literal has no load-time deps) and drives its pure formatStats(meta). No
      mount, no backend. -->
-<script src="../src/content/chat-stream-view.js" onerror="window.__APP_LOAD_ERR=1"></script>
+<script src="../ui/content/chat-stream-view.js" onerror="window.__APP_LOAD_ERR=1"></script>
 <script>
 (function () {
   function ready() { return !!(window._AppUIChatStreamView && typeof _AppUIChatStreamView.formatStats === 'function'); }

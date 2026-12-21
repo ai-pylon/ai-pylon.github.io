@@ -300,3 +300,37 @@ test('pack page modules load once, in order, only from the app\'s contribution p
   assert.deepEqual([...await sandbox.AppUIApi.loadContributions('broken/x')], []);   // a host error: nothing loads
   assert.deepEqual(fetched, [P, P, '/v1/apps/broken/x/_contrib/page_modules']);
 });
+
+test('session: a signed-out page is known without a call; whoami once otherwise; roleAllows filters', async () => {
+  const calls = [];
+  const replies = {'/_pylon/whoami': () => new Response(JSON.stringify({ok: true, user: 'emp01', role: 'member'}), {status: 200})};
+  let sandbox = environment([], {fetch: async (url) => { calls.push(url); return replies[url](); }});
+  vm.runInContext(fs.readFileSync(path.join(__dirname, '../src/foundation/api.js'), 'utf8'), sandbox);
+  const A = sandbox.AppUIApi;
+  assert.equal(A.sessionNow(), null);
+  const s = await A.session();
+  assert.deepEqual([s.signedIn, s.role, s.user], [true, 'member', 'emp01']);
+  await A.session();
+  assert.deepEqual(calls, ['/_pylon/whoami'], 'one whoami per page');
+  assert.equal(A.roleAllows(['signed_in'], s), true);
+  assert.equal(A.roleAllows(['admin'], s), false);
+  assert.equal(A.roleAllows([], s), true);
+  assert.equal(A.roleAllows(undefined, null), true);
+  assert.equal(A.roleAllows(['member'], null), false);
+
+  sandbox = environment([], {fetch: async (url) => { calls.push(url); throw new Error('no call expected'); }});
+  sandbox.__PYLON_ANONYMOUS__ = true;
+  vm.runInContext(fs.readFileSync(path.join(__dirname, '../src/foundation/api.js'), 'utf8'), sandbox);
+  const anon = sandbox.AppUIApi.sessionNow();
+  assert.deepEqual([anon.signedIn, anon.role], [false, 'anonymous']);
+  assert.equal(sandbox.AppUIApi.roleAllows(['signed_in'], anon), false);
+  assert.equal(sandbox.AppUIApi.roleAllows(['anonymous', 'admin'], anon), true);
+  assert.equal((await sandbox.AppUIApi.session()).role, 'anonymous');
+  assert.equal(calls.length, 1, 'a signed-out page makes no session call');
+
+  for (const [status, role] of [[404, 'admin'], [401, 'anonymous']]) {   // no gateway: the local owner; refused: signed out
+    sandbox = environment([], {fetch: async () => new Response('{}', {status})});
+    vm.runInContext(fs.readFileSync(path.join(__dirname, '../src/foundation/api.js'), 'utf8'), sandbox);
+    assert.equal((await sandbox.AppUIApi.session()).role, role, String(status));
+  }
+});

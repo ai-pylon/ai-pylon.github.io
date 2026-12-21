@@ -338,6 +338,11 @@ def set_menu(args, ctx):
         for it in (lst or []):
             if not isinstance(it, dict):
                 continue
+            if it.get("separator") is True:
+                # a divider line; never leading or doubled
+                if out and not out[-1].get("separator"):
+                    out.append({"separator": True})
+                continue
             kids = it.get("children")
             if isinstance(kids, list) and kids:
                 sub = _clean(kids, depth + 1)
@@ -356,9 +361,14 @@ def set_menu(args, ctx):
             if isinstance(it.get("arg"), dict):
                 entry["arg"] = it["arg"]
             out.append(entry)
+        while out and out[-1].get("separator"):
+            out.pop()               # no trailing divider
         return out
 
-    return _TRAY.send({"cmd": "set_menu", "items": _clean(items)})
+    section = args.get("section", "apps")
+    if section not in ("apps", "server"):
+        return {"ok": False, "error": "unknown menu section"}
+    return _TRAY.send({"cmd": "set_menu", "items": _clean(items), "section": section})
 
 
 METHODS = {"status": status, "show": show, "notify": notify, "set_level": set_level,
