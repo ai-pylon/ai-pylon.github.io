@@ -2312,11 +2312,77 @@
       "needs_apps": []
     },
     {
-      "app_id": "media/music",
+      "id": "personal/library/music",
+      "group": "personal",
+      "name": "music",
       "title": "Music Player",
+      "category": "media/music",
       "description": "Browse and play your music library via Pylon or Android Direct Google Drive.",
-      "group": "media",
-      "url": "/pages/media/music/"
+      "tags": [
+        "music",
+        "media",
+        "android"
+      ],
+      "api": "/v1/apps/personal/library/music",
+      "has_api": true,
+      "page": "/pages/media/music/",
+      "has_page": true,
+      "needs_apps": []
+    },
+    {
+      "id": "android/device",
+      "group": "android",
+      "name": "device",
+      "title": "Android Device",
+      "category": "android/device",
+      "description": "Inspect live battery, storage, uptime, listeners, diagnostics and private Home status of an enrolled Android phone.",
+      "tags": [
+        "android"
+      ],
+      "api": "/v1/apps/android/device",
+      "has_api": true,
+      "page": "/pages/android/device/",
+      "has_page": true,
+      "needs_apps": [
+        "providers/pylon"
+      ]
+    },
+    {
+      "id": "android/files",
+      "group": "android",
+      "name": "files",
+      "title": "Android Shared Files",
+      "category": "android/files",
+      "description": "List and download read-only files (up to 1 MiB) shared from an enrolled Android phone.",
+      "tags": [
+        "android"
+      ],
+      "api": "/v1/apps/android/files",
+      "has_api": true,
+      "page": "/pages/android/files/",
+      "has_page": true,
+      "needs_apps": [
+        "providers/pylon"
+      ]
+    },
+    {
+      "id": "android/automation",
+      "group": "android",
+      "name": "automation",
+      "title": "Android Automation",
+      "category": "android/automation",
+      "description": "Record and run Android UI automation cases with live screen capture, filmstrip runs, and wireless Bridge actions.",
+      "tags": [
+        "android",
+        "automation"
+      ],
+      "api": "/v1/apps/android/automation",
+      "has_api": true,
+      "page": "/pages/android/automation/",
+      "has_page": true,
+      "needs_apps": [
+        "providers/pylon"
+      ]
     }
   ]
 }
