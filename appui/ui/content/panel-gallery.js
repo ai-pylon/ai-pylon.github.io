@@ -59,6 +59,9 @@ window._AppUIPanelGallery = {create: function ({listSidebars, listChatProfiles, 
   }
 
   function classifySpec(spec) {
+    if (spec.local && String(spec.type || '').startsWith('page:')) {
+      return 'page';
+    }
     if (spec._isProfile || spec.type === 'ai-sidebar' || spec.type === 'chat' || spec.type === 'rag-ask') {
       return 'ai';
     }
@@ -70,6 +73,7 @@ window._AppUIPanelGallery = {create: function ({listSidebars, listChatProfiles, 
 
   function defaultIcon(spec, cat) {
     if (spec.icon) return spec.icon;
+    if (cat === 'page') return '◧';
     if (cat === 'ai') return '✨';
     if (cat === 'personal') return '📌';
     return '◨';
@@ -200,6 +204,7 @@ window._AppUIPanelGallery = {create: function ({listSidebars, listChatProfiles, 
     body.append(bar, tableWrap);
 
     const groupsMeta = [
+      { id: 'page', label: 'This Page' },
       { id: 'personal', label: 'Personal' },
       { id: 'sidebar', label: 'Platform & Tools' },
       { id: 'ai', label: 'AI Assistants' },

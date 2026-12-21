@@ -251,7 +251,7 @@
   async function openSidebarGallery(opts) {
     const PA = await _ensurePanelApp();
     if (!PA || !PA.openGallery) { window.AppUIToast?.error?.('Sidebar gallery unavailable'); return; }
-    const hostApp = (opts.config && opts.config.id) || null;
+    const hostApp = (opts.config && (opts.config.appId || opts.config.id)) || null;
     const localSpecs = _collectLocalSidebarSpecs(opts.config, hostApp);
     return PA.openGallery({
       toggleRightSidebar: opts.toggleRightSidebar,
