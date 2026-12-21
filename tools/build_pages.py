@@ -878,7 +878,15 @@ def _render_launcher_html(base_path: str, api_origin: str) -> str:
             const pk = await pkRes.json();
             if (Array.isArray(pk.apps) && pk.apps.length) {{
               const byId = new Map(apps.map(a => [a.id, a]));
-              for (const a of pk.apps) if (a && a.id) byId.set(a.id, a);
+              for (const a of pk.apps) {{
+                if (!a || !a.id) continue;
+                const prev = byId.get(a.id);
+                if (prev && prev.has_page && prev.page && prev.page.startsWith('/pages/') && prev.hosting !== 'server') {{
+                  byId.set(a.id, Object.assign({{}}, a, {{ page: prev.page, has_page: true, hosting: undefined }}));
+                }} else {{
+                  byId.set(a.id, a);
+                }}
+              }}
               apps = [...byId.values()].sort((x, y) => String(x.id).localeCompare(String(y.id)));
             }}
           }} else if (pkRes.status === 401) {{
