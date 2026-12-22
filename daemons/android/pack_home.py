@@ -93,17 +93,158 @@ DEFAULT_CATALOG = [
         "optional_dependencies": [],
         "pages": [],
     },
+    {
+        "app_id": "platform/feedback",
+        "api_dir": "platform/feedback",
+        "allowed_ops": None,
+        "requires_capabilities": [],
+        "optional_dependencies": [],
+        "description": "File and review feedback or issue reports directly on this Android server.",
+        "pages": [],
+    },
+    {
+        "app_id": "tools/tool_catalog",
+        "api_dir": "tools/tool_catalog",
+        "allowed_ops": None,
+        "requires_capabilities": [],
+        "optional_dependencies": [],
+        "description": "Inspect the catalog of Pylon tools and operations loaded on this Android server.",
+        "pages": [],
+    },
+    {
+        "app_id": "file/zip",
+        "api_dir": "file/zip",
+        "allowed_ops": None,
+        "requires_capabilities": [],
+        "optional_dependencies": [],
+        "description": "Inspect and extract ZIP archives using embedded Python.",
+        "pages": [],
+    },
+    *[
+        {
+            "app_id": _aid,
+            "api_dir": _aid,
+            "allowed_ops": None,
+            "requires_capabilities": [],
+            "optional_dependencies": [],
+            "description": _desc,
+            "pages": [],
+        }
+        for _aid, _desc in [
+            ("ai/vrs", "Virtual Retrieval Service — query grounded document collections."),
+            ("analytics/csv_viewer", "Inspect and query CSV files using pure Python."),
+            ("analytics/xlsx_viewer", "Inspect Excel spreadsheets using pure Python."),
+            ("file/disk", "Inspect disk usage and storage layout."),
+            ("google/drive_dupes", "Inspect Google Drive duplicate scan reports."),
+            ("google/drive_index", "Browse indexed Google Drive metadata."),
+            ("knowledge/federation", "Federated search across connected knowledge sources."),
+            ("knowledge/spec_analyzer", "Analyze specification documents and references."),
+            ("platform/layers", "Browse VFS, VIS, and VRS workspace layers."),
+            ("platform/log", "Inspect structured Pylon server logs."),
+            ("platform/ops", "Inspect Pylon operations and diagnostics."),
+            ("platform/appui_guide", "Browse AppUI components and sidebar registry."),
+            ("platform/backend_manager", "Inspect and manage connected Pylon backends."),
+            ("platform/work_queue", "Inspect queued background work items."),
+            ("sync/file_sync", "Compare and sync workspace files with peers."),
+            ("system/endpoints", "Inspect registered Pylon endpoints and capabilities."),
+            ("system/wakeup", "Wake sleeping hosts on demand."),
+            ("tools/tool_feedback", "Inspect and file tool feedback items."),
+        ]
+    ],
 ]
 
 MODULES = """
-app_packs apphost daemon_update_history data data_layout fs_safe host_config
+app_packs appcall apphost daemon_update_history data data_layout fs_safe host_config
 hosting/__init__ hosting/app_deployment hosting/app_discovery hosting/app_index
 hosting/app_metadata hosting/app_sources hosting/release_index import_warm log
 logging/__init__ logging/log_fingerprint logging/log_monthly logging/log_router
-logging/log_store op_metrics paths redaction registry
+logging/log_store op_metrics paths redaction registry tool_sources
 """.split()
 HOME = "platform/home"
 IMPL = "__init__ core ph_github_sync ph_github_web ph_hub ph_ops ph_secret_scan".split()
+DESKTOP_CAPS = frozenset({"cap:system.cdp", "cap:system.browser.cookie", "cap:system.shell", "cap:system.ocr", "cap:system.win32"})
+DENIED_AUTO_APPS = frozenset({
+    "system/terminal", "platform/auth_ssh", "platform/deploy",
+    "platform/work_runner", "platform/credential", "platform/home", "android/device",
+})
+
+
+def _resolve_api_dir(workspace, app_id, api_dir=None, include_personal=False):
+    """Locate an app's api directory in pylon-server/api or optional pylon-apps-personal."""
+    server_api = workspace / "pylon-server" / "api" / (api_dir or app_id)
+    if server_api.is_dir() and (server_api / "manifest.json").is_file():
+        return server_api
+    if include_personal and app_id.startswith("personal/"):
+        sub = app_id[len("personal/"):]
+        personal_api = workspace / "pylon-apps-personal" / sub / "api"
+        if personal_api.is_dir() and (personal_api / "manifest.json").is_file():
+            return personal_api
+    return None
+
+
+def discover_pure_python_apps(workspace, include_personal=False):
+    """Return catalog entries for pure-Python stdlib apps compatible with Android embedded AppHost."""
+    stdlib = set(sys.stdlib_module_names) | {"framework", "fwk", "impl", "interfaces", "apps"}
+    roots = [workspace / "pylon-server" / "api"]
+    if include_personal and (workspace / "pylon-apps-personal").is_dir():
+        roots.append(workspace / "pylon-apps-personal")
+    found = []
+    seen = set()
+    for base in roots:
+        if not base.is_dir():
+            continue
+        for mpath in sorted(base.rglob("manifest.json")):
+            try:
+                manifest = json.loads(mpath.read_text(encoding="utf-8"))
+            except (OSError, ValueError):
+                continue
+            app_id = str(manifest.get("id") or "")
+            if not app_id or app_id in seen or app_id in DENIED_AUTO_APPS or not APP_ID_RE.fullmatch(app_id):
+                continue
+            caps = [c.get("name") if isinstance(c, dict) else c
+                    for c in (manifest.get("needs_capabilities") or [])
+                    if not (isinstance(c, dict) and c.get("optional"))]
+            if any(c in DESKTOP_CAPS for c in caps):
+                continue
+            impl_dir = mpath.parent / "impl"
+            if not impl_dir.is_dir():
+                continue
+            py_files = [p for p in impl_dir.rglob("*.py") if "tests" not in p.parts and "__pycache__" not in p.parts]
+            if not py_files:
+                continue
+            local_mods = {p.stem for p in py_files}
+            ext = set()
+            ok = True
+            for pf in py_files:
+                try:
+                    tree = ast.parse(pf.read_text(encoding="utf-8", errors="ignore"))
+                except SyntaxError:
+                    ok = False
+                    break
+                for node in ast.walk(tree):
+                    if isinstance(node, ast.Import):
+                        for a in node.names:
+                            top = a.name.split(".")[0]
+                            if top not in stdlib and top not in local_mods:
+                                ext.add(top)
+                    elif isinstance(node, ast.ImportFrom) and node.level == 0 and node.module:
+                        top = node.module.split(".")[0]
+                        if top not in stdlib and top not in local_mods:
+                            ext.add(top)
+            if not ok or ext:
+                continue
+            seen.add(app_id)
+            found.append({
+                "app_id": app_id,
+                "api_dir": app_id,
+                "include_personal": app_id.startswith("personal/"),
+                "allowed_ops": None,
+                "requires_capabilities": list(caps),
+                "optional_dependencies": [],
+                "description": str(manifest.get("description") or "")[:240],
+                "pages": [],
+            })
+    return found
 
 
 def mobile_home(source):
@@ -171,10 +312,28 @@ def pack(destination, catalog=None):
 
         copy(server, "framework/__init__.py")
         for mod in MODULES:
-            copy(server, "fwk/"+mod+".py")
+            if (server / ("fwk/" + mod + ".py")).is_file():
+                copy(server, "fwk/" + mod + ".py")
         copy(server, "api/"+HOME+"/manifest.json")
         for mod in IMPL:
             copy(server, "api/"+HOME+"/impl/"+mod+".py")
+        # Pack any additional non-native pure-Python apps declared in the catalog with an explicit api_dir
+        for entry in entries:
+            aid = str(entry.get("app_id") or "")
+            if entry.get("native") or aid in (HOME, "android/device") or not entry.get("api_dir"):
+                continue
+            src_api = _resolve_api_dir(workspace, aid, entry.get("api_dir"), include_personal=bool(entry.get("include_personal")))
+            if src_api is None:
+                continue
+            target_prefix = "pylon-server/api/" + str(entry.get("api_dir") or aid)
+            archive.write(src_api / "manifest.json", target_prefix + "/manifest.json")
+            impl_root = src_api / "impl"
+            if impl_root.is_dir():
+                for py_file in sorted(impl_root.rglob("*.py")):
+                    if "tests" in py_file.parts or "__pycache__" in py_file.parts:
+                        continue
+                    rel = py_file.relative_to(src_api).as_posix()
+                    archive.write(py_file, target_prefix + "/" + rel)
         mobile = Path(__file__).resolve().parent
         home = client/"pages/platform/home"
         # AppUI has no desktop session here. Suppress desktop-only logging and routing probes.
@@ -208,4 +367,27 @@ def pack(destination, catalog=None):
 
 
 if __name__ == "__main__":
-    pack(Path(sys.argv[1]).resolve())
+    import argparse
+    parser = argparse.ArgumentParser(description="Build private Android embedded-home.zip payload.")
+    parser.add_argument("destination", help="Output zip path")
+    parser.add_argument("--apps", default="", help="Comma-separated extra app IDs to pack from workspace")
+    parser.add_argument("--auto-pure-python", action="store_true", help="Auto-include discovered pure-Python common apps")
+    parser.add_argument("--include-personal", action="store_true", help="Also scan pylon-apps-personal when using --auto-pure-python")
+    ns = parser.parse_args()
+    cat = list(DEFAULT_CATALOG)
+    existing = {e["app_id"] for e in cat}
+    workspace = Path(__file__).resolve().parents[3]
+    if ns.auto_pure_python:
+        for e in discover_pure_python_apps(workspace, include_personal=ns.include_personal):
+            if e["app_id"] not in existing:
+                cat.append(e)
+                existing.add(e["app_id"])
+    for raw_id in [s.strip() for s in ns.apps.split(",") if s.strip()]:
+        if raw_id not in existing and APP_ID_RE.fullmatch(raw_id):
+            cat.append({
+                "app_id": raw_id, "api_dir": raw_id, "include_personal": raw_id.startswith("personal/"),
+                "allowed_ops": None,
+                "requires_capabilities": [], "optional_dependencies": [], "pages": [],
+            })
+            existing.add(raw_id)
+    pack(Path(ns.destination).resolve(), catalog=cat)

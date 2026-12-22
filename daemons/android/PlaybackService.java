@@ -635,6 +635,25 @@ public class PlaybackService extends Service {
         }
     }
 
+    void runHomeApp(String app, String op, JSONObject args, JSONObject reply) throws JSONException {
+        WebSocket origin = socket;
+        try {
+            pythonWorker.execute(() -> {
+                JSONObject result = NodeService.invokeHomeApp(app, op, args);
+                main.post(() -> {
+                    if (origin != socket || !registered) return;
+                    try {
+                        Registrar.finish(reply, result != null ? result : new JSONObject()
+                            .put("ok", false).put("error", "Embedded app failed"));
+                        origin.sendText(reply.toString());
+                    } catch (JSONException | IllegalStateException ignored) { }
+                });
+            });
+        } catch (java.util.concurrent.RejectedExecutionException busy) {
+            Registrar.finish(reply, new JSONObject().put("ok", false).put("error", "Python worker busy"));
+        }
+    }
+
     private void heartbeat() {
         if (!registered) return;
         try {

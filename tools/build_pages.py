@@ -393,6 +393,7 @@ def _render_launcher_html(base_path: str, api_origin: str) -> str:
         <div class="presets">
           <button type="button" class="btn sec" id="preset-vm">+ VM</button>
           <button type="button" class="btn sec" id="preset-local">+ Local (8910)</button>
+          <button type="button" class="btn sec" id="btn-android-home" title="Open Android Home">📱 Android</button>
           <button type="button" class="btn sec" id="btn-refresh-all">Refresh</button>
           <button type="button" class="btn sec" id="toggle-all">Collapse</button>
         </div>
@@ -960,6 +961,25 @@ def _render_launcher_html(base_path: str, api_origin: str) -> str:
     }});
     document.getElementById('preset-vm').addEventListener('click', () => addServer(DEFAULT_VM));
     document.getElementById('preset-local').addEventListener('click', () => addServer(DEFAULT_LOCAL));
+    document.getElementById('btn-android-home').addEventListener('click', () => {{
+      const origin = (servers.find(s => s === DEFAULT_VM) || servers[0] || DEFAULT_VM || DEFAULT_LOCAL).replace(/\/+$/, '');
+      const qs = new URLSearchParams({{ android_host: 'android', server: origin }});
+      if (origin === DEFAULT_LOCAL) qs.set('android_via', 'vm');
+      const url = BASE + 'pages/platform/home/index.html?' + qs.toString();
+      document.getElementById('welcome').style.display = 'none';
+      const frame = document.getElementById('app-frame');
+      frame.style.display = 'block';
+      frame.src = url;
+      document.getElementById('cur-server').textContent = 'android';
+      document.getElementById('cur-server').style.display = 'inline-block';
+      document.getElementById('cur-title').textContent = 'Android Home';
+      document.getElementById('cur-id').textContent = 'platform/home';
+      document.getElementById('cur-desc').textContent = 'Apps running on your Android Pylon server';
+      const openBtn = document.getElementById('btn-open');
+      openBtn.href = url;
+      openBtn.style.display = 'inline-block';
+      document.getElementById('btn-reload').style.display = 'inline-block';
+    }});
     async function checkLocalDaemon() {{
       const badge = document.getElementById('daemon-status-badge');
       const dot = document.getElementById('daemon-dot');

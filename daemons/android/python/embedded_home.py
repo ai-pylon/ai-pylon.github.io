@@ -131,6 +131,35 @@ class Home:
     async def summary(self):
         return await self.host.invoke(HOME, "summary", {}, {}, require_facet="http")
 
+    def loaded_apps(self):
+        """Return {app_id: sorted_ops} for every non-native Python app loaded in AppHost."""
+        out = {}
+        for app_id, meta in self.catalog.items():
+            if not meta.get("loaded") or meta["entry"].get("native"):
+                continue
+            app = (getattr(self.host, "_apps", {}) or {}).get(app_id)
+            if app is not None and hasattr(app, "ops") and isinstance(app.ops.table, dict):
+                out[app_id] = sorted(app.ops.table.keys())
+        return out
+
+    async def invoke_app(self, app_id, op, args=None, ctx=None):
+        """Invoke an op on a loaded non-native embedded_home app through AppHost."""
+        if not isinstance(app_id, str) or not APP_ID_RE.fullmatch(app_id):
+            return {"ok": False, "error": "Invalid app_id"}
+        if not isinstance(op, str) or not re.fullmatch(r"[a-z0-9_.-]{1,80}", op):
+            return {"ok": False, "error": "Invalid operation"}
+        meta = self.catalog.get(app_id)
+        if not meta or not meta.get("loaded") or meta["entry"].get("native"):
+            return None
+        app = (getattr(self.host, "_apps", {}) or {}).get(app_id)
+        if app is None or op not in getattr(app.ops, "table", {}):
+            return {"ok": False, "error": f"Unknown operation {app_id}.{op}"}
+        call_ctx = dict(ctx) if isinstance(ctx, dict) else {"user": "owner", "role": "admin"}
+        if app_id == "android/device" and op == "status" and "device" not in call_ctx:
+            call_ctx["device"] = json.loads(str(await asyncio.to_thread(self.backend.invoke, "android/device/status", "{}")))
+        result = await self.host.invoke(app_id, op, args if isinstance(args, dict) else {}, call_ctx, require_facet="http")
+        return result if isinstance(result, dict) else {"ok": True, "result": result}
+
     async def read(self, path):
         if path == "/v1/apps":
             by_id = {app["app_id"]: app for app in self.host.view()}

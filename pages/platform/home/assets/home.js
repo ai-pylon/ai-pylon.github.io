@@ -352,6 +352,7 @@
          '<a class="hp-btn" href="' + esc(withBase('/apps/platform/backend_manager/')) + '">Backend Manager</a>')
       : ('<a class="hp-btn primary" href="' + esc(withBase('/apps/platform/app_manager/')) + '" title="Manage, explore, and export loaded apps">📦 App Manager</a>' +
          '<a class="hp-btn" href="' + esc(withBase('/apps/platform/backend_manager/')) + '">Backend Manager</a>' +
+         '<a class="hp-btn" id="hp-android-home" href="' + esc(window.location.pathname + '?android_host=android' + (_params.get('server') ? '&server=' + encodeURIComponent(_params.get('server')) : '')) + '" title="Open apps running on your Android Pylon server">📱 Android Home</a>' +
          '<a class="hp-btn" href="' + esc(withBase('/apps/ai/llm_server/')) + '" target="_blank" rel="noopener" title="Open the AI chat (new tab)">💬 Ask AI</a>' +
          '<a class="hp-btn" id="hp-devices" style="display:none" href="' + esc(withBase('/apps/platform/home/devices.htm')) + '" title="Your PCs on this shared frontend: add, rename, rotate, revoke">🖥️ Devices</a>' +
          '<a class="hp-btn" href="' + esc(withBase('/apps/platform/home/projects.htm')) + '" title="pylon-server projects: TODO, services, checkpoints, operations">📋 Projects</a>' +

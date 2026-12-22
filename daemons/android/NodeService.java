@@ -93,6 +93,37 @@ public final class NodeService extends Service {
             .put("ops", available ? new JSONArray(HOME_OPS) : new JSONArray());
     }
     static volatile PyObject runtime;
+    static JSONObject loadedHomeApps() {
+        PyObject rt = runtime;
+        if (live == null || rt == null || address.isEmpty()) return new JSONObject();
+        try {
+            return new JSONObject(rt.callAttr("loaded_apps").toString());
+        } catch (Exception | LinkageError ignored) {
+            return new JSONObject();
+        }
+    }
+    static JSONObject invokeHomeApp(String app, String op, JSONObject args) {
+        NodeService node = live;
+        PyObject rt = runtime;
+        if (node == null || rt == null || address.isEmpty()) {
+            try { return new JSONObject().put("ok", false).put("reason", "server_stopped").put("error", "Start Pylon Server on the phone first."); }
+            catch (JSONException ignored) { return null; }
+        }
+        try {
+            String raw = rt.callAttr("invoke_app", app, op, args == null ? "{}" : args.toString()).toString();
+            if (node != live || runtime != rt || address.isEmpty()) {
+                return new JSONObject().put("ok", false).put("reason", "server_stopped").put("error", "Pylon Server stopped during request.");
+            }
+            if (raw.length() > 524288) {
+                return new JSONObject().put("ok", false).put("reason", "too_large").put("error", "App response exceeds 512 KiB limit.");
+            }
+            noteSuccess();
+            return new JSONObject(raw);
+        } catch (Exception | LinkageError e) {
+            try { return new JSONObject().put("ok", false).put("error", "Embedded app invocation failed"); }
+            catch (JSONException ignored) { return null; }
+        }
+    }
     static SharedPreferences prefs(Context c){return c.getSharedPreferences("node",0);}
     private volatile boolean closed;
     private String website;

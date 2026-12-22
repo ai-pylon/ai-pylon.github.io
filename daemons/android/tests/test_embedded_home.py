@@ -129,12 +129,18 @@ async def exercise(root):
             assert path == "android/device/status"
             return json.dumps(dict(ok=True, battery_pct=8, charging=False, free_bytes=12, total_bytes=24))
     home = embedded_home.Home((root/"embedded-home.zip").read_bytes(),root,Android())
-    assert (await home.summary())["ops"] == 2
+    assert (await home.summary())["ops"] >= 2
     apps = (await home.read("/v1/apps"))[0]["apps"]
-    assert {a["app_id"] for a in apps} == {
+    app_ids = {a["app_id"] for a in apps}
+    assert {
         "platform/home", "android/device", "android/packages",
-        "android/files", "android/automation", "file/vfs", "personal/library/music"
-    }, apps
+        "android/files", "android/automation", "file/vfs", "personal/library/music",
+        "platform/feedback", "tools/tool_catalog", "file/zip",
+        "ai/vrs", "analytics/csv_viewer", "platform/layers", "sync/file_sync",
+    } <= app_ids, app_ids
+    loaded = home.loaded_apps()
+    assert {"platform/home", "android/device", "platform/feedback", "tools/tool_catalog", "file/zip", "ai/vrs"} <= set(loaded), loaded
+    assert (await home.invoke_app("platform/home", "summary", {}))["ok"] is True
     assert (await home.read(embedded_home.STATUS))[0]["warnings"] == ["low_battery"]
     assert "platform/home" in home.host._apps
     assert set(home.host._apps["platform/home"].ops.table) == {"summary"}

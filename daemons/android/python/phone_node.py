@@ -76,6 +76,23 @@ class Node:
             return {"ok": False, "reason": "too_large", "error": "Home response exceeds 256 KiB limit."}
         return envelope
 
+    def loaded_home_apps(self):
+        if self.home is None:
+            return {}
+        return self.home.loaded_apps()
+
+    async def invoke_home_app(self, app_id, op, args=None):
+        if self.home is None:
+            return {"ok": False, "reason": "missing_payload",
+                    "error": "Private Home is not installed on this phone."}
+        async with self.home_slots:
+            res = await asyncio.wait_for(self.home.invoke_app(app_id, op, args or {}), 20)
+        if res is None:
+            return {"ok": False, "error": "App not loaded on Android: " + str(app_id)}
+        if len(json.dumps(res).encode("utf-8")) > 512 * 1024:
+            return {"ok": False, "reason": "too_large", "error": "App response exceeds 512 KiB limit."}
+        return res
+
     def admin(self, action, name=""):
         if action == "invite":
             code = secrets.token_urlsafe(24)
@@ -293,7 +310,12 @@ class Node:
             elif target == "/v1/apps/providers/pylon/call":
                 result = await self.relay(args)
             elif target.startswith("/v1/apps/"):
-                result = json.loads(await asyncio.to_thread(self.backend.invoke,target[9:],json.dumps(args)))
+                rel = target[9:].partition("?")[0].strip("/")
+                parts = rel.rsplit("/", 1)
+                if self.home and len(parts) == 2 and parts[0] in self.home.loaded_apps():
+                    result = await self.invoke_home_app(parts[0], parts[1], args)
+                else:
+                    result = json.loads(await asyncio.to_thread(self.backend.invoke, target[9:], json.dumps(args)))
             else:
                 return await reply(404, {})
             await reply(200, result)
@@ -366,6 +388,17 @@ class Runtime:
         async def execute():
             return json.dumps(await self.node.home_op(op))
         return self.wait(execute())
+
+    def loaded_apps(self):
+        async def execute():
+            return json.dumps(self.node.loaded_home_apps())
+        return self.wait(execute())
+
+    def invoke_app(self, app_id, op, args_json="{}"):
+        async def execute():
+            args = json.loads(args_json) if isinstance(args_json, str) and args_json else {}
+            return json.dumps(await self.node.invoke_home_app(app_id, op, args))
+        return asyncio.run_coroutine_threadsafe(execute(), self.loop).result(25)
 
     def stop_loop(self):
         self.loop.call_soon_threadsafe(self.loop.stop)

@@ -82,7 +82,14 @@ with tempfile.TemporaryDirectory(dir=out, ignore_cleanup_errors=True) as temp:
     if '--embedded-home' in sys.argv:
         # Private server code must never be included by the ordinary APK build.
         archive = Path(temp)/'embedded-home.zip'
-        run(sys.executable, '-B', root/'pack_home.py', archive)
+        pack_args = [sys.executable, '-B', root/'pack_home.py', archive]
+        for flag in ('--auto-pure-python', '--include-personal'):
+            if flag in sys.argv:
+                pack_args.append(flag)
+        for arg in sys.argv:
+            if arg.startswith('--apps='):
+                pack_args.append(arg)
+        run(*pack_args)
         archive.replace(main/'assets/embedded-home.zip')
         apk = out/('PylonHomePrivate.apk' if release else 'PylonHomeTest.apk')
     if tests:

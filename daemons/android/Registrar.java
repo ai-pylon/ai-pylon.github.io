@@ -42,9 +42,14 @@ final class Registrar {
 
     JSONObject registration(String push) throws JSONException {
         JSONObject cap = new JSONObject().put("name", CAP).put("variant", "android").put("attrs", new JSONObject());
+        java.util.LinkedHashSet<String> allApps = new java.util.LinkedHashSet<>(enabled);
+        JSONObject loaded = NodeService.loadedHomeApps();
+        for (java.util.Iterator<String> it = loaded.keys(); it.hasNext(); ) {
+            allApps.add(it.next());
+        }
         return new JSONObject().put("type", "register").put("endpoint", endpoint).put("platform", "android")
                 .put("capabilities", new JSONArray().put(cap))
-                .put("meta", new JSONObject().put("fcm", local==null?push:"").put("pylon_apps", new JSONArray(enabled)));
+                .put("meta", new JSONObject().put("fcm", local==null?push:"").put("pylon_apps", new JSONArray(allApps)));
     }
 
     private boolean trusted(JSONObject msg) {
@@ -67,11 +72,17 @@ final class Registrar {
                 ("file/vfs".equals(app) && java.util.Arrays.asList("locations","stat","list","read","read_bytes").contains(op)))) {
                 finish(reply,null);return;
             }
-            if(!enabled.contains(app)) {finish(reply,null);return;}
+            JSONObject loadedHome = NodeService.loadedHomeApps();
+            boolean isLoadedHome = loadedHome.has(app);
+            if(!enabled.contains(app) && !isLoadedHome) {finish(reply,null);return;}
             if ("providers/pylon".equals(app) && "whoami".equals(op)) {
                 JSONObject operations=NativeApps.describe();
                 for(String key:java.util.Arrays.asList("personal/library/music","android/device","android/files","android/packages","file/vfs"))
                     if(!enabled.contains(key)) operations.remove(key);
+                for (java.util.Iterator<String> it = loadedHome.keys(); it.hasNext(); ) {
+                    String k = it.next();
+                    if (!operations.has(k)) operations.put(k, loadedHome.optJSONArray(k));
+                }
                 result = new JSONObject().put("ok", true).put("platform", "android").put("build", "android-bridge-" + BuildConfig.VERSION_CODE)
                         .put("apps",operations.length()).put("apps_loaded",operations.length()).put("operations",operations).put("memory", new JSONObject());
             } else if ("file/vfs".equals(app) && DocumentVfs.allowed(op)) {
@@ -104,6 +115,10 @@ final class Registrar {
                     ("play".equals(op) || "pause".equals(op) || "status".equals(op) || "load".equals(op) || "range".equals(op))) {
                 JSONObject args = body.optJSONObject("args");
                 result = service.media(op, args == null ? new JSONObject() : args);
+            } else if (isLoadedHome) {
+                JSONObject args = body.optJSONObject("args");
+                service.runHomeApp(app, op, args == null ? new JSONObject() : args, reply);
+                return;
             }
         }
         finish(reply, result);
