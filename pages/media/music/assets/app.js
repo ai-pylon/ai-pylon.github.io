@@ -7,6 +7,7 @@ window.AppUIReady.then(() => {
   const VIEW_KEY = "music-catalog:view-mode";
 
   const DRIVE_ROOTS = [
+    { name: "Music2 (Drive)", path: "vfs://gdrive://Music2", icon: "\uD83D\uDCC1", hasChildren: true, data: { folder: true } },
     { name: "Classical (Drive)", path: "vfs://gdrive://Music/Classical", icon: "🎻", hasChildren: true, data: { folder: true } },
     { name: "Music (Drive)", path: "vfs://gdrive://Music", icon: "🎵", hasChildren: true, data: { folder: true } },
   ];
@@ -362,7 +363,7 @@ window.AppUIReady.then(() => {
       badge: String(n.count || 0),
       hasChildren: hasKids,
       children: hasKids ? n.children.map((c) => mapCatNode(c, depth + 1)) : undefined,
-      data: { section: n.section, folder: depth === 0 ? "" : n.path },
+      data: { section: n.section, folder: depth === 0 ? "" : n.path, driveFolder: n.drive_folder },
     };
   }
 
@@ -396,7 +397,10 @@ window.AppUIReady.then(() => {
         if (res.counts) state.counts = res.counts;
         if (Array.isArray(res.tags)) { state.allTags = res.tags; renderTagBar(); }
         treeWrap.innerHTML = "";
-        const catPathToDrive = (p) => {
+        const catPathToDrive = (node) => {
+          const linkedFolder = node.data?.driveFolder;
+          if (linkedFolder !== undefined) return linkedFolder || "";
+          const p = node.path;
           if (!p || p.includes("(Uncategorized)") || p.includes("(Other)")) return "";
           if (p === "Classical") return "vfs://gdrive://Music/Classical";
           if (p.startsWith("Classical/")) return "vfs://gdrive://Music/Classical/" + p.slice("Classical/".length);
@@ -414,13 +418,13 @@ window.AppUIReady.then(() => {
           draggable: true,
           onDragStart: (n, e) => {
             if (!e?.dataTransfer || !n?.path) return;
-            const vfsUrl = catPathToDrive(n.path);
+            const vfsUrl = catPathToDrive(n);
             e.dataTransfer.setData("application/x-pylon-music", JSON.stringify({ kind: "catalog", path: n.path, url: vfsUrl, name: n.name }));
             e.dataTransfer.setData("text/plain", vfsUrl || n.path);
           },
           contextMenu: (n) => {
             if (!n?.path) return [];
-            const vfsUrl = catPathToDrive(n.path);
+            const vfsUrl = catPathToDrive(n);
             const items = [
               {
                 label: "🎼 Show Albums Here",
@@ -793,6 +797,7 @@ window.AppUIReady.then(() => {
       let curNote = String(ann.note || "");
       let curRev = Number.isInteger(ann.revision) ? ann.revision : 0;
       const vfsUrl = toDriveVfsUrl(d);if(vfsUrl)item.vfs_folder=vfsUrl;
+      const driveFolderLabel = vfsUrl.replace(/^vfs:\/\/gdrive:\/\//, "") || d.metadata?.driveFolderName;
       const artists = Array.isArray(d.artist) ? d.artist : (d.artist ? [d.artist] : []);
       Object.assign(item,{title:d.title||item.title,artists,folder:d.folder||item.folder||'',work_ids:d.work_ids||[]});
       const body = String(d.bodyMarkdown || d.body || d.summary || "").trim();
@@ -858,8 +863,8 @@ window.AppUIReady.then(() => {
               '<button type="button" class="cv-btn sm" id="mc-note-save">Save Note</button>' +
             '</div>' +
           '</div>' +
-          ((d.folder || (d.metadata && d.metadata.driveFolderName))
-            ? '<div><div class="cv-sec-lbl">Drive Folder</div><div class="cv-box cv-mono" style="font-size:11px">' + esc(d.folder || (d.metadata && d.metadata.driveFolderName) || vfsUrl) + '</div></div>'
+          (driveFolderLabel
+            ? '<div><div class="cv-sec-lbl">Drive Folder</div><div class="cv-box cv-mono" style="font-size:11px">' + esc(driveFolderLabel) + '</div></div>'
             : '') +
           (body ? '<div><div class="cv-sec-lbl">Notes &amp; Metadata</div><div class="cv-box" style="white-space:normal">' + renderMd(body) + '</div></div>' : '') +
           (vfsUrl
