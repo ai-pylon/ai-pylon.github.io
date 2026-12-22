@@ -1393,10 +1393,9 @@ def build(out: Path, api_origin: str, base_path: str = "", clean: bool = True) -
                         if p.is_file() and not p.is_symlink() and not any(part in SKIP_DIRS for part in p.parts):
                             _copy_safe(p, out / p.relative_to(ROOT))
                     dst_app = out / "pages" / group_dir.name / app_dir.name
-                    idx = dst_app / "index.htm"
-                    if not idx.is_file():
-                        idx = dst_app / "index.html"
-                    if idx.is_file():
+                    for idx in sorted(set(list(dst_app.rglob("index.htm")) + list(dst_app.rglob("index.html")))):
+                        if not idx.is_file():
+                            continue
                         html = idx.read_text(encoding="utf-8", errors="replace")
                         if "/pylon-config.js" not in html and '<script src="/appui/loader.js">' in html:
                             html = html.replace(
@@ -1410,10 +1409,12 @@ def build(out: Path, api_origin: str, base_path: str = "", clean: bool = True) -
                                 lambda m: m.group(1) + base_path + m.group(2),
                                 html,
                             )
-                        (dst_app / "index.html").write_text(html, encoding="utf-8")
+                        (idx.parent / "index.html").write_text(html, encoding="utf-8")
                         if idx.name == "index.htm":
                             idx.unlink()
-                        page_apps.append(f"{group_dir.name}/{app_dir.name}")
+                        rel_app = idx.parent.relative_to(out / "pages").as_posix()
+                        if rel_app not in page_apps:
+                            page_apps.append(rel_app)
 
         # 4. Cross-validate catalog page references
         catalog_path = out / "catalogs" / "catalog.json"
